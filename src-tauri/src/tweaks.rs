@@ -190,7 +190,11 @@ fn reg_set(path: &str, name: &str, kind: &str, value: &Value) -> Result<(), Stri
 
 fn deny(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
-        "acceso denegado (ejecuta Optimaizer como administrador)".into()
+        if crate::win::is_admin() {
+            "Windows protege este valor y no deja cambiarlo ni siendo administrador".into()
+        } else {
+            "acceso denegado (ejecuta Optimaizer como administrador)".into()
+        }
     } else {
         e.to_string()
     }
@@ -226,6 +230,32 @@ fn start_code(start: &str) -> u32 {
         "auto" => 2,
         "manual" => 3,
         _ => 4,
+    }
+}
+
+/// Cambia el tipo de inicio de un servicio. Primero en el registro; si Windows protege la clave
+/// (p. ej. TrkWks: los administradores solo pueden leerla), lo pide al Administrador de servicios con sc.exe,
+/// que sí puede cambiarlo.
+fn set_svc_start(name: &str, code: u32) -> Result<(), String> {
+    let reg_err = match reg_set(&svc_path(name), "Start", "dword", &Value::from(code)) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    let delayed = read_raw(&svc_path(name), "DelayedAutostart")
+        .and_then(|v| v.bytes.first().copied())
+        .unwrap_or(0)
+        == 1;
+    let mode = match code {
+        2 if delayed => "delayed-auto",
+        2 => "auto",
+        3 => "demand",
+        4 => "disabled",
+        _ => return Err(reg_err),
+    };
+    match ps::exec("sc.exe", &["config", name, "start=", mode]) {
+        Ok(_) if svc_start(name) == Some(code) => Ok(()),
+        Ok(_) => Err(format!("{name}: Windows no aplicó el cambio")),
+        Err(_) => Err(format!("{name}: Windows protege este servicio y no deja cambiar cómo arranca")),
     }
 }
 
@@ -296,7 +326,7 @@ fn apply_action(a: &Action) -> Result<(), String> {
             if svc_start(name).is_none() {
                 return Ok(()); // el servicio no existe en este Windows: nada que hacer
             }
-            reg_set(&svc_path(name), "Start", "dword", &Value::from(start_code(start)))?;
+            set_svc_start(name, start_code(start))?;
             if start == "disabled" {
                 let _ = ps::exec("sc.exe", &["stop", name]);
             }
@@ -323,9 +353,7 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
             }
         }
         (Action::Reg { path, name, .. }, _) => reg_set(path, name, "", &Value::Null),
-        (Action::Svc { name, .. }, Some(Prev::Svc { start: Some(code) })) => {
-            reg_set(&svc_path(name), "Start", "dword", &Value::from(*code))
-        }
+        (Action::Svc { name, .. }, Some(Prev::Svc { start: Some(code) })) => set_svc_start(name, *code),
         (Action::Svc { .. }, _) => Ok(()),
         (Action::Ps { revert, prev_default, .. }, p) => {
             let prev_val = match p {
