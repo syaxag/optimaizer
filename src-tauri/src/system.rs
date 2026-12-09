@@ -1,0 +1,68 @@
+//! Detección de hardware y estado actual de Windows relevante para el rendimiento.
+
+use serde_json::Value;
+
+use crate::{ps, win};
+
+const SYSINFO_PS: &str = r#"
+$o=[ordered]@{}
+$cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
+$o.cpu=$cpu.Name.Trim(); $o.cores=[int]$cpu.NumberOfCores; $o.threads=[int]$cpu.NumberOfLogicalProcessors
+$o.cpu_mhz=[int]$cpu.MaxClockSpeed
+$o.gpus=@(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' } | ForEach-Object { $_.Name })
+$o.gpu_drivers=@(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' } | ForEach-Object { [pscustomobject]@{ name=$_.Name; version=$_.DriverVersion; date= if ($_.DriverDate) { $_.DriverDate.ToUniversalTime().ToString('yyyy-MM-dd') } else { '' } } })
+$mem=@(Get-CimInstance Win32_PhysicalMemory)
+$o.ram_modules=$mem.Count
+$o.ram_speed=[int]($mem | Measure-Object Speed -Maximum).Maximum
+$o.ram_configured=[int]($mem | Measure-Object ConfiguredClockSpeed -Minimum).Minimum
+$o.ram_parts=@($mem | ForEach-Object { ([string]$_.PartNumber).Trim() })
+$cv=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$o.os=$cv.ProductName; $o.build=[int]$cv.CurrentBuild; $o.ubr=[int]$cv.UBR; $o.display_version=$cv.DisplayVersion
+if ($o.build -ge 22000) { $o.os = $o.os -replace 'Windows 10','Windows 11' }
+$o.chassis=@((Get-CimInstance Win32_SystemEnclosure).ChassisTypes)
+$o.model=(Get-CimInstance Win32_ComputerSystem).Model
+$d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1)
+$o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)
+try { $n=(Get-Partition -DriveLetter $env:SystemDrive.Substring(0,1)).DiskNumber; $o.disk_type=[string](Get-PhysicalDisk | Where-Object DeviceId -eq "$n").MediaType } catch { $o.disk_type='' }
+try { $dg=Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -EA Stop; $o.hvci_running=[bool]($dg.SecurityServicesRunning -contains 2); $o.vbs_status=[int]$dg.VirtualizationBasedSecurityStatus } catch { $o.hvci_running=$null; $o.vbs_status=$null }
+$o.hags=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -EA SilentlyContinue).HwSchMode
+$gm=(Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -EA SilentlyContinue).AutoGameModeEnabled
+$o.game_mode= if ($null -eq $gm) { 1 } else { [int]$gm }
+$dvr=(Get-ItemProperty 'HKCU:\System\GameConfigStore' -EA SilentlyContinue).GameDVR_Enabled
+$o.game_dvr= if ($null -eq $dvr) { 1 } else { [int]$dvr }
+$p=powercfg /getactivescheme
+if ($p -match '([0-9a-fA-F-]{36})\s+\((.+)\)') { $o.power_guid=$Matches[1]; $o.power_name=$Matches[2] }
+$o | ConvertTo-Json -Compress -Depth 3
+"#;
+
+const LAPTOP_CHASSIS: &[i64] = &[8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32];
+
+pub fn info() -> Value {
+    let mut v: Value = ps::run(SYSINFO_PS)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let chassis_laptop = v["chassis"]
+        .as_array()
+        .map(|a| a.iter().any(|c| c.as_i64().map(|n| LAPTOP_CHASSIS.contains(&n)).unwrap_or(false)))
+        .unwrap_or(false);
+    let (total, avail, load) = win::memory();
+    let obj = v.as_object_mut().unwrap();
+    obj.insert("is_laptop".into(), Value::from(chassis_laptop || win::has_battery()));
+    obj.insert("on_ac".into(), Value::from(win::on_ac_power()));
+    obj.insert("ram_total".into(), Value::from(total));
+    obj.insert("ram_avail".into(), Value::from(avail));
+    obj.insert("ram_load".into(), Value::from(load));
+    // Velocidad anunciada del kit (la más baja de los módulos), leída del modelo: sirve para saber si XMP/EXPO está apagado.
+    let rated = obj.get("ram_parts").and_then(|p| p.as_array()).and_then(|a| {
+        a.iter().map(|p| p.as_str().and_then(crate::bios::rated_speed)).collect::<Option<Vec<u32>>>()
+    }).and_then(|v| v.into_iter().min());
+    obj.insert("ram_rated".into(), serde_json::json!(rated));
+    obj.insert("is_admin".into(), Value::from(win::is_admin()));
+    if let Some((hz, max, w, h)) = win::display_refresh() {
+        obj.insert("refresh_hz".into(), Value::from(hz));
+        obj.insert("refresh_max".into(), Value::from(max));
+        obj.insert("resolution".into(), Value::from(format!("{w}x{h}")));
+    }
+    v
+}

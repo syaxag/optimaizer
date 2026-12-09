@@ -1,0 +1,1247 @@
+{
+ "categories": [
+  {
+   "id": "juegos",
+   "name": "Juegos",
+   "icon": "🎮"
+  },
+  {
+   "id": "energia",
+   "name": "Energía y CPU",
+   "icon": "⚡"
+  },
+  {
+   "id": "rendimiento",
+   "name": "Rendimiento del sistema",
+   "icon": "🚀"
+  },
+  {
+   "id": "privacidad",
+   "name": "Privacidad y procesos en segundo plano",
+   "icon": "🛡️"
+  },
+  {
+   "id": "servicios",
+   "name": "Servicios",
+   "icon": "⚙️"
+  },
+  {
+   "id": "red",
+   "name": "Red",
+   "icon": "🌐"
+  },
+  {
+   "id": "seguridad",
+   "name": "Rendimiento vs. seguridad",
+   "icon": "⚠️"
+  },
+  {
+   "id": "interfaz",
+   "name": "Personalización de Windows",
+   "icon": "🎨"
+  }
+ ],
+ "tweaks": [
+  {
+   "id": "game_dvr_off",
+   "category": "juegos",
+   "name": "Desactivar grabación en segundo plano (Game DVR)",
+   "description": "Evita que la Xbox Game Bar grabe/capture en segundo plano mientras juegas. La Game Bar (Win+G) sigue funcionando.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR",
+     "name": "AppCaptureEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\System\\GameConfigStore",
+     "name": "GameDVR_Enabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "sources": [
+    "https://github.com/valleyofdoom/PC-Tuning",
+    "https://laptopmedia.com/news/game-dvr-fps-performance-impact-while-recording-at-different-settings/"
+   ]
+  },
+  {
+   "id": "game_mode_on",
+   "category": "juegos",
+   "name": "Modo Juego de Windows activado",
+   "description": "Garantiza que el Modo Juego esté activo (es el valor por defecto de Windows). Suele mejorar los mínimos (1% lows) cuando hay programas en segundo plano.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\GameBar",
+     "name": "AutoGameModeEnabled",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\GameBar",
+     "name": "AllowAutoGameMode",
+     "kind": "dword",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "id": "windowed_opt",
+   "category": "juegos",
+   "name": "Optimizaciones para juegos en ventana",
+   "description": "Usa el modelo 'flip' en juegos DirectX 10/11 en ventana o ventana sin bordes: menos latencia y permite VRR/G-Sync.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences",
+     "name": "DirectXUserGlobalSettings",
+     "kind": "string",
+     "value": "SwapEffectUpgradeEnable=1;"
+    }
+   ],
+   "min_build": 22000,
+   "sources": [
+    "https://support.microsoft.com/en-us/topic/3f006843-2c7e-4ed0-9a5e-f9389e535952"
+   ]
+  },
+  {
+   "id": "hags_on",
+   "category": "juegos",
+   "name": "Programación de GPU acelerada por hardware (HAGS)",
+   "description": "Requerida para DLSS Frame Generation. En FPS medios es casi neutra; mejora ligeramente los mínimos en GPUs modernas.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "HwSchMode",
+     "kind": "dword",
+     "value": 2
+    }
+   ],
+   "reboot": true,
+   "min_build": 19041,
+   "warning": "En GPUs antiguas (GTX 10xx o anteriores) puede rendir un poco peor. Si notas tirones, reviértelo.",
+   "sources": [
+    "https://www.tomshardware.com/news/gpu-hardware-scheduling-tested"
+   ]
+  },
+  {
+   "id": "sticky_keys_off",
+   "category": "juegos",
+   "name": "Sin aviso de Teclas especiales al pulsar Shift 5 veces",
+   "description": "Evita que salte la ventana de Teclas especiales en mitad de una partida.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Accessibility\\StickyKeys",
+     "name": "Flags",
+     "kind": "string",
+     "value": "506"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Accessibility\\ToggleKeys",
+     "name": "Flags",
+     "kind": "string",
+     "value": "58"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Accessibility\\Keyboard Response",
+     "name": "Flags",
+     "kind": "string",
+     "value": "122"
+    }
+   ]
+  },
+  {
+   "id": "mouse_accel_off",
+   "category": "juegos",
+   "name": "Desactivar aceleración del ratón",
+   "description": "Quita 'Mejorar precisión del puntero' para que el movimiento sea 1:1 (puntería consistente fuera de juegos con raw input).",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Mouse",
+     "name": "MouseSpeed",
+     "kind": "string",
+     "value": "0"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Mouse",
+     "name": "MouseThreshold1",
+     "kind": "string",
+     "value": "0"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Mouse",
+     "name": "MouseThreshold2",
+     "kind": "string",
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "id": "mmcss_games",
+   "category": "juegos",
+   "name": "Prioridad de multimedia (MMCSS) para juegos",
+   "description": "Sube la prioridad de GPU y CPU que Windows asigna a las tareas registradas como juego.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+     "name": "GPU Priority",
+     "kind": "dword",
+     "value": 8
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+     "name": "Priority",
+     "kind": "dword",
+     "value": 6
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+     "name": "Scheduling Category",
+     "kind": "string",
+     "value": "High"
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+     "name": "SFIO Priority",
+     "kind": "string",
+     "value": "High"
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "SystemResponsiveness",
+     "kind": "dword",
+     "value": 10
+    }
+   ]
+  },
+  {
+   "id": "priority_sep",
+   "category": "juegos",
+   "name": "Prioridad al programa en primer plano (Win32PrioritySeparation)",
+   "description": "Da intervalos de CPU más cortos y variables favoreciendo la ventana activa (valor 0x26). Experimental: sin benchmarks sólidos.",
+   "level": 3,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+     "name": "Win32PrioritySeparation",
+     "kind": "dword",
+     "value": 38
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/previous-versions/cc976120(v=technet.10)"
+   ]
+  },
+  {
+   "id": "mpo_off",
+   "category": "juegos",
+   "name": "Desactivar Multiplane Overlay (MPO)",
+   "description": "Solo como arreglo: soluciona parpadeos y tirones en algunos equipos NVIDIA/AMD con varios monitores. No aumenta FPS.",
+   "level": 0,
+   "risk": "medio",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\Dwm",
+     "name": "OverlayTestMode",
+     "kind": "dword",
+     "value": 5
+    }
+   ],
+   "reboot": true,
+   "warning": "Aplícalo solo si tienes parpadeo o stutter en el escritorio/navegador.",
+   "sources": [
+    "https://github.com/valleyofdoom/PC-Tuning"
+   ]
+  },
+  {
+   "id": "fso_off",
+   "category": "juegos",
+   "name": "Desactivar optimizaciones de pantalla completa (global)",
+   "description": "Fuerza la pantalla completa exclusiva clásica. Resultados mixtos: en algunos juegos antiguos ayuda, en otros empeora.",
+   "level": 0,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\System\\GameConfigStore",
+     "name": "GameDVR_FSEBehaviorMode",
+     "kind": "dword",
+     "value": 2
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\System\\GameConfigStore",
+     "name": "GameDVR_FSEBehavior",
+     "kind": "dword",
+     "value": 2
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\System\\GameConfigStore",
+     "name": "GameDVR_HonorUserFSEBehaviorMode",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\System\\GameConfigStore",
+     "name": "GameDVR_DXGIHonorFSEWindowsCompatible",
+     "kind": "dword",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "id": "power_ultimate",
+   "category": "energia",
+   "name": "Plan de energía de máximo rendimiento",
+   "description": "Crea y activa un plan basado en 'Máximo rendimiento' (sin aparcar núcleos, sin ahorro agresivo). Reduce micro-latencias.",
+   "level": 2,
+   "risk": "medio",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "$g='3f6c1a2e-7b1d-4c55-9a51-0e7a11a0f001'; if (-not ((powercfg /l | Out-String) -match $g)) { powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 $g | Out-Null; powercfg -changename $g 'Optimaizer Maximo Rendimiento' | Out-Null }; powercfg -setactive $g",
+     "revert": "powercfg -setactive {prev}",
+     "check": "(powercfg /getactivescheme | Out-String) -match '3f6c1a2e-7b1d-4c55-9a51-0e7a11a0f001'",
+     "read": "if ((powercfg /getactivescheme | Out-String) -match '([0-9a-fA-F-]{36})') { $Matches[1] }",
+     "prev_default": "381b4222-f694-41f0-9685-ff5bb260df2e"
+    }
+   ],
+   "laptop": "skip",
+   "warning": "Aumenta el consumo eléctrico y la temperatura en reposo.",
+   "sources": [
+    "https://www.howtogeek.com/368781/how-to-enable-ultimate-performance-power-plan-in-windows-10/"
+   ]
+  },
+  {
+   "id": "power_mode_best",
+   "category": "energia",
+   "name": "Modo de energía 'Mejor rendimiento' (portátiles)",
+   "description": "Activa el modo 'Mejor rendimiento' del control deslizante de energía de Windows. Es la forma segura de subir rendimiento en portátiles.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238",
+     "revert": "powercfg /overlaysetactive {prev}",
+     "check": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes').ActiveOverlayAcPowerScheme -eq 'ded574b5-45a0-4f42-8737-46345c09c238'",
+     "read": "$v=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue).ActiveOverlayAcPowerScheme; if ($v) { $v }",
+     "prev_default": "00000000-0000-0000-0000-000000000000"
+    }
+   ],
+   "laptop": "only",
+   "warning": "Con batería, la duración baja. Lo ideal es usarlo enchufado."
+  },
+  {
+   "id": "core_parking_off",
+   "category": "energia",
+   "name": "Desactivar aparcamiento de núcleos (corriente alterna)",
+   "description": "Mantiene todos los núcleos de la CPU disponibles en el plan actual cuando estás enchufado.",
+   "level": 3,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "powercfg -setacvalueindex scheme_current sub_processor CPMINCORES 100; powercfg -setactive scheme_current",
+     "revert": "powercfg -setacvalueindex scheme_current sub_processor CPMINCORES {prev}; powercfg -setactive scheme_current",
+     "check": "$m=[regex]::Matches((powercfg /qh scheme_current sub_processor CPMINCORES | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16) -eq 100",
+     "read": "$m=[regex]::Matches((powercfg /qh scheme_current sub_processor CPMINCORES | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16)",
+     "prev_default": "5"
+    }
+   ],
+   "laptop": "skip"
+  },
+  {
+   "id": "power_throttling_off",
+   "category": "energia",
+   "name": "Desactivar Power Throttling (EcoQoS)",
+   "description": "Impide que Windows ralentice procesos en segundo plano para ahorrar energía (útil con streaming/OBS + juego).",
+   "level": 3,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling",
+     "name": "PowerThrottlingOff",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "laptop": "skip",
+   "reboot": true
+  },
+  {
+   "id": "hibernation_off",
+   "category": "energia",
+   "name": "Desactivar hibernación e Inicio rápido",
+   "description": "Libera varios GB del disco (hiberfil.sys) y hace que 'Apagar' sea un apagado completo (evita problemas de drivers acumulados).",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "powercfg /h off",
+     "revert": "powercfg /h on",
+     "check": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power').HibernateEnabled -eq 0",
+     "read": "",
+     "prev_default": ""
+    }
+   ],
+   "laptop": "skip"
+  },
+  {
+   "id": "visual_fx",
+   "category": "rendimiento",
+   "name": "Efectos visuales en modo rendimiento",
+   "description": "Quita animaciones, sombras y transiciones (mantiene el suavizado de fuentes). Se nota sobre todo en PCs y portátiles modestos.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects",
+     "name": "VisualFXSetting",
+     "kind": "dword",
+     "value": 3
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Desktop",
+     "name": "UserPreferencesMask",
+     "kind": "binary",
+     "value": "9012038010000000"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Desktop\\WindowMetrics",
+     "name": "MinAnimate",
+     "kind": "string",
+     "value": "0"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "TaskbarAnimations",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "ListviewAlphaSelect",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "ListviewShadow",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\DWM",
+     "name": "EnableAeroPeek",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "restart_explorer": true
+  },
+  {
+   "id": "transparency_off",
+   "category": "rendimiento",
+   "name": "Desactivar transparencias",
+   "description": "Quita los efectos de transparencia/acrílico de la barra de tareas y menús.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+     "name": "EnableTransparency",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "menu_delay",
+   "category": "rendimiento",
+   "name": "Menús más rápidos",
+   "description": "Reduce el retardo al abrir submenús de 400 ms a 100 ms.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Desktop",
+     "name": "MenuShowDelay",
+     "kind": "string",
+     "value": "100"
+    }
+   ]
+  },
+  {
+   "id": "startup_delay_off",
+   "category": "rendimiento",
+   "name": "Quitar retardo de programas de inicio",
+   "description": "Windows espera unos segundos antes de lanzar los programas de inicio; esto lo elimina.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+     "name": "StartupDelayInMSec",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+     "name": "WaitForIdleState",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "bg_apps_off",
+   "category": "rendimiento",
+   "name": "Bloquear apps de la Tienda en segundo plano",
+   "description": "Impide que las apps de Microsoft Store se ejecuten en segundo plano (menos RAM y CPU ocupadas).",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications",
+     "name": "GlobalUserDisabled",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+     "name": "BackgroundAppGlobalToggle",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "warning": "Las apps de la Tienda (p. ej. WhatsApp de la Store) dejarán de mostrar notificaciones con la app cerrada."
+  },
+  {
+   "id": "last_access_off",
+   "category": "rendimiento",
+   "name": "No registrar la última fecha de acceso (NTFS)",
+   "description": "Evita una escritura extra en disco cada vez que se lee un archivo.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+     "name": "NtfsDisableLastAccessUpdate",
+     "kind": "dword",
+     "value": 2147483649
+    }
+   ]
+  },
+  {
+   "id": "search_index_off",
+   "category": "rendimiento",
+   "name": "Desactivar indexación de Windows Search",
+   "description": "Detiene el indexador que lee el disco en segundo plano.",
+   "level": 3,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "WSearch",
+     "start": "disabled"
+    }
+   ],
+   "warning": "La búsqueda del menú Inicio y de Outlook será más lenta."
+  },
+  {
+   "id": "sysmain_off",
+   "category": "rendimiento",
+   "name": "Desactivar SysMain (Superfetch)",
+   "description": "Precarga de apps en RAM. En SSD apenas aporta y genera actividad en segundo plano.",
+   "level": 3,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "SysMain",
+     "start": "disabled"
+    }
+   ],
+   "requires": "ssd",
+   "warning": "No lo apliques si Windows está instalado en un disco duro mecánico (HDD)."
+  },
+  {
+   "id": "telemetry_off",
+   "category": "privacidad",
+   "name": "Reducir telemetría de Windows",
+   "description": "Desactiva el servicio de telemetría (DiagTrack), el ID de publicidad y las experiencias personalizadas.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+     "name": "AllowTelemetry",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+     "name": "DoNotShowFeedbackNotifications",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "svc",
+     "name": "DiagTrack",
+     "start": "disabled"
+    },
+    {
+     "t": "svc",
+     "name": "dmwappushservice",
+     "start": "disabled"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo",
+     "name": "Enabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+     "name": "TailoredExperiencesWithDiagnosticDataEnabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "sources": [
+    "https://github.com/ChrisTitusTech/winutil"
+   ]
+  },
+  {
+   "id": "activity_off",
+   "category": "privacidad",
+   "name": "Desactivar historial de actividad",
+   "description": "Windows deja de registrar y subir tu actividad (no afecta al historial del portapapeles).",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+     "name": "EnableActivityFeed",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+     "name": "PublishUserActivities",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+     "name": "UploadUserActivities",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "ads_off",
+   "category": "privacidad",
+   "name": "Sin anuncios, sugerencias ni apps promocionadas",
+   "description": "Evita que Windows instale apps patrocinadas (Candy Crush, etc.) y muestre 'consejos' y sugerencias.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+     "name": "DisableWindowsConsumerFeatures",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SilentInstalledAppsEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SystemPaneSuggestionsEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SoftLandingEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SubscribedContent-338388Enabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SubscribedContent-338389Enabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SubscribedContent-353694Enabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SubscribedContent-353696Enabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "web_search_off",
+   "category": "privacidad",
+   "name": "Quitar resultados de Bing del menú Inicio",
+   "description": "La búsqueda del Inicio solo busca en tu PC: más rápida y sin enviar lo que escribes.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer",
+     "name": "DisableSearchBoxSuggestions",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "restart_explorer": true
+  },
+  {
+   "id": "delivery_opt_off",
+   "category": "privacidad",
+   "name": "Desactivar Optimización de distribución (P2P)",
+   "description": "Windows deja de subir actualizaciones a otros PCs por internet usando tu conexión.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization",
+     "name": "DODownloadMode",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "copilot_off",
+   "category": "privacidad",
+   "name": "Desactivar Copilot y Recall",
+   "description": "Apaga Copilot de Windows y la captura de pantallas de Recall (IA).",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+     "name": "TurnOffWindowsCopilot",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+     "name": "DisableAIDataAnalysis",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsAI",
+     "name": "DisableAIDataAnalysis",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "min_build": 22000
+  },
+  {
+   "id": "widgets_off",
+   "category": "privacidad",
+   "name": "Desactivar Widgets / Noticias e intereses",
+   "description": "Elimina el panel de widgets, que mantiene procesos de navegador (WebView2) abiertos.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh",
+     "name": "AllowNewsAndInterests",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Feeds",
+     "name": "EnableFeeds",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "restart_explorer": true
+  },
+  {
+   "id": "wer_off",
+   "category": "privacidad",
+   "name": "Desactivar Informe de errores de Windows",
+   "description": "No genera ni envía informes cuando una app se cierra inesperadamente.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting",
+     "name": "Disabled",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "svc",
+     "name": "WerSvc",
+     "start": "disabled"
+    }
+   ]
+  },
+  {
+   "id": "services_trim",
+   "category": "servicios",
+   "name": "Servicios innecesarios a 'Manual'",
+   "description": "Mapas sin conexión, seguimiento de vínculos, modo demo de tiendas, fax y registro remoto pasan a manual/desactivado. Arrancan solos si algo los necesita.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "MapsBroker",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "TrkWks",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "RetailDemo",
+     "start": "disabled"
+    },
+    {
+     "t": "svc",
+     "name": "Fax",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "WMPNetworkSvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "RemoteRegistry",
+     "start": "disabled"
+    }
+   ]
+  },
+  {
+   "id": "svchost_split",
+   "category": "servicios",
+   "name": "Agrupar procesos svchost",
+   "description": "Con mucha RAM, Windows separa cada servicio en su propio svchost.exe. Agruparlos reduce el número de procesos.",
+   "level": 3,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "$kb=[int]((Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum/1KB); Set-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control' SvcHostSplitThresholdInKB $kb -Type DWord",
+     "revert": "Set-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control' SvcHostSplitThresholdInKB {prev} -Type DWord",
+     "check": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control').SvcHostSplitThresholdInKB -ge [int]((Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum/1KB)",
+     "read": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control').SvcHostSplitThresholdInKB",
+     "prev_default": "3670016"
+    }
+   ],
+   "reboot": true
+  },
+  {
+   "id": "spooler_off",
+   "category": "servicios",
+   "name": "Desactivar cola de impresión",
+   "description": "Detiene el servicio de impresión. Solo si no usas impresora.",
+   "level": 0,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "Spooler",
+     "start": "disabled"
+    }
+   ],
+   "warning": "No podrás imprimir hasta revertirlo."
+  },
+  {
+   "id": "dns_cloudflare",
+   "category": "red",
+   "name": "DNS rápido (Cloudflare 1.1.1.1)",
+   "description": "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
+     "revert": "Get-NetAdapter -Physical | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }",
+     "check": "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })",
+     "read": "",
+     "prev_default": ""
+    }
+   ],
+   "warning": "Al revertir, el DNS vuelve a automático (el de tu router)."
+  },
+  {
+   "id": "hvci_off",
+   "category": "seguridad",
+   "name": "Desactivar Integridad de memoria (HVCI / VBS)",
+   "description": "El ajuste con más impacto medido: entre 4% y 10% más FPS de media en juegos limitados por CPU, sobre todo en portátiles y PCs de marca que lo traen activado.",
+   "level": 3,
+   "risk": "alto",
+   "evidence": "alta",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+     "name": "Enabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "reboot": true,
+   "confirm": true,
+   "warning": "Reduce la protección frente a malware de kernel. Algunos anticheats (Vanguard de Valorant, FACEIT) pueden exigirlo activado. Microsoft lo considera aceptable para jugar, pero tú decides.",
+   "sources": [
+    "https://www.tomshardware.com/news/windows-11-gaming-benchmarks-performance-vbs-hvci-security",
+    "https://www.computerbase.de/2023-03/windows-11-vbs-hvci-spiele-benchmarks/",
+    "https://www.ghacks.net/2022/10/07/microsoft-turn-off-security-features-to-improve-windows-11-gaming-performance/"
+   ]
+  },
+  {
+   "id": "vmp_off",
+   "category": "seguridad",
+   "name": "Desactivar Plataforma de máquina virtual",
+   "description": "Apaga el hipervisor si no usas máquinas virtuales. Junto con HVCI completa la ganancia de VBS (~3% adicional en algunas pruebas).",
+   "level": 0,
+   "risk": "alto",
+   "evidence": "media",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "Disable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -NoRestart | Out-Null",
+     "revert": "Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -NoRestart | Out-Null",
+     "check": "(Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform).State -eq 'Disabled'",
+     "read": "",
+     "prev_default": ""
+    }
+   ],
+   "reboot": true,
+   "confirm": true,
+   "warning": "Rompe WSL2, Docker, BlueStacks/emuladores Android basados en Hyper-V y máquinas virtuales.",
+   "sources": [
+    "https://digitaltrends.com/computing/are-windows-11-security-features-killing-gaming-performance"
+   ]
+  },
+  {
+   "id": "dark_mode",
+   "category": "interfaz",
+   "name": "Modo oscuro",
+   "description": "Tema oscuro para Windows y las apps.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+     "name": "AppsUseLightTheme",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+     "name": "SystemUsesLightTheme",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "show_ext",
+   "category": "interfaz",
+   "name": "Mostrar extensiones de archivo",
+   "description": "Ves '.exe', '.pdf', etc. Ayuda a detectar archivos maliciosos disfrazados.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "HideFileExt",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "restart_explorer": true
+  },
+  {
+   "id": "show_hidden",
+   "category": "interfaz",
+   "name": "Mostrar archivos ocultos",
+   "description": "Muestra carpetas como AppData.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "Hidden",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "restart_explorer": true
+  },
+  {
+   "id": "classic_menu",
+   "category": "interfaz",
+   "name": "Menú contextual clásico (Windows 11)",
+   "description": "Clic derecho muestra todas las opciones sin tener que pulsar 'Mostrar más opciones'.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+     "name": "",
+     "kind": "string",
+     "value": ""
+    }
+   ],
+   "min_build": 22000,
+   "restart_explorer": true
+  },
+  {
+   "id": "taskbar_left",
+   "category": "interfaz",
+   "name": "Barra de tareas alineada a la izquierda",
+   "description": "Coloca el botón Inicio en la esquina como en Windows 10.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "TaskbarAl",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "min_build": 22000
+  },
+  {
+   "id": "end_task",
+   "category": "interfaz",
+   "name": "'Finalizar tarea' en la barra de tareas",
+   "description": "Clic derecho en un programa de la barra → Finalizar tarea. Ideal para juegos congelados.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
+     "name": "TaskbarEndTask",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "min_build": 22631
+  },
+  {
+   "id": "explorer_this_pc",
+   "category": "interfaz",
+   "name": "El Explorador abre en 'Este equipo'",
+   "description": "En lugar de Inicio/Acceso rápido.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "LaunchTo",
+     "kind": "dword",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "id": "clock_seconds",
+   "category": "interfaz",
+   "name": "Segundos en el reloj de la barra",
+   "description": "Muestra los segundos en el reloj.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "ShowSecondsInSystemClock",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "restart_explorer": true
+  },
+  {
+   "id": "lockscreen_tips_off",
+   "category": "interfaz",
+   "name": "Pantalla de bloqueo sin anuncios",
+   "description": "Quita 'datos curiosos' y sugerencias de la pantalla de bloqueo.",
+   "level": 0,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "RotatingLockScreenOverlayEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SubscribedContent-338387Enabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,199 @@
+<div align="center">
+
+<img src="app-icon.png" width="112" alt="Logo de Optimaizer">
+
+# Optimaizer
+
+**El optimizador gratuito y de código abierto para jugar mejor en Windows 10/11.**
+Sin anuncios, sin telemetría, sin versión de pago. Todo se puede deshacer.
+
+Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.instagram.com/rycerz_esports/)**
+
+[![Descargar](https://img.shields.io/github/v/release/syaxag/optimaizer?label=Descargar&style=for-the-badge&color=00e5a0)](https://github.com/syaxag/optimaizer/releases/latest)
+[![Discord](https://img.shields.io/badge/Discord-Rycerz%20eSports-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/NHBNk6B5Q)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-lightgrey?style=for-the-badge)](LICENSE)
+
+<img src="docs/screenshots/panel.png" width="860" alt="Panel de Optimaizer">
+
+</div>
+
+---
+
+## ¿Para quién es?
+
+| Si eres… | Optimaizer te sirve para… |
+|---|---|
+| 🎮 **Jugador competitivo** (Valorant, CS2, Fortnite, CoD, LoL…) | Quitar lo que mete tirones y latencia, comprobar que tu PC está "listo para torneo" y activar un impulso temporal antes de cada partida. |
+| 🖥️ **Gamer casual** con un PC normal | Ganar FPS estables con un clic sin tener que saber qué es cada ajuste de Windows. |
+| 💻 **Dueño de un portátil gaming o de marca** | Quitar el *bloatware*, la grabación en segundo plano y los planes de energía que vienen de fábrica, sin destrozar la batería. |
+| 🧓 **Alguien a quien le cuesta la BIOS** | Saber si tu RAM va a su velocidad real (XMP/EXPO), si tienes TPM 2.0 y Secure Boot, **dónde está cada opción en tu placa** y entrar en la BIOS con un clic. |
+| 🛠️ **El "técnico" de la familia o del equipo** | Diagnóstico rápido, salud de discos, drivers viejos y reparaciones oficiales de Windows desde un solo sitio. |
+
+## Descargar e instalar
+
+1. Ve a **[Releases](https://github.com/syaxag/optimaizer/releases/latest)** y descarga:
+   - `Optimaizer-Setup.exe` → **instalador** (recomendado, se puede desinstalar).
+   - `Optimaizer-Portable.exe` → **portable**, sin instalar.
+2. Ábrelo y acepta el permiso de administrador (hace falta para aplicar ajustes del sistema).
+3. Si Windows muestra *"Windows protegió tu PC"*, pulsa **Más información → Ejecutar de todas formas**. Sale porque la app aún no tiene una firma digital de pago; el código completo está aquí para que cualquiera lo revise.
+
+> Requisitos: Windows 10 u 11 de 64 bits. Pesa ~4 MB porque usa el WebView2 que ya trae Windows.
+
+---
+
+## Qué hace cada sección
+
+### 🏠 Panel
+Detecta tu procesador, gráfica, RAM, disco, versión de Windows y si es portátil o escritorio. Te da una **puntuación de optimización** y una lista de **lo que te está quitando rendimiento**, ordenado de más a menos grave, con el botón para arreglarlo al lado.
+
+### 🎯 Optimizar (perfiles)
+Tres paquetes de ajustes probados. Antes de aplicar se crea un **punto de restauración** y se guarda tu valor original de cada ajuste.
+
+<img src="docs/screenshots/perfiles.png" width="860" alt="Perfiles Estándar, Moderado y Extremo">
+
+| | Estándar | Moderado | Extremo |
+|---|:-:|:-:|:-:|
+| Quita grabación en segundo plano, anuncios, telemetría y Bing en Inicio | ✅ | ✅ | ✅ |
+| Juegos en ventana con modelo *flip* (menos latencia), Modo Juego | ✅ | ✅ | ✅ |
+| Limpieza de temporales y reportes de error | ✅ | ✅ | ✅ |
+| Plan de energía máximo (escritorio) / "Mejor rendimiento" (portátil) | | ✅ | ✅ |
+| HAGS, prioridad multimedia (MMCSS), efectos visuales ligeros, servicios a manual | | ✅ | ✅ |
+| Sin aparcamiento de núcleos ni Power Throttling, indexación y SysMain (solo SSD) | | | ✅ |
+| Desactivar Integridad de memoria (VBS/HVCI) | | | opcional, a mano |
+
+Los perfiles **se adaptan solos**: en portátiles no se aplican ajustes que destrozan la batería.
+
+### 🎮 Modo Partida
+Un **impulso temporal** mientras juegas: plan de máximo rendimiento, RAM en espera liberada, caché DNS limpia y prioridad alta para el juego que elijas. Al pulsar **Restaurar** todo vuelve a como estaba. También puedes marcar un juego como *Siempre alta* o forzar la **GPU dedicada** (útil en portátiles con gráfica integrada).
+
+<img src="docs/screenshots/modo-partida.png" width="860" alt="Modo Partida">
+
+### 🧩 Ajustes
+46 ajustes individuales con interruptor. Cada uno indica su **impacto en FPS**, su **nivel de riesgo**, la **evidencia real** de que funciona y las fuentes. Nada de "tweaks mágicos".
+
+### 🧹 Limpieza
+Temporales del usuario y de Windows, descargas de Windows Update, reportes de error, miniaturas, cachés de navegadores, de Discord/Steam/Spotify y de shaders de la GPU, papelera y DNS. Solo borra cosas que **se regeneran solas**; los archivos en uso se saltan.
+
+<img src="docs/screenshots/limpieza.png" width="860" alt="Limpieza de basura">
+
+### 🚦 Inicio de Windows · 📦 Apps preinstaladas
+Activa o desactiva programas que arrancan con Windows (mismo método que el Administrador de tareas) y quita apps que vienen de fábrica (Candy Crush, Noticias, Clipchamp, Teams personal…). Cada una explica qué es y si recomendamos quitarla.
+
+### 🔌 Drivers
+Lista **todos tus drivers con su antigüedad**, ordenados de más viejo a más nuevo, y busca actualizaciones **oficiales y firmadas** en Windows Update (chipset, audio, red, Bluetooth, almacenamiento…). Solo busca: no instala nada sin tu permiso. Para la gráfica te lleva directo a la web de NVIDIA, AMD o Intel.
+
+<img src="docs/screenshots/drivers.png" width="860" alt="Drivers">
+
+### 🧠 BIOS y RAM *(nuevo)*
+Mucha gente tiene la RAM funcionando **a velocidad básica** sin saberlo, porque el perfil **XMP/EXPO** viene apagado de fábrica. Y varios juegos y antitrampas exigen **TPM 2.0** y **Secure Boot** (Valorant/Vanguard, FACEIT, Battlefield 6, Call of Duty Black Ops 7).
+
+Esta sección:
+- **Comprueba** si tu RAM va a la velocidad para la que fue fabricada (la leemos del número de modelo de cada módulo) y cuánto rendimiento estás perdiendo.
+- **Comprueba** TPM 2.0, Secure Boot y modo UEFI, sin necesitar administrador.
+- Te dice **dónde está cada opción en tu placa** (ASUS, MSI, Gigabyte/AORUS, ASRock y genérico), paso a paso.
+- **Te lleva directo a la BIOS** con un clic: reinicia el PC y entra sin tener que pulsar teclas al arrancar.
+- Si tienes un **Ryzen 7000/8000/9000 con DDR5**, te indica cómo activar EXPO **desde Windows** con AMD Ryzen Master (2.14.1 o superior), sin entrar en la BIOS.
+
+<img src="docs/screenshots/bios.png" width="860" alt="BIOS y RAM">
+
+> **Por qué no lo activamos nosotros directamente:** XMP/EXPO, TPM y Secure Boot son ajustes del *firmware* de la placa base. Windows solo puede leerlos; ningún programa de terceros puede cambiarlos de forma segura. Lo comprobamos con la documentación de Microsoft y de AMD: la única excepción oficial es Ryzen Master para EXPO en Ryzen recientes, y por eso la recomendamos.
+
+### 🧰 Herramientas
+Utilidades oficiales de Windows y Microsoft, explicadas y con el resultado en una ventana clara:
+
+| Comprobar | Mantener | Reparar |
+|---|---|---|
+| Test de ping y estabilidad (Cloudflare y Google) | Actualizar todas tus apps (winget) | Reparar archivos de Windows (SFC) |
+| Salud de los discos: estado, % de vida y temperatura | Optimizar SSD (TRIM) | Reparar imagen de Windows (DISM) |
+| Informe de batería (portátiles) | Limpiar restos de actualizaciones | Reiniciar la red · Reparar Microsoft Store · Restaurar sistema |
+
+<img src="docs/screenshots/resultado.png" width="860" alt="Resultado de una herramienta">
+
+### 🏆 Rycerz eSports
+Una **lista de puesta a punto competitiva**: monitor a su frecuencia máxima, RAM con XMP/EXPO, driver de gráfica al día, Modo Juego, grabación en segundo plano, plan de energía… Cada punto está medido en tu PC y, si falta, te dice cómo arreglarlo.
+
+<img src="docs/screenshots/rycerz.png" width="860" alt="Puesta a punto Rycerz eSports">
+
+### ♻️ Respaldo
+Cada cambio guarda tu valor original. Puedes **revertir ajustes uno a uno o todos a la vez**, y abrir Restaurar sistema si algo no te convence.
+
+---
+
+## Expectativas honestas
+
+- En un PC de escritorio ya limpio: **3–10 % más FPS**, casi todo por la *Integridad de memoria* (VBS/HVCI) y el plan de energía.
+- **10–15 %** es realista en portátiles y PCs de marca que vienen con VBS, plan "Equilibrado", grabación en segundo plano y muchos programas al inicio.
+- Lo que más mejora son los **1 % lows** (los tirones), más que el FPS medio.
+- **Activar XMP/EXPO** suele dar más que cualquier ajuste de Windows: en DDR5, pasar de 4800 a 6000 MT/s es un 25 % más de ancho de banda de memoria.
+- Mide antes y después con [CapFrameX](https://github.com/CXWorld/CapFrameX) o [PresentMon](https://github.com/GameTechDev/PresentMon).
+
+**No incluimos** ajustes placebo o dañinos: desactivar el archivo de paginación, `bcdedit useplatformclock`, "tweaks" de TCP/Nagle, borrar Prefetch o desactivar las mitigaciones de Spectre/Meltdown. Lo explicamos en [docs/INVESTIGACION.md](docs/INVESTIGACION.md).
+
+## Seguridad
+
+- **Nada cambia sin que tú lo pidas**, y todo se puede deshacer desde *Respaldo*.
+- **No toca archivos de juegos ni antitrampas**: no hay riesgo para tu cuenta.
+- **No envía datos a ningún sitio.** No hay telemetría ni cuentas.
+- Código abierto bajo licencia MIT: puedes leer cada línea.
+
+---
+
+## 💬 Ayúdanos a mejorarla
+
+Optimaizer es de la comunidad y crece con lo que nos contéis. **Cualquier aporte cuenta**, aunque nunca hayas programado:
+
+- 🐛 **¿Algo falla o no se entiende?** Abre un [issue](https://github.com/syaxag/optimaizer/issues/new) con tu Windows, tu hardware y lo que pasó (una captura ayuda mucho).
+- 💡 **¿Echas en falta algo?** Propón ideas en [issues](https://github.com/syaxag/optimaizer/issues) o en el Discord.
+- 📊 **¿Mediste FPS antes y después?** Compártelo: los datos reales nos ayudan a quitar lo que no sirve y a reforzar lo que sí.
+- 🧠 **¿Sabes dónde está XMP/TPM en tu placa y no la tenemos?** Cuéntanoslo y la añadimos a la guía de BIOS.
+- ⭐ **Dale una estrella al repo** y pásaselo a tu equipo: así llega a más gente.
+- 🛠️ **¿Programas?** Los *pull requests* son bienvenidos (mira la sección de abajo).
+
+### Contacto
+
+- **Discord de Rycerz eSports:** https://discord.gg/NHBNk6B5Q
+- **Instagram de Rycerz eSports:** https://www.instagram.com/rycerz_esports/
+- **Contacto directo con el desarrollador:** Discord **`syax.ag`**
+
+---
+
+## Para desarrolladores
+
+Hecha con [Tauri 2](https://tauri.app): motor en **Rust** e interfaz en **HTML/CSS/JS sin frameworks**.
+
+```
+ui/                    interfaz (index.html, app.js, style.css)
+src-tauri/src/
+  tweaks.rs            aplicar / revertir ajustes con copia de seguridad automática
+  cleaner.rs           limpieza
+  startup.rs           programas de inicio
+  game.rs              Modo Partida
+  system.rs            detección de hardware
+  drivers.rs           lista de drivers y búsqueda en Windows Update
+  bios.rs              XMP/EXPO, TPM, Secure Boot y reinicio a la BIOS
+  tools.rs             herramientas y apps preinstaladas
+src-tauri/catalog/tweaks.json   catálogo de ajustes (se genera con tools/gen_catalog.py)
+```
+
+**Añadir un ajuste:** edita `tools/gen_catalog.py` y ejecuta `python tools/gen_catalog.py src-tauri/catalog/tweaks.json`. Cada ajuste es una lista de acciones `reg` (registro), `svc` (servicio) o `ps` (PowerShell con `apply`/`revert`/`check`). Incluye siempre `risk`, `evidence` y `sources`.
+
+**Añadir una placa a la guía de BIOS:** edita `BIOS_GUIDE` en `ui/app.js` (tecla de entrada y ruta de XMP, fTPM/PTT y Secure Boot).
+
+**Compilar** (Windows): necesitas [Rust](https://rustup.rs), [Node.js](https://nodejs.org) y Visual Studio Build Tools con "Desarrollo para el escritorio con C++".
+
+```powershell
+npm install
+npx tauri build
+```
+
+El instalador queda en `src-tauri/target/release/bundle/nsis/` y el portable en `src-tauri/target/release/optimaizer.exe`. Las pruebas: `cargo test` dentro de `src-tauri`.
+
+**Compilar sin instalar nada:** ejecuta la acción *build* desde la pestaña *Actions* (`.github/workflows/release.yml`). Al crear un tag `v*` publica los ejecutables en Releases.
+
+**Vista previa de la interfaz** en el navegador (datos de ejemplo, no toca nada): `python -m http.server 5174` y abre `http://localhost:5174/ui/`.
+
+## Licencia
+
+MIT. Algunos ajustes se basan en proyectos MIT (ver [NOTICE.md](NOTICE.md)). De proyectos GPL solo usamos la investigación y los hechos técnicos (rutas de registro, GUIDs), nunca su código. Fuente Chakra Petch bajo licencia OFL.
+
+<div align="center"><sub>Hecho con 💚 para la comunidad · Optimaizer × Rycerz eSports</sub></div>

@@ -1,0 +1,316 @@
+//! Llamadas directas a la API de Windows (sin dependencias extra).
+
+#![allow(non_snake_case, clippy::upper_case_acronyms)]
+
+use std::ffi::c_void;
+use std::ptr::null_mut;
+
+type HANDLE = *mut c_void;
+type BOOL = i32;
+
+#[repr(C)]
+#[derive(Default)]
+struct SYSTEM_POWER_STATUS {
+    ACLineStatus: u8,
+    BatteryFlag: u8,
+    BatteryLifePercent: u8,
+    SystemStatusFlag: u8,
+    BatteryLifeTime: u32,
+    BatteryFullLifeTime: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct MEMORYSTATUSEX {
+    dwLength: u32,
+    dwMemoryLoad: u32,
+    ullTotalPhys: u64,
+    ullAvailPhys: u64,
+    ullTotalPageFile: u64,
+    ullAvailPageFile: u64,
+    ullTotalVirtual: u64,
+    ullAvailVirtual: u64,
+    ullAvailExtendedVirtual: u64,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct LUID {
+    LowPart: u32,
+    HighPart: i32,
+}
+
+#[repr(C)]
+struct LUID_AND_ATTRIBUTES {
+    Luid: LUID,
+    Attributes: u32,
+}
+
+#[repr(C)]
+struct TOKEN_PRIVILEGES {
+    PrivilegeCount: u32,
+    Privileges: [LUID_AND_ATTRIBUTES; 1],
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct SHQUERYRBINFO {
+    cbSize: u32,
+    i64Size: i64,
+    i64NumItems: i64,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetSystemPowerStatus(status: *mut SYSTEM_POWER_STATUS) -> BOOL;
+    fn GlobalMemoryStatusEx(status: *mut MEMORYSTATUSEX) -> BOOL;
+    fn GetCurrentProcess() -> HANDLE;
+    fn OpenProcess(access: u32, inherit: BOOL, pid: u32) -> HANDLE;
+    fn SetPriorityClass(process: HANDLE, class: u32) -> BOOL;
+    fn CloseHandle(h: HANDLE) -> BOOL;
+    fn GetLastError() -> u32;
+    fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> BOOL;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8, srclen: i32, dst: *mut u16, dstlen: i32) -> i32;
+}
+
+/// Decodifica la salida de una herramienta de consola de Windows: UTF-16LE (sfc), UTF-8 o la página OEM (dism, net, ipconfig en español).
+pub fn decode_console(bytes: &[u8]) -> String {
+    if bytes.len() >= 4 && bytes.len() % 2 == 0 && bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count() * 3 > bytes.len() {
+        let u: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&u).replace('\0', "");
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    unsafe {
+        let n = MultiByteToWideChar(1 /* CP_OEMCP */, 0, bytes.as_ptr(), bytes.len() as i32, std::ptr::null_mut(), 0);
+        if n <= 0 {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        let mut buf = vec![0u16; n as usize];
+        MultiByteToWideChar(1, 0, bytes.as_ptr(), bytes.len() as i32, buf.as_mut_ptr(), n);
+        String::from_utf16_lossy(&buf)
+    }
+}
+
+static CPU_PREV: std::sync::Mutex<(u64, u64)> = std::sync::Mutex::new((0, 0));
+
+/// Uso total de CPU (%) desde la llamada anterior.
+pub fn cpu_usage() -> f64 {
+    let (mut idle, mut kernel, mut user) = (0u64, 0u64, 0u64);
+    unsafe {
+        if GetSystemTimes(&mut idle, &mut kernel, &mut user) == 0 {
+            return 0.0;
+        }
+    }
+    let total = kernel + user; // kernel incluye idle
+    let mut prev = CPU_PREV.lock().unwrap();
+    let (pi, pt) = *prev;
+    *prev = (idle, total);
+    if pt == 0 || total <= pt {
+        return 0.0;
+    }
+    let dt = (total - pt) as f64;
+    let di = idle.saturating_sub(pi) as f64;
+    ((1.0 - di / dt) * 100.0).clamp(0.0, 100.0)
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(process: HANDLE, access: u32, token: *mut HANDLE) -> BOOL;
+    fn LookupPrivilegeValueW(system: *const u16, name: *const u16, luid: *mut LUID) -> BOOL;
+    fn AdjustTokenPrivileges(
+        token: HANDLE,
+        disable_all: BOOL,
+        new_state: *const TOKEN_PRIVILEGES,
+        buf_len: u32,
+        prev: *mut c_void,
+        ret_len: *mut u32,
+    ) -> BOOL;
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtSetSystemInformation(class: i32, info: *mut c_void, len: u32) -> i32;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHQueryRecycleBinW(root: *const u16, info: *mut SHQUERYRBINFO) -> i32;
+    fn SHEmptyRecycleBinW(hwnd: *mut c_void, root: *const u16, flags: u32) -> i32;
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// `true` si el equipo tiene batería (portátil / tablet).
+pub fn has_battery() -> bool {
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe {
+        if GetSystemPowerStatus(&mut s) == 0 {
+            return false;
+        }
+    }
+    // 128 = sin batería, 255 = desconocido
+    s.BatteryFlag != 128 && s.BatteryFlag != 255
+}
+
+/// `true` si está conectado a la corriente (o si no hay batería).
+pub fn on_ac_power() -> bool {
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe {
+        if GetSystemPowerStatus(&mut s) == 0 {
+            return true;
+        }
+    }
+    s.ACLineStatus != 0
+}
+
+/// (total, disponible) de memoria física en bytes y porcentaje de uso.
+pub fn memory() -> (u64, u64, u32) {
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe {
+        GlobalMemoryStatusEx(&mut m);
+    }
+    (m.ullTotalPhys, m.ullAvailPhys, m.dwMemoryLoad)
+}
+
+fn enable_privilege(name: &str) -> Result<(), String> {
+    const TOKEN_ADJUST_PRIVILEGES: u32 = 0x20;
+    const TOKEN_QUERY: u32 = 0x8;
+    const SE_PRIVILEGE_ENABLED: u32 = 0x2;
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) == 0 {
+            return Err("No se pudo abrir el token del proceso".into());
+        }
+        let mut luid = LUID::default();
+        let w = wide(name);
+        if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) == 0 {
+            CloseHandle(token);
+            return Err(format!("Privilegio desconocido: {name}"));
+        }
+        let tp = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }],
+        };
+        let ok = AdjustTokenPrivileges(token, 0, &tp, 0, null_mut(), null_mut());
+        let err = GetLastError();
+        CloseHandle(token);
+        if ok == 0 || err == 1300 {
+            return Err("Se necesitan permisos de administrador".into());
+        }
+    }
+    Ok(())
+}
+
+/// Vacía la "lista en espera" (standby list) de la RAM, igual que ISLC / RAMMap.
+/// Devuelve los bytes de RAM que quedaron libres.
+pub fn purge_standby_list() -> Result<u64, String> {
+    const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 80;
+    const MEMORY_PURGE_STANDBY_LIST: i32 = 4;
+    enable_privilege("SeProfileSingleProcessPrivilege")?;
+    let before = memory().1;
+    let mut cmd: i32 = MEMORY_PURGE_STANDBY_LIST;
+    let status = unsafe {
+        NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, &mut cmd as *mut i32 as *mut c_void, 4)
+    };
+    if status != 0 {
+        return Err(format!("Windows rechazó la operación (NTSTATUS 0x{:08X})", status as u32));
+    }
+    let after = memory().1;
+    Ok(after.saturating_sub(before))
+}
+
+/// Cambia la prioridad de CPU de un proceso. `level`: "high" | "above" | "normal".
+pub fn set_priority(pid: u32, level: &str) -> Result<(), String> {
+    const PROCESS_SET_INFORMATION: u32 = 0x0200;
+    let class = match level {
+        "high" => 0x80,
+        "above" => 0x8000,
+        _ => 0x20,
+    };
+    unsafe {
+        let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+        if h.is_null() {
+            return Err("No se pudo abrir el proceso (¿permisos de administrador?)".into());
+        }
+        let ok = SetPriorityClass(h, class);
+        CloseHandle(h);
+        if ok == 0 {
+            return Err("Windows no permitió cambiar la prioridad".into());
+        }
+    }
+    Ok(())
+}
+
+/// (bytes, elementos) en la papelera de reciclaje de todas las unidades.
+pub fn recycle_bin_size() -> (u64, u64) {
+    let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    let hr = unsafe { SHQueryRecycleBinW(std::ptr::null(), &mut info) };
+    if hr != 0 {
+        return (0, 0);
+    }
+    (info.i64Size.max(0) as u64, info.i64NumItems.max(0) as u64)
+}
+
+pub fn empty_recycle_bin() {
+    const FLAGS: u32 = 0x1 | 0x2 | 0x4; // sin confirmación, sin progreso, sin sonido
+    unsafe {
+        SHEmptyRecycleBinW(null_mut(), std::ptr::null(), FLAGS);
+    }
+}
+
+/// `true` si el proceso corre como administrador (puede escribir en HKLM\SOFTWARE).
+pub fn is_admin() -> bool {
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_WRITE};
+    winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags("SOFTWARE", KEY_WRITE).is_ok()
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn EnumDisplaySettingsW(device: *const u16, mode: u32, devmode: *mut u32) -> BOOL;
+}
+
+/// DEVMODEW como bloque de 220 bytes: ancho (offset 172), alto (176) y frecuencia (184).
+fn display_mode(index: u32) -> Option<(u32, u32, u32)> {
+    let mut m = [0u32; 55];
+    m[17] = 220; // dmSize (offset 68) en la parte baja de la palabra 17
+    if unsafe { EnumDisplaySettingsW(std::ptr::null(), index, m.as_mut_ptr()) } == 0 {
+        return None;
+    }
+    Some((m[43], m[44], m[46]))
+}
+
+/// (Hz actuales, Hz máximos a la misma resolución, ancho, alto) de la pantalla principal.
+pub fn display_refresh() -> Option<(u32, u32, u32, u32)> {
+    let (w, h, hz) = display_mode(0xFFFF_FFFF)?;
+    if hz <= 1 {
+        return None;
+    }
+    let mut max = hz;
+    for i in 0..4000 {
+        match display_mode(i) {
+            Some((mw, mh, mhz)) if mw == w && mh == h => max = max.max(mhz),
+            Some(_) => {}
+            None => break,
+        }
+    }
+    Some((hz, max, w, h))
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const u32, size: u32) -> i32;
+}
+
+/// Barra de título nativa con los colores de la app (Windows 11): modo oscuro, fondo, texto y borde.
+/// En Windows 10 solo se aplica el modo oscuro; el resto se ignora sin error.
+pub fn style_titlebar(hwnd: isize) {
+    let set = |attr: u32, v: u32| unsafe { DwmSetWindowAttribute(hwnd, attr, &v, 4) };
+    set(20, 1); // DWMWA_USE_IMMERSIVE_DARK_MODE
+    set(35, 0x0012_0E0C); // DWMWA_CAPTION_COLOR  = #0c0e12 (formato 0x00BBGGRR)
+    set(36, 0x00F1_ECE8); // DWMWA_TEXT_COLOR     = #e8ecf1
+    set(34, 0x002C_2520); // DWMWA_BORDER_COLOR   = #20252c
+}

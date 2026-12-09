@@ -1,0 +1,566 @@
+//! Motor de ajustes: catálogo declarativo + aplicar / revertir con copia de seguridad automática.
+//!
+//! Cada ajuste es una lista de acciones (registro, servicio o PowerShell). Antes de aplicar un ajuste
+//! por primera vez se guarda el estado original de cada acción en `%LOCALAPPDATA%\Optimaizer\backup.json`,
+//! así "Revertir" deja el sistema exactamente como estaba (no un valor por defecto supuesto).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use winreg::enums::*;
+use winreg::{RegKey, RegValue};
+
+use crate::ps;
+
+static CATALOG_JSON: &str = include_str!("../catalog/tweaks.json");
+static BACKUP_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tweak {
+    pub id: String,
+    pub category: String,
+    pub name: String,
+    pub description: String,
+    /// 0 = solo manual, 1 = Estándar, 2 = Moderado, 3 = Extremo
+    pub level: u8,
+    /// "bajo" | "medio" | "alto"
+    pub risk: String,
+    /// Evidencia de impacto real: "alta" | "media" | "baja" | "calidad" (comodidad, no FPS)
+    #[serde(default)]
+    pub evidence: String,
+    /// "ok" | "warn" | "skip" — cómo tratarlo en portátiles
+    #[serde(default = "ok")]
+    pub laptop: String,
+    #[serde(default)]
+    pub reboot: bool,
+    #[serde(default)]
+    pub restart_explorer: bool,
+    /// Si es true, nunca se marca automáticamente: el usuario debe elegirlo a mano.
+    #[serde(default)]
+    pub confirm: bool,
+    #[serde(default)]
+    pub min_build: u32,
+    /// Requisito de hardware, p. ej. "ssd"
+    #[serde(default)]
+    pub requires: String,
+    #[serde(default)]
+    pub warning: String,
+    #[serde(default)]
+    pub sources: Vec<String>,
+    pub actions: Vec<Action>,
+}
+
+fn ok() -> String {
+    "ok".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum Action {
+    /// Valor de registro. `value: null` = borrar el valor.
+    Reg { path: String, name: String, #[serde(default)] kind: String, value: Value },
+    /// Tipo de inicio de un servicio: "auto" | "manual" | "disabled".
+    Svc { name: String, start: String },
+    /// Script de PowerShell. `read` guarda el estado previo y `revert` puede usar `{prev}`.
+    Ps {
+        apply: String,
+        revert: String,
+        check: String,
+        #[serde(default)]
+        read: String,
+        #[serde(default)]
+        prev_default: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Catalog {
+    pub categories: Vec<Category>,
+    pub tweaks: Vec<Tweak>,
+}
+
+pub fn catalog() -> Catalog {
+    serde_json::from_str(CATALOG_JSON).expect("catalog/tweaks.json inválido")
+}
+
+fn find(id: &str) -> Result<Tweak, String> {
+    catalog().tweaks.into_iter().find(|t| t.id == id).ok_or_else(|| format!("Ajuste desconocido: {id}"))
+}
+
+// ───────────────────────────── Registro ─────────────────────────────
+
+fn split_path(path: &str) -> Result<(RegKey, String), String> {
+    let (hive, rest) = path.split_once('\\').ok_or_else(|| format!("Ruta inválida: {path}"))?;
+    let root = match hive.to_ascii_uppercase().as_str() {
+        "HKCU" | "HKEY_CURRENT_USER" => RegKey::predef(HKEY_CURRENT_USER),
+        "HKLM" | "HKEY_LOCAL_MACHINE" => RegKey::predef(HKEY_LOCAL_MACHINE),
+        "HKCR" => RegKey::predef(HKEY_CLASSES_ROOT),
+        "HKU" => RegKey::predef(HKEY_USERS),
+        h => return Err(format!("Colmena no soportada: {h}")),
+    };
+    Ok((root, rest.to_string()))
+}
+
+fn read_raw(path: &str, name: &str) -> Option<RegValue> {
+    let (root, sub) = split_path(path).ok()?;
+    root.open_subkey_with_flags(&sub, KEY_READ).ok()?.get_raw_value(name).ok()
+}
+
+fn key_exists(path: &str) -> bool {
+    split_path(path).map(|(r, s)| r.open_subkey_with_flags(&s, KEY_READ).is_ok()).unwrap_or(false)
+}
+
+/// Ancestro más profundo que ya existe (para borrar luego solo lo que creamos nosotros).
+fn deepest_existing(path: &str) -> String {
+    let mut p = path.to_string();
+    while !key_exists(&p) {
+        match p.rfind('\\') {
+            Some(i) => p.truncate(i),
+            None => break,
+        }
+    }
+    p
+}
+
+fn to_regvalue(kind: &str, value: &Value) -> Result<RegValue, String> {
+    match kind {
+        "dword" | "" => {
+            let n = value.as_u64().ok_or("Valor DWORD inválido")? as u32;
+            Ok(RegValue { bytes: n.to_le_bytes().to_vec(), vtype: REG_DWORD })
+        }
+        "qword" => {
+            let n = value.as_u64().ok_or("Valor QWORD inválido")?;
+            Ok(RegValue { bytes: n.to_le_bytes().to_vec(), vtype: REG_QWORD })
+        }
+        "string" | "expand" => {
+            let s = value.as_str().ok_or("Valor de texto inválido")?;
+            let bytes: Vec<u8> = s.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect();
+            Ok(RegValue { bytes, vtype: if kind == "expand" { REG_EXPAND_SZ } else { REG_SZ } })
+        }
+        "binary" => {
+            let s = value.as_str().ok_or("Valor binario inválido")?;
+            let bytes = hex_decode(s)?;
+            Ok(RegValue { bytes, vtype: REG_BINARY })
+        }
+        k => Err(format!("Tipo de registro no soportado: {k}")),
+    }
+}
+
+fn reg_matches(path: &str, name: &str, kind: &str, value: &Value) -> bool {
+    let current = read_raw(path, name);
+    if value.is_null() {
+        return current.is_none();
+    }
+    let (Some(cur), Ok(want)) = (current, to_regvalue(kind, value)) else { return false };
+    match want.vtype {
+        REG_SZ | REG_EXPAND_SZ => decode_sz(&cur.bytes) == decode_sz(&want.bytes),
+        _ => cur.bytes == want.bytes,
+    }
+}
+
+fn decode_sz(b: &[u8]) -> String {
+    let w: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&w).trim_end_matches('\0').to_string()
+}
+
+fn reg_set(path: &str, name: &str, kind: &str, value: &Value) -> Result<(), String> {
+    let (root, sub) = split_path(path)?;
+    if value.is_null() {
+        if let Ok(k) = root.open_subkey_with_flags(&sub, KEY_SET_VALUE) {
+            match k.delete_value(name) {
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{path}\\{name}: {e}")),
+            }
+        }
+        return Ok(());
+    }
+    let (key, _) = root.create_subkey(&sub).map_err(|e| format!("{path}: {}", deny(e)))?;
+    key.set_raw_value(name, &to_regvalue(kind, value)?).map_err(|e| format!("{path}\\{name}: {}", deny(e)))
+}
+
+fn deny(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        "acceso denegado (ejecuta Optimaizer como administrador)".into()
+    } else {
+        e.to_string()
+    }
+}
+
+/// Borra la clave `path` y sus padres vacíos hasta `stop` (sin incluirlo).
+fn delete_empty_keys(path: &str, stop: &str) {
+    let mut p = path.to_string();
+    while p.len() > stop.len() && p.starts_with(stop) {
+        let Ok((root, sub)) = split_path(&p) else { return };
+        let empty = root
+            .open_subkey_with_flags(&sub, KEY_READ)
+            .map(|k| k.enum_keys().next().is_none() && k.enum_values().next().is_none())
+            .unwrap_or(false);
+        if !empty || root.delete_subkey(&sub).is_err() {
+            return;
+        }
+        match p.rfind('\\') {
+            Some(i) => p.truncate(i),
+            None => return,
+        }
+    }
+}
+
+// ───────────────────────────── Servicios ─────────────────────────────
+
+fn svc_path(name: &str) -> String {
+    format!("HKLM\\SYSTEM\\CurrentControlSet\\Services\\{name}")
+}
+
+fn start_code(start: &str) -> u32 {
+    match start {
+        "auto" => 2,
+        "manual" => 3,
+        _ => 4,
+    }
+}
+
+fn svc_start(name: &str) -> Option<u32> {
+    read_raw(&svc_path(name), "Start").and_then(|v| v.bytes.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+}
+
+// ───────────────────────────── Copia de seguridad ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+enum Prev {
+    Reg { existed: bool, vtype: u32, hex: String, key_from: Option<String> },
+    Svc { start: Option<u32> },
+    Ps { value: String },
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupEntry {
+    applied_at: u64,
+    prev: Vec<Prev>,
+}
+
+pub fn data_dir() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+    let dir = PathBuf::from(base).join("Optimaizer");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn backup_file() -> PathBuf {
+    data_dir().join("backup.json")
+}
+
+fn load_backup() -> BTreeMap<String, BackupEntry> {
+    std::fs::read_to_string(backup_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn save_backup(b: &BTreeMap<String, BackupEntry>) -> Result<(), String> {
+    let s = serde_json::to_string_pretty(b).map_err(|e| e.to_string())?;
+    std::fs::write(backup_file(), s).map_err(|e| format!("No se pudo guardar la copia de seguridad: {e}"))
+}
+
+fn snapshot(action: &Action) -> Prev {
+    match action {
+        Action::Reg { path, name, .. } => match read_raw(path, name) {
+            Some(v) => Prev::Reg { existed: true, vtype: v.vtype as u32, hex: hex_encode(&v.bytes), key_from: None },
+            None => Prev::Reg {
+                existed: false,
+                vtype: 0,
+                hex: String::new(),
+                key_from: if key_exists(path) { None } else { Some(deepest_existing(path)) },
+            },
+        },
+        Action::Svc { name, .. } => Prev::Svc { start: svc_start(name) },
+        Action::Ps { read, .. } if !read.is_empty() => Prev::Ps { value: ps::run(read).unwrap_or_default() },
+        Action::Ps { .. } => Prev::None,
+    }
+}
+
+// ───────────────────────────── Aplicar / revertir ─────────────────────────────
+
+fn apply_action(a: &Action) -> Result<(), String> {
+    match a {
+        Action::Reg { path, name, kind, value } => reg_set(path, name, kind, value),
+        Action::Svc { name, start } => {
+            if svc_start(name).is_none() {
+                return Ok(()); // el servicio no existe en este Windows: nada que hacer
+            }
+            reg_set(&svc_path(name), "Start", "dword", &Value::from(start_code(start)))?;
+            if start == "disabled" {
+                let _ = ps::exec("sc.exe", &["stop", name]);
+            }
+            Ok(())
+        }
+        Action::Ps { apply, .. } => ps::run(apply).map(|_| ()),
+    }
+}
+
+fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
+    match (a, prev) {
+        (Action::Reg { path, name, .. }, Some(Prev::Reg { existed, vtype, hex, key_from })) => {
+            let (root, sub) = split_path(path)?;
+            if *existed {
+                let v = RegValue { bytes: hex_decode(hex)?, vtype: vtype_from(*vtype) };
+                let (key, _) = root.create_subkey(&sub).map_err(|e| deny(e))?;
+                key.set_raw_value(name, &v).map_err(|e| deny(e))
+            } else {
+                reg_set(path, name, "", &Value::Null)?;
+                if let Some(stop) = key_from {
+                    delete_empty_keys(path, stop);
+                }
+                Ok(())
+            }
+        }
+        (Action::Reg { path, name, .. }, _) => reg_set(path, name, "", &Value::Null),
+        (Action::Svc { name, .. }, Some(Prev::Svc { start: Some(code) })) => {
+            reg_set(&svc_path(name), "Start", "dword", &Value::from(*code))
+        }
+        (Action::Svc { .. }, _) => Ok(()),
+        (Action::Ps { revert, prev_default, .. }, p) => {
+            let prev_val = match p {
+                Some(Prev::Ps { value }) if !value.trim().is_empty() => value.trim().to_string(),
+                _ => prev_default.clone(),
+            };
+            if revert.is_empty() {
+                return Ok(());
+            }
+            ps::run(&revert.replace("{prev}", &prev_val)).map(|_| ())
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ApplyResult {
+    pub id: String,
+    pub ok: bool,
+    pub message: String,
+    pub reboot: bool,
+    pub restart_explorer: bool,
+}
+
+pub fn apply(id: &str) -> ApplyResult {
+    match find(id) {
+        Ok(t) => apply_tweak(&t),
+        Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false },
+    }
+}
+
+fn apply_tweak(t: &Tweak) -> ApplyResult {
+    let id = t.id.as_str();
+    let _g = BACKUP_LOCK.lock().unwrap();
+    let mut backup = load_backup();
+    if !backup.contains_key(id) {
+        let prev = t.actions.iter().map(snapshot).collect();
+        backup.insert(id.to_string(), BackupEntry { applied_at: now(), prev });
+        if let Err(e) = save_backup(&backup) {
+            return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false };
+        }
+    }
+    let errors: Vec<String> = t.actions.iter().filter_map(|a| apply_action(a).err()).collect();
+    ApplyResult {
+        id: id.into(),
+        ok: errors.is_empty(),
+        message: if errors.is_empty() { "Aplicado".into() } else { errors.join(" · ") },
+        reboot: t.reboot,
+        restart_explorer: t.restart_explorer,
+    }
+}
+
+pub fn revert(id: &str) -> ApplyResult {
+    match find(id) {
+        Ok(t) => revert_tweak(&t),
+        Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false },
+    }
+}
+
+fn revert_tweak(t: &Tweak) -> ApplyResult {
+    let id = t.id.as_str();
+    let _g = BACKUP_LOCK.lock().unwrap();
+    let mut backup = load_backup();
+    let entry = backup.get(id).cloned();
+    let mut errors = vec![];
+    for (i, a) in t.actions.iter().enumerate() {
+        let p = entry.as_ref().and_then(|e| e.prev.get(i));
+        if let Err(e) = revert_action(a, p) {
+            errors.push(e);
+        }
+    }
+    if errors.is_empty() {
+        backup.remove(id);
+        let _ = save_backup(&backup);
+    }
+    ApplyResult {
+        id: id.into(),
+        ok: errors.is_empty(),
+        message: if errors.is_empty() {
+            if entry.is_some() { "Restaurado al estado original".into() } else { "Restaurado a valores por defecto".into() }
+        } else {
+            errors.join(" · ")
+        },
+        reboot: t.reboot,
+        restart_explorer: t.restart_explorer,
+    }
+}
+
+/// Estado de todos los ajustes: "on" | "off" | "partial", más si tenemos copia de seguridad.
+pub fn status_all() -> BTreeMap<String, Value> {
+    let cat = catalog();
+    // Todas las comprobaciones PowerShell se agrupan en una sola ejecución (mucho más rápido).
+    let mut script = String::from("$r=@{}\n");
+    for t in &cat.tweaks {
+        for (i, a) in t.actions.iter().enumerate() {
+            if let Action::Ps { check, .. } = a {
+                script.push_str(&format!(
+                    "try {{ $r['{}#{}'] = [bool](& {{ {} }}) }} catch {{ $r['{}#{}'] = $false }}\n",
+                    t.id, i, check, t.id, i
+                ));
+            }
+        }
+    }
+    script.push_str("$r | ConvertTo-Json -Compress");
+    let ps_results: BTreeMap<String, bool> =
+        ps::run(&script).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+
+    let backup = load_backup();
+    let mut out = BTreeMap::new();
+    for t in &cat.tweaks {
+        let mut total = 0;
+        let mut hits = 0;
+        for (i, a) in t.actions.iter().enumerate() {
+            let m = match a {
+                Action::Reg { path, name, kind, value } => Some(reg_matches(path, name, kind, value)),
+                Action::Svc { name, start } => svc_start(name).map(|c| c == start_code(start)),
+                Action::Ps { .. } => ps_results.get(&format!("{}#{}", t.id, i)).copied(),
+            };
+            if let Some(m) = m {
+                total += 1;
+                if m {
+                    hits += 1;
+                }
+            }
+        }
+        let state = if total == 0 || hits == 0 {
+            "off"
+        } else if hits == total {
+            "on"
+        } else {
+            "partial"
+        };
+        out.insert(
+            t.id.clone(),
+            serde_json::json!({ "state": state, "backup": backup.contains_key(&t.id) }),
+        );
+    }
+    out
+}
+
+/// IDs de los ajustes con copia de seguridad (aplicados por Optimaizer).
+pub fn applied_ids() -> Vec<String> {
+    load_backup().keys().cloned().collect()
+}
+
+pub fn restart_explorer() {
+    let _ = ps::run("Stop-Process -Name explorer -Force; Start-Sleep -Milliseconds 800; if (-not (Get-Process explorer -EA SilentlyContinue)) { Start-Process explorer.exe }");
+}
+
+/// Crea un punto de restauración del sistema (requiere administrador).
+pub fn create_restore_point(desc: &str) -> Result<String, String> {
+    // Windows limita a un punto cada 24 h; desactivamos el límite temporalmente.
+    let script = format!(
+        "$k='HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore';\
+         $old=(Get-ItemProperty $k -EA SilentlyContinue).SystemRestorePointCreationFrequency;\
+         Set-ItemProperty $k SystemRestorePointCreationFrequency 0 -Type DWord;\
+         try {{ Enable-ComputerRestore -Drive \"$env:SystemDrive\\\" -EA SilentlyContinue; Checkpoint-Computer -Description {} -RestorePointType MODIFY_SETTINGS }}\
+         finally {{ if ($null -eq $old) {{ Remove-ItemProperty $k SystemRestorePointCreationFrequency -EA SilentlyContinue }} else {{ Set-ItemProperty $k SystemRestorePointCreationFrequency $old -Type DWord }} }};\
+         'ok'",
+        ps::quote(desc)
+    );
+    ps::run(&script).map(|_| "Punto de restauración creado".into())
+}
+
+// ───────────────────────────── utilidades ─────────────────────────────
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn vtype_from(n: u32) -> RegType {
+    match n {
+        1 => REG_SZ,
+        2 => REG_EXPAND_SZ,
+        3 => REG_BINARY,
+        4 => REG_DWORD,
+        7 => REG_MULTI_SZ,
+        11 => REG_QWORD,
+        _ => REG_BINARY,
+    }
+}
+
+fn hex_encode(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
+    let clean: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    (0..clean.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&clean[i..i + 2], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Aplica y revierte un ajuste sobre una clave de prueba en HKCU (no toca Windows).
+    #[test]
+    fn apply_then_revert_restores_exactly() {
+        const BASE: &str = r"Software\OptimaizerSelfTest";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let _ = hkcu.delete_subkey_all(BASE);
+        let (k, _) = hkcu.create_subkey(BASE).unwrap();
+        k.set_value("Existing", &7u32).unwrap();
+        k.set_value("Text", &"hola").unwrap();
+
+        let root = r"HKCU\Software\OptimaizerSelfTest";
+        let deep = r"HKCU\Software\OptimaizerSelfTest\New\Deep";
+        let t: Tweak = serde_json::from_value(serde_json::json!({
+            "id": "selftest_tmp", "category": "juegos", "name": "test", "description": "", "level": 0,
+            "risk": "bajo", "actions": [
+                {"t":"reg","path":root,"name":"Existing","kind":"dword","value":0},
+                {"t":"reg","path":root,"name":"Text","kind":"string","value":"adios"},
+                {"t":"reg","path":deep,"name":"Created","kind":"binary","value":"0a0b"},
+                {"t":"reg","path":root,"name":"Existing2","kind":"dword","value":null}
+            ]
+        })).unwrap();
+
+        let r = apply_tweak(&t);
+        assert!(r.ok, "{}", r.message);
+        assert_eq!(k.get_value::<u32, _>("Existing").unwrap(), 0);
+        assert_eq!(k.get_value::<String, _>("Text").unwrap(), "adios");
+        for a in &t.actions {
+            if let Action::Reg { path, name, kind, value } = a {
+                assert!(reg_matches(path, name, kind, value), "{path} / {name} no coincide tras aplicar");
+            }
+        }
+
+        let r = revert_tweak(&t);
+        assert!(r.ok, "{}", r.message);
+        assert_eq!(k.get_value::<u32, _>("Existing").unwrap(), 7);
+        assert_eq!(k.get_value::<String, _>("Text").unwrap(), "hola");
+        assert!(hkcu.open_subkey(format!(r"{BASE}\New")).is_err(), "las claves creadas deben borrarse al revertir");
+        assert!(!load_backup().contains_key("selftest_tmp"));
+        hkcu.delete_subkey_all(BASE).unwrap();
+    }
+}

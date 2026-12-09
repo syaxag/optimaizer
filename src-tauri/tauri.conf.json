@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Optimaizer",
+  "version": "0.1.0",
+  "identifier": "org.optimaizer.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Optimaizer",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 980,
+        "minHeight": 640,
+        "center": true,
+        "theme": "Dark",
+        "backgroundColor": "#08090c"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "shortDescription": "Optimizador gratuito para Windows y juegos",
+    "longDescription": "Limpieza, perfiles de optimización (estándar, moderado, extremo), inicio de Windows, personalización y modo juego. Todo reversible.",
+    "windows": {
+      "nsis": { "installMode": "perMachine", "installerIcon": "icons/icon.ico" }
+    }
+  }
+}

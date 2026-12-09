@@ -1,0 +1,452 @@
+//! Limpieza de basura: temporales, cachés, reportes de error, papelera, etc.
+//! Solo se borra el CONTENIDO de carpetas conocidas; los archivos en uso se saltan.
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::{ps, win};
+
+#[derive(Clone, Serialize)]
+pub struct Target {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Perfil mínimo que lo incluye (0 = solo manual)
+    pub level: u8,
+    pub paths: &'static [&'static str],
+}
+
+/// Rutas con variables de entorno `%VAR%` y comodines `*` dentro de un segmento.
+/// Si el último segmento lleva `*` se borran archivos sueltos que coinciden; si no, el contenido de la carpeta.
+pub const TARGETS: &[Target] = &[
+    Target {
+        id: "user_temp",
+        name: "Archivos temporales del usuario",
+        description: "Carpeta %TEMP%: restos de instaladores y programas.",
+        level: 1,
+        paths: &["%TEMP%"],
+    },
+    Target {
+        id: "win_temp",
+        name: "Temporales de Windows",
+        description: "C:\\Windows\\Temp.",
+        level: 1,
+        paths: &["%SystemRoot%\\Temp"],
+    },
+    Target {
+        id: "crash",
+        name: "Reportes de error y volcados",
+        description: "Informes de Windows Error Reporting y minidumps de cuelgues antiguos.",
+        level: 1,
+        paths: &[
+            "%ProgramData%\\Microsoft\\Windows\\WER\\ReportArchive",
+            "%ProgramData%\\Microsoft\\Windows\\WER\\ReportQueue",
+            "%LOCALAPPDATA%\\CrashDumps",
+            "%SystemRoot%\\Minidump",
+            "%SystemRoot%\\LiveKernelReports\\*.dmp",
+        ],
+    },
+    Target {
+        id: "thumbs",
+        name: "Caché de miniaturas",
+        description: "Windows la regenera sola. Útil si las miniaturas se ven mal.",
+        level: 1,
+        paths: &["%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\thumbcache_*.db", "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\iconcache_*.db"],
+    },
+    Target {
+        id: "wu_cache",
+        name: "Descargas de Windows Update",
+        description: "Paquetes de actualización ya instalados (SoftwareDistribution\\Download).",
+        level: 2,
+        paths: &["%SystemRoot%\\SoftwareDistribution\\Download"],
+    },
+    Target {
+        id: "delivery",
+        name: "Caché de Optimización de distribución",
+        description: "Copias de actualizaciones compartidas P2P.",
+        level: 2,
+        paths: &["%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache"],
+    },
+    Target {
+        id: "browsers",
+        name: "Caché de navegadores",
+        description: "Chrome, Edge, Brave, Opera GX y Firefox. NO borra contraseñas, cookies ni historial. Cierra el navegador antes.",
+        level: 2,
+        paths: &[
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache",
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\GPUCache",
+            "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cache",
+            "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Code Cache",
+            "%LOCALAPPDATA%\\Opera Software\\Opera GX Stable\\Cache",
+            "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2",
+        ],
+    },
+    Target {
+        id: "apps_cache",
+        name: "Caché de Discord, Steam y Spotify",
+        description: "Cachés web de launchers y apps. Se regeneran solas.",
+        level: 2,
+        paths: &[
+            "%APPDATA%\\discord\\Cache",
+            "%APPDATA%\\discord\\Code Cache",
+            "%APPDATA%\\discord\\GPUCache",
+            "%LOCALAPPDATA%\\Steam\\htmlcache",
+            "%LOCALAPPDATA%\\Spotify\\Data",
+            "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*",
+        ],
+    },
+    Target {
+        id: "shaders",
+        name: "Caché de shaders de la GPU",
+        description: "DirectX, NVIDIA, AMD e Intel. Solo recomendable tras actualizar el driver o si un juego tiene artefactos: la primera partida recompilará shaders (tirones temporales).",
+        level: 0,
+        paths: &[
+            "%LOCALAPPDATA%\\D3DSCache",
+            "%LOCALAPPDATA%\\NVIDIA\\DXCache",
+            "%LOCALAPPDATA%\\NVIDIA\\GLCache",
+            "%ProgramData%\\NVIDIA Corporation\\NV_Cache",
+            "%LOCALAPPDATA%\\AMD\\DxCache",
+            "%LOCALAPPDATA%\\AMD\\DxcCache",
+            "%LOCALAPPDATA%\\AMD\\VkCache",
+            "%LOCALAPPDATA%\\AMD\\GLCache",
+            "%LOCALAPPDATA%\\Intel\\ShaderCache",
+        ],
+    },
+    Target {
+        id: "recycle",
+        name: "Papelera de reciclaje",
+        description: "Vacía la papelera de todas las unidades. No se puede deshacer.",
+        level: 0,
+        paths: &[],
+    },
+];
+
+#[derive(Serialize)]
+pub struct ScanItem {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub level: u8,
+    pub bytes: u64,
+    pub files: u64,
+    /// Necesita administrador para leer/borrar todo
+    pub admin: bool,
+    /// Programas abiertos que bloquean parte de esta caché
+    pub running: Vec<String>,
+}
+
+/// Cachés de carpetas del sistema: sin administrador no se pueden leer ni borrar.
+fn needs_admin(id: &str) -> bool {
+    matches!(id, "win_temp" | "wu_cache" | "delivery" | "crash")
+}
+
+/// Procesos que mantienen abiertos los archivos de cada caché (nombre del .exe, nombre visible).
+fn blockers(id: &str) -> &'static [(&'static str, &'static str)] {
+    match id {
+        "browsers" => &[("chrome.exe", "Chrome"), ("msedge.exe", "Edge"), ("brave.exe", "Brave"), ("opera.exe", "Opera GX"), ("firefox.exe", "Firefox")],
+        "apps_cache" => &[("discord.exe", "Discord"), ("steamwebhelper.exe", "Steam"), ("spotify.exe", "Spotify"), ("epicgameslauncher.exe", "Epic Games")],
+        _ => &[],
+    }
+}
+
+/// Nombres (en minúsculas) de los procesos en ejecución.
+fn running_processes() -> Vec<String> {
+    ps::exec("tasklist.exe", &["/FO", "CSV", "/NH"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split(',').next())
+        .map(|n| n.trim_matches('"').to_ascii_lowercase())
+        .collect()
+}
+
+fn running_for(id: &str, procs: &[String]) -> Vec<String> {
+    blockers(id).iter().filter(|(exe, _)| procs.iter().any(|p| p == exe)).map(|(_, name)| name.to_string()).collect()
+}
+
+fn expand_env(p: &str) -> String {
+    let mut out = String::new();
+    let mut rest = p;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(end) = after.find('%') {
+            let var = &after[..end];
+            out.push_str(&std::env::var(var).unwrap_or_default());
+            rest = &after[end + 1..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn wildcard(pattern: &str, name: &str) -> bool {
+    let p = pattern.to_ascii_lowercase();
+    let n = name.to_ascii_lowercase();
+    let parts: Vec<&str> = p.split('*').collect();
+    if parts.len() == 1 {
+        return p == n;
+    }
+    let mut pos = 0;
+    for (i, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        match n[pos..].find(part) {
+            Some(idx) => {
+                if i == 0 && idx != 0 {
+                    return false;
+                }
+                pos += idx + part.len();
+            }
+            None => return false,
+        }
+    }
+    parts.last().map(|l| l.is_empty() || n.ends_with(l)).unwrap_or(true)
+}
+
+/// Resuelve un patrón a rutas reales. Devuelve (ruta, es_archivo_suelto).
+fn resolve(pattern: &str) -> Vec<(PathBuf, bool)> {
+    let expanded = expand_env(pattern);
+    let segs: Vec<&str> = expanded.split('\\').filter(|s| !s.is_empty()).collect();
+    if segs.is_empty() || expanded.starts_with('\\') {
+        return vec![];
+    }
+    let mut current = vec![PathBuf::from(format!("{}\\", segs[0]))];
+    for (i, seg) in segs.iter().enumerate().skip(1) {
+        let last = i == segs.len() - 1;
+        let mut next = vec![];
+        for base in &current {
+            if seg.contains('*') {
+                if let Ok(rd) = fs::read_dir(base) {
+                    for e in rd.flatten() {
+                        if wildcard(seg, &e.file_name().to_string_lossy()) {
+                            next.push(e.path());
+                        }
+                    }
+                }
+            } else {
+                next.push(base.join(seg));
+            }
+        }
+        current = next;
+        let _ = last;
+    }
+    let file_mode = segs.last().map(|s| s.contains('*')).unwrap_or(false);
+    current
+        .into_iter()
+        .filter(|p| p.exists())
+        .map(|p| {
+            let is_file = file_mode && p.is_file();
+            (p, is_file)
+        })
+        .collect()
+}
+
+fn dir_size(p: &Path, bytes: &mut u64, files: &mut u64) {
+    let Ok(rd) = fs::read_dir(p) else { return };
+    for e in rd.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_symlink() {
+            continue; // nunca seguir enlaces/junctions
+        }
+        if ft.is_dir() {
+            dir_size(&e.path(), bytes, files);
+        } else if let Ok(m) = e.metadata() {
+            *bytes += m.len();
+            *files += 1;
+        }
+    }
+}
+
+fn measure(t: &Target) -> (u64, u64) {
+    if t.id == "recycle" {
+        return win::recycle_bin_size();
+    }
+    let (mut bytes, mut files) = (0, 0);
+    for pat in t.paths {
+        for (p, is_file) in resolve(pat) {
+            if is_file {
+                if let Ok(m) = fs::metadata(&p) {
+                    bytes += m.len();
+                    files += 1;
+                }
+            } else {
+                dir_size(&p, &mut bytes, &mut files);
+            }
+        }
+    }
+    (bytes, files)
+}
+
+pub fn scan() -> Vec<ScanItem> {
+    let procs = running_processes();
+    TARGETS
+        .iter()
+        .map(|t| {
+            let (bytes, files) = measure(t);
+            ScanItem {
+                id: t.id.into(),
+                name: t.name.into(),
+                description: t.description.into(),
+                level: t.level,
+                bytes,
+                files,
+                admin: needs_admin(t.id),
+                running: running_for(t.id, &procs),
+            }
+        })
+        .collect()
+}
+
+/// Borra un archivo; si es de solo lectura, quita el atributo y lo reintenta.
+fn remove_file(path: &Path) -> bool {
+    if fs::remove_file(path).is_ok() {
+        return true;
+    }
+    if let Ok(m) = fs::metadata(path) {
+        let mut perm = m.permissions();
+        if perm.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(false);
+            if fs::set_permissions(path, perm).is_ok() {
+                return fs::remove_file(path).is_ok();
+            }
+        }
+    }
+    false
+}
+
+/// Borra el contenido de `p` (no la carpeta). Devuelve bytes liberados.
+fn wipe_dir(p: &Path) -> u64 {
+    let mut freed = 0;
+    let Ok(rd) = fs::read_dir(p) else { return 0 };
+    for e in rd.flatten() {
+        let path = e.path();
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_symlink() {
+            let _ = fs::remove_dir(&path).or_else(|_| fs::remove_file(&path));
+            continue;
+        }
+        if ft.is_dir() {
+            freed += wipe_dir(&path);
+            let _ = fs::remove_dir(&path);
+        } else {
+            let len = e.metadata().map(|m| m.len()).unwrap_or(0);
+            if remove_file(&path) {
+                freed += len;
+            }
+        }
+    }
+    freed
+}
+
+#[derive(Serialize)]
+pub struct CleanResult {
+    pub id: String,
+    pub freed: u64,
+    /// Lo que no se pudo borrar (archivos en uso o sin permiso)
+    pub remaining: u64,
+    /// Explicación de por qué quedó algo
+    pub note: String,
+}
+
+pub fn clean(ids: &[String]) -> Vec<CleanResult> {
+    let mut results = vec![];
+    let procs = running_processes();
+    let admin = win::is_admin();
+    for t in TARGETS.iter().filter(|t| ids.iter().any(|i| i == t.id)) {
+        let freed = match t.id {
+            "recycle" => {
+                let (b, _) = win::recycle_bin_size();
+                win::empty_recycle_bin();
+                b.saturating_sub(win::recycle_bin_size().0)
+            }
+            _ => {
+                // Windows Update y Optimización de distribución bloquean su caché mientras corren.
+                let services: &[&str] = match t.id {
+                    "wu_cache" => &["wuauserv", "bits"],
+                    "delivery" => &["dosvc"],
+                    _ => &[],
+                };
+                for s in services {
+                    let _ = ps::exec("net.exe", &["stop", s]);
+                }
+                let mut freed = 0;
+                for pat in t.paths {
+                    for (p, is_file) in resolve(pat) {
+                        if is_file {
+                            let len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                            if remove_file(&p) {
+                                freed += len;
+                            }
+                        } else {
+                            freed += wipe_dir(&p);
+                        }
+                    }
+                }
+                for s in services {
+                    let _ = ps::exec("net.exe", &["start", s]);
+                }
+                freed
+            }
+        };
+        let remaining = measure(t).0;
+        let note = if remaining < 1_048_576 {
+            String::new()
+        } else if needs_admin(t.id) && !admin {
+            "Parte de esta carpeta es del sistema: abre Optimaizer como administrador para limpiarla entera.".into()
+        } else {
+            let open = running_for(t.id, &procs);
+            if !open.is_empty() {
+                if open.len() > 1 { format!("{} están abiertos y usan estos archivos. Ciérralos y vuelve a limpiar.", open.join(", ")) } else { format!("{} está abierto y usa estos archivos. Ciérralo y vuelve a limpiar.", open[0]) }
+            } else if matches!(t.id, "user_temp" | "win_temp" | "thumbs") {
+                "Lo que queda lo están usando programas abiertos ahora mismo (es normal). Se borra tras reiniciar.".into()
+            } else {
+                "Algunos archivos están en uso por un programa abierto (es normal).".into()
+            }
+        };
+        results.push(CleanResult { id: t.id.into(), freed, remaining, note });
+    }
+    results
+}
+
+pub fn flush_dns() -> Result<String, String> {
+    ps::exec("ipconfig.exe", &["/flushdns"]).map(|_| "Caché DNS vaciada".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wildcard;
+
+    #[test]
+    fn wipes_readonly_files_but_keeps_folder() {
+        let dir = std::env::temp_dir().join("optimaizer_selftest_wipe");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let f = dir.join("sub").join("ro.tmp");
+        std::fs::write(&f, vec![0u8; 4096]).unwrap();
+        let mut perm = std::fs::metadata(&f).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&f, perm).unwrap();
+        std::fs::write(dir.join("a.tmp"), b"hola").unwrap();
+        let freed = super::wipe_dir(&dir);
+        assert_eq!(freed, 4100);
+        assert!(dir.exists() && std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(&dir).unwrap();
+    }
+    #[test]
+    fn wildcards() {
+        assert!(wildcard("thumbcache_*.db", "thumbcache_1280.db"));
+        assert!(!wildcard("thumbcache_*.db", "iconcache_16.db"));
+        assert!(wildcard("*", "Default"));
+        assert!(wildcard("webcache*", "webcache_4430"));
+    }
+}

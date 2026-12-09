@@ -1,0 +1,1046 @@
+﻿"use strict";
+// Si se abre fuera de Tauri (vista previa en navegador) usamos datos de ejemplo.
+const TAURI = window.__TAURI__;
+const invoke = TAURI ? TAURI.core.invoke : mockInvoke;
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = (id) => `<svg class="i"><use href="#i-${id}" /></svg>`;
+const loading = (msg) => `<div class="card loading-card"><span class="loader"></span>${msg}</div>`;
+/** Marca los hijos de un contenedor para que entren escalonados. */
+function stagger(el) {
+  el.classList.add("stagger");
+  [...el.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 14)));
+}
+const CAT_ICON = { juegos: "pad", energia: "bolt", rendimiento: "gauge", privacidad: "eye", servicios: "cog", red: "wifi", seguridad: "shield", interfaz: "palette" };
+const TOOL_ICON = { trim: "disk", component_cleanup: "layers", sfc: "check", dism: "wrench", net_reset: "wifi", store_reset: "bag", restore_ui: "undo",
+  latency: "pulse", disk_health: "ssd", battery_report: "battery", winget_upgrade: "download" };
+const TOOL_GROUPS = [["diag", "Comprobar", "No cambian nada: solo miden y te dicen qué hacer."], ["apps", "Programas", "Mantén al día tus apps y la Tienda."], ["mant", "Mantenimiento", "Tareas periódicas para que el equipo no se degrade."], ["rep", "Reparar", "Solo cuando algo falla."]];
+/** Colaboración: rellena web / discord para que aparezcan los botones en la sección Rycerz eSports. */
+const PARTNER = {
+  name: "Rycerz eSports",
+  instagram: "https://www.instagram.com/rycerz_esports/",
+  discord: "https://discord.gg/NHBNk6B5Q",
+};
+const warnIcon = icon("warn");
+const fmtBytes = (b) => {
+  if (!b) return "0 MB";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return `${b.toFixed(i >= 3 ? 1 : 0)} ${u[i]}`;
+};
+
+const state = {
+  sys: null, catalog: null, status: {}, scan: [], selectedProfile: 0, selectedPid: null, busy: false,
+  tab: "juegos", gameActive: false, diagIssues: 0,
+};
+
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.add("hidden"), 4500);
+}
+
+/** Ventana emergente con el resultado de una herramienta (verde = bien, ámbar = avisos, rojo = error). */
+function showResult(title, r) {
+  if (typeof r === "string") r = { level: "ok", summary: r, rows: [], note: "" };
+  const lvl = ["ok", "warn", "bad"].includes(r.level) ? r.level : "ok";
+  const kicker = { ok: "Completado", warn: "Completado con avisos", bad: "Necesita atención" }[lvl];
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="card result-box ${lvl}" role="dialog" aria-modal="true">
+    <div class="rh"><div class="ri">${icon(lvl === "ok" ? "ok" : lvl === "warn" ? "warn" : "x")}</div>
+      <div><div class="rk">${kicker}</div><h3>${esc(title)}</h3></div></div>
+    <div class="rb">
+      <div class="summary">${esc(r.summary)}</div>
+      ${r.rows?.length ? `<div class="rows">${r.rows.map(([k, v], i) => `<div style="--i:${i}"><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join("")}</div>` : ""}
+      ${r.note ? `<div class="note">${icon("info")} ${esc(r.note)}</div>` : ""}
+      <div class="acts"><button class="btn primary" data-a="1">Entendido</button></div>
+    </div></div>`;
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); document.removeEventListener("keydown", esc_); };
+  const esc_ = (e) => { if (e.key === "Escape" || e.key === "Enter") close(); };
+  document.addEventListener("keydown", esc_);
+  bg.addEventListener("click", (e) => { if (e.target === bg || e.target.closest("[data-a]")) close(); });
+  bg.querySelector("[data-a]").focus();
+}
+
+/** Ventana de confirmación con el estilo de la app. Devuelve true/false. */
+function ask(title, body, okLabel = "Continuar", danger = false) {
+  return new Promise((resolve) => {
+    const bg = document.createElement("div");
+    bg.className = "modal-bg";
+    bg.innerHTML = `<div class="card glow modal"><h3>${esc(title)}</h3><div class="body">${esc(body)}</div>
+      <div class="acts"><button class="btn ghost" data-a="0">Cancelar</button><button class="btn ${danger ? "danger" : "primary"}" data-a="1">${esc(okLabel)}</button></div></div>`;
+    document.body.appendChild(bg);
+    bg.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-a]");
+      if (!a && e.target !== bg) return;
+      bg.remove();
+      resolve(a?.dataset.a === "1");
+    });
+  });
+}
+
+// ───────────────────────── navegación ─────────────────────────
+const LOADERS = {
+  limpieza: () => state.scan.length ? renderClean() : scan(),
+  inicio: loadStartup, juego: loadGame, respaldo: loadApplied, ajustes: renderTweaks,
+  apps: loadBloat, herramientas: loadTools, rycerz: loadRycerz, drivers: loadDrivers, bios: loadBios,
+};
+function go(view) {
+  const swap = () => {
+    $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
+    $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
+    $(".content").scrollTop = 0;
+    $("#crumb").textContent = $(`.nav[data-view="${view}"]`)?.textContent.trim() || "";
+    moveGlider();
+    LOADERS[view]?.();
+  };
+  // Transición nativa del motor (fundido suave entre vistas) si está disponible.
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(swap);
+  else swap();
+}
+/** Barra luminosa que se desliza hasta el botón activo del menú. */
+function moveGlider() {
+  const a = $(".nav.active"), g = $("#nav-glider");
+  if (!a || !g) return;
+  g.style.transform = `translateY(${a.offsetTop}px)`;
+  g.style.height = a.offsetHeight + "px";
+}
+window.addEventListener("resize", moveGlider);
+requestAnimationFrame(moveGlider);
+$$(".nav").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+document.addEventListener("click", (e) => {
+  const u = e.target.closest("[data-url]");
+  if (u) invoke("open_url", { url: u.dataset.url });
+  const g = e.target.closest("[data-go]");
+  if (g) go(g.dataset.go);
+  const r = e.target.closest("[data-run]");
+  if (r) quickTool(r);
+});
+
+/** Ejecuta una herramienta rápida desde un botón (p. ej. abrir ajustes de pantalla o medir el ping). */
+async function quickTool(b) {
+  const id = b.dataset.run, label = b.innerHTML;
+  b.disabled = true;
+  b.innerHTML = '<span class="loader"></span>' + (id === "latency" ? "Midiendo…" : "Abriendo…");
+  try {
+    const r = await invoke("run_tool", { id });
+    if (id === "latency") { state.latency = r; renderReady(); showResult("Test de conexión", r); }
+    else toast(r.summary);
+  } catch (e) { toast(String(e), true); }
+  b.disabled = false;
+  b.innerHTML = label;
+}
+
+// Brillo que sigue al ratón en tarjetas (solo transform/opacity: no cuesta rendimiento).
+document.addEventListener("pointermove", (e) => {
+  const c = e.target.closest(".card, .tw, .diag, .profile");
+  if (!c) return;
+  const r = c.getBoundingClientRect();
+  c.style.setProperty("--mx", e.clientX - r.left + "px");
+  c.style.setProperty("--my", e.clientY - r.top + "px");
+}, { passive: true });
+
+// Si la ventana está minimizada o detrás del juego, se pausan animaciones y lecturas: cero consumo mientras juegas.
+document.addEventListener("visibilitychange", () => document.documentElement.classList.toggle("paused", document.hidden));
+
+// ───────────────────────── monitor en vivo ─────────────────────────
+async function tickStats() {
+  if (document.hidden) return;
+  try {
+    const s = await invoke("live_stats");
+    const cpu = Math.round(s.cpu), ram = Math.round(s.ram);
+    setSeg($("#cpu-seg"), cpu);
+    $("#cpu-val").textContent = cpu + "%";
+    setSeg($("#ram-seg"), ram);
+    $("#ram-val").textContent = ram + "%";
+  } catch { /* sin datos */ }
+}
+/** Medidor segmentado de 10 barras (estilo HUD) para el uso de CPU y RAM. */
+function setSeg(el, pct) {
+  if (!el.children.length) el.innerHTML = "<i></i>".repeat(10);
+  const n = Math.round(pct / 10);
+  [...el.children].forEach((b, i) => b.classList.toggle("on", i < n));
+  el.className = "seg" + (pct > 90 ? " crit" : pct > 75 ? " hot" : "");
+}
+setInterval(tickStats, 2000);
+
+/** Anillo de puntuación: 48 marcas en un arco de 270° (sin brillos, se encienden una a una). */
+(function buildScoreTicks() {
+  const g = $("#score-ticks"), N = 48, out = [];
+  for (let i = 0; i < N; i++) {
+    const a = ((135 + (270 * i) / (N - 1)) * Math.PI) / 180;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    out.push(`<line class="tick" x1="${(50 + 38 * c).toFixed(2)}" y1="${(50 + 38 * s).toFixed(2)}" x2="${(50 + 46 * c).toFixed(2)}" y2="${(50 + 46 * s).toFixed(2)}" />`);
+  }
+  g.innerHTML = out.join("");
+})();
+tickStats();
+
+// ───────────────────────── textos de ayuda ─────────────────────────
+const CAT_HELP = {
+  juegos: "Ajustes que afectan directamente a cómo Windows trata los juegos: latencia, grabación en segundo plano, prioridad de CPU y del ratón.",
+  energia: "Controla cuánto deja Windows 'dormir' a tu CPU. En escritorio conviene no ahorrar energía; en portátil solo cuando está enchufado.",
+  rendimiento: "Animaciones, indexado y tareas de fondo que consumen recursos sin que lo notes. Ideal para equipos modestos.",
+  privacidad: "Telemetría, anuncios y procesos de Microsoft que se ejecutan en segundo plano. Menos procesos = más recursos para el juego.",
+  servicios: "Servicios de Windows que casi nadie necesita. Pasan a 'Manual': si algo los necesita, arrancan solos.",
+  red: "Ajustes de conexión. El ping depende sobre todo de tu conexión y del servidor del juego; aquí solo hay cambios con efecto real.",
+  seguridad: "La mayor ganancia de FPS medida en Windows 11 está aquí, pero reduce protecciones. Lee cada aviso antes de activarlo.",
+  interfaz: "Personalización y comodidad. No cambian FPS, pero hacen Windows más cómodo.",
+};
+const IMPACT = { alta: [3, "Alto"], media: [2, "Medio"], baja: [1, "Bajo"], calidad: [0, "Comodidad"] };
+const RISK = { bajo: ["safe", "Seguro"], medio: ["care", "Con cuidado"], alto: ["risk", "Riesgoso"] };
+const LEVEL = ["Manual", "Estándar", "Moderado", "Extremo"];
+
+function impactMeter(t) {
+  const [n, label] = IMPACT[t.evidence] || [0, "—"];
+  return `<div class="impact"><span class="lbl">Impacto FPS</span><div class="bars">${[1, 2, 3].map((i) => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div><span class="txt">${label}</span></div>`;
+}
+function badges(t) {
+  const [cls, word] = RISK[t.risk] || ["", t.risk];
+  return `<span class="badge ${cls}">${word}</span><span class="badge lvl">${LEVEL[t.level]}</span>${t.reboot ? '<span class="badge">requiere reinicio</span>' : ""}`;
+}
+
+// ───────────────────────── perfiles ─────────────────────────
+const PROFILES = [
+  { lvl: 1, name: "Estándar", color: "#00f0a8", tag: "Seguro para cualquier PC", gain: "+2–5% FPS", for: "Ideal para: portátiles, PCs de oficina o si es tu primera vez.",
+    points: ["Quita grabación en segundo plano, anuncios y telemetría", "Juegos en ventana con menos latencia", "Limpia temporales y reportes de error", "No toca energía ni seguridad"] },
+  { lvl: 2, name: "Moderado", color: "#ffb020", tag: "Recomendado para jugar", gain: "+5–10% FPS", for: "Ideal para: PCs gamer de escritorio y portátiles gaming enchufados.",
+    points: ["Todo lo de Estándar", "Plan de máximo rendimiento (o 'Mejor rendimiento' en portátil)", "HAGS, prioridad multimedia, efectos visuales ligeros", "Servicios innecesarios a manual y limpieza de cachés"] },
+  { lvl: 3, name: "Extremo", color: "#ff3d6e", tag: "Máximo FPS, con concesiones", gain: "+10–15% FPS", for: "Ideal para: jugadores competitivos que aceptan menos seguridad y búsqueda.",
+    points: ["Todo lo de Moderado", "Sin aparcamiento de núcleos ni Power Throttling", "Indexación y SysMain desactivados", "Opcional: desactivar Integridad de memoria (VBS)"] },
+];
+
+const isLaptop = () => !!state.sys?.is_laptop;
+const build = () => state.sys?.build || 0;
+const recommendedLevel = () => (isLaptop() ? 1 : 2);
+
+function tweakSupported(t) {
+  if (t.min_build && build() && build() < t.min_build) return "Requiere una versión más nueva de Windows";
+  if (isLaptop() && t.laptop === "skip") return "No recomendado en portátiles";
+  if (!isLaptop() && t.laptop === "only") return "Solo para portátiles";
+  if (t.requires === "ssd" && state.sys && state.sys.disk_type !== "SSD") return "Solo si Windows está en un SSD";
+  return null;
+}
+function profileTweaks(lvl) {
+  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && !tweakSupported(t));
+}
+
+function renderProfiles() {
+  const rec = recommendedLevel();
+  $("#profiles").innerHTML = PROFILES.map((p) => `
+    <div class="card profile ${state.selectedProfile === p.lvl ? "selected" : ""}" data-lvl="${p.lvl}" style="--pc:${p.color}">
+      ${p.lvl === rec ? '<span class="recommended">Recomendado</span>' : ""}
+      <div class="p-name">${p.name}</div>
+      <div class="p-tag">${p.tag}</div>
+      <div class="power">${Array.from({ length: 9 }, (_, i) => `<span class="${i < p.lvl * 3 ? "on" : ""}"></span>`).join("")}</div>
+      <div class="p-gain"><span>Ganancia esperada</span><b>${p.gain}</b></div>
+      <ul>${p.points.map((x) => `<li>${x}</li>`).join("")}</ul>
+      <div class="p-for">${p.for}</div>
+    </div>`).join("");
+  if (!$("#profiles").dataset.shown) { stagger($("#profiles")); $("#profiles").dataset.shown = 1; }
+  $$(".profile").forEach((c) => c.addEventListener("click", () => selectProfile(+c.dataset.lvl)));
+}
+
+function selectProfile(lvl) {
+  state.selectedProfile = lvl;
+  renderProfiles();
+  const p = PROFILES[lvl - 1];
+  const list = profileTweaks(lvl);
+  const pending = list.filter((t) => state.status[t.id]?.state !== "on").length;
+  $("#pp-title").textContent = `${p.name}: ${pending} de ${list.length} ajustes por aplicar`;
+  $("#pp-list").innerHTML = list.map((t) => {
+    const on = state.status[t.id]?.state === "on";
+    const checked = !on && !t.confirm;
+    return `<label class="tw ${on ? "on" : ""}">
+      <input type="checkbox" class="pp-item" value="${t.id}" ${checked ? "checked" : ""} ${on ? "disabled" : ""} style="margin-top:3px" />
+      <div>
+        <div class="name">${esc(t.name)} ${on ? '<span class="badge st-on">' + icon("check") + ' ya activo</span>' : ""}</div>
+        <div class="desc">${esc(t.description)}</div>
+        ${t.warning ? `<div class="warning">${warnIcon}${esc(t.warning)}</div>` : ""}
+        ${t.confirm ? `<div class="warning">No se marca solo: márcalo tú si aceptas el riesgo.</div>` : ""}
+        <div class="meta">${badges(t)}</div>
+      </div>
+      ${impactMeter(t)}
+    </label>`;
+  }).join("");
+  $("#pp-clean").innerHTML = cleanTargetsFor(lvl).map((c) => `<span class="chip">${icon("broom")} ${esc(c.name)}</span>`).join("") || '<span class="muted">—</span>';
+  stagger($("#pp-list"));
+  $("#profile-preview").classList.remove("hidden");
+  $("#pp-log").classList.add("hidden");
+  $("#profile-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function cleanTargetsFor(lvl) {
+  return (state.scan.length ? state.scan : CLEAN_FALLBACK).filter((c) => c.level >= 1 && c.level <= lvl);
+}
+const CLEAN_FALLBACK = [
+  { id: "user_temp", name: "Archivos temporales del usuario", level: 1 }, { id: "win_temp", name: "Temporales de Windows", level: 1 },
+  { id: "crash", name: "Reportes de error y volcados", level: 1 }, { id: "thumbs", name: "Caché de miniaturas", level: 1 },
+  { id: "wu_cache", name: "Descargas de Windows Update", level: 2 }, { id: "delivery", name: "Caché de Optimización de distribución", level: 2 },
+  { id: "browsers", name: "Caché de navegadores", level: 2 }, { id: "apps_cache", name: "Caché de Discord, Steam y Spotify", level: 2 },
+];
+
+function log(html, cls = "") {
+  const l = $("#pp-log");
+  l.classList.remove("hidden");
+  l.insertAdjacentHTML("beforeend", `<div class="${cls}">${html}</div>`);
+  l.scrollTop = l.scrollHeight;
+}
+
+$("#hero-optimize").addEventListener("click", () => { go("perfiles"); selectProfile(state.selectedProfile || recommendedLevel()); });
+
+$("#pp-apply").addEventListener("click", async () => {
+  if (state.busy) return;
+  const ids = $$(".pp-item:checked").map((i) => i.value);
+  if (!ids.length) return toast("No hay ajustes marcados");
+  const risky = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter((t) => t.confirm);
+  if (risky.length && !(await ask("Ajustes de riesgo alto", risky.map((t) => `• ${t.name}\n  ${t.warning}`).join("\n\n"), "Aplicar igualmente", true))) return;
+  state.busy = true;
+  $("#pp-apply").disabled = true;
+  $("#pp-log").innerHTML = "";
+  let reboot = false, explorer = false, fails = 0;
+  try {
+    if ($("#pp-restore").checked) {
+      log("Creando punto de restauración…", "info");
+      try { log("[ OK ] " + esc(await invoke("create_restore_point")), "ok"); }
+      catch (e) { log("[FAIL] Punto de restauración: " + esc(e) + " (continuamos: igualmente guardamos tus valores originales)", "err"); }
+    }
+    for (const id of ids) {
+      const t = state.catalog.tweaks.find((x) => x.id === id);
+      const r = await invoke("apply_tweak", { id });
+      if (r.ok) log(`[ OK ] ${esc(t.name)}`, "ok"); else { fails++; log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
+      reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
+    }
+    const cleanIds = cleanTargetsFor(state.selectedProfile).map((c) => c.id);
+    if (cleanIds.length) {
+      log("Limpiando archivos basura…", "info");
+      const res = await invoke("clean_junk", { ids: cleanIds });
+      log(`[ OK ] Liberado: ${fmtBytes(res.reduce((a, r) => a + r.freed, 0))}`, "ok");
+      state.scan = [];
+    }
+    if (explorer) { await invoke("restart_explorer"); log("[ OK ] Explorador reiniciado", "ok"); }
+    log(`<b>Listo.</b> ${ids.length - fails} ajustes aplicados${fails ? `, ${fails} con errores` : ""}.`, "info");
+    if (reboot) {
+      log("Algunos cambios necesitan reiniciar el equipo.", "info");
+      if (await ask("Reinicio necesario", "Algunos cambios surten efecto tras reiniciar. ¿Reiniciar ahora? (en 10 segundos — guarda tu trabajo)", "Reiniciar")) invoke("reboot_now");
+    }
+  } finally {
+    state.busy = false;
+    $("#pp-apply").disabled = false;
+    await refreshStatus();
+    renderScore();
+  }
+});
+
+// ───────────────────────── ajustes individuales ─────────────────────────
+function renderTabs() {
+  $("#tw-tabs").innerHTML = state.catalog.categories.map((c) => {
+    const items = state.catalog.tweaks.filter((t) => t.category === c.id);
+    const on = items.filter((t) => state.status[t.id]?.state === "on").length;
+    return `<button class="tab ${state.tab === c.id ? "active" : ""}" data-tab="${c.id}">${icon(CAT_ICON[c.id] || "sliders")} ${esc(c.name)} <span class="cnt">${on}/${items.length}</span></button>`;
+  }).join("");
+  $$("[data-tab]").forEach((b) => b.addEventListener("click", () => { state.tab = b.dataset.tab; $("#tw-search").value = ""; renderTweaks(); }));
+}
+
+function renderTweaks() {
+  if (!state.catalog) return;
+  renderTabs();
+  const q = $("#tw-search").value.trim().toLowerCase();
+  const items = state.catalog.tweaks.filter((t) => (q ? (t.name + t.description).toLowerCase().includes(q) : t.category === state.tab));
+  $("#tw-intro").textContent = q ? `Resultados para "${q}" en todas las categorías.` : CAT_HELP[state.tab] || "";
+  $("#tw-list").innerHTML = items.map((t) => {
+    const st = state.status[t.id]?.state || "off";
+    const unsupported = tweakSupported(t);
+    return `<div class="tw ${st === "on" ? "on" : ""} ${unsupported && st !== "on" ? "disabled" : ""}">
+      <label class="switch" title="${st === "partial" ? "Aplicado parcialmente" : ""}">
+        <input type="checkbox" data-tw="${t.id}" ${st === "on" ? "checked" : ""} ${unsupported && st !== "on" ? "disabled" : ""} /><span></span>
+      </label>
+      <div>
+        <div class="name">${esc(t.name)} ${st === "partial" ? '<span class="badge care">parcial</span>' : ""}</div>
+        <div class="desc">${esc(t.description)}</div>
+        ${unsupported ? `<div class="warning">${esc(unsupported)}</div>` : ""}
+        ${t.warning ? `<div class="warning">${warnIcon}${esc(t.warning)}</div>` : ""}
+        <div class="meta">${badges(t)}${(t.sources || []).map((s, i) => `<button class="btn link" data-url="${esc(s)}">fuente ${i + 1}</button>`).join("")}</div>
+      </div>
+      ${impactMeter(t)}
+    </div>`;
+  }).join("") || '<p class="muted">Sin resultados.</p>';
+  stagger($("#tw-list"));
+  $$("[data-tw]").forEach((inp) => inp.addEventListener("change", () => toggleTweak(inp)));
+}
+$("#tw-search").addEventListener("input", renderTweaks);
+
+async function toggleTweak(inp) {
+  const t = state.catalog.tweaks.find((x) => x.id === inp.dataset.tw);
+  if (inp.checked && t.confirm && !(await ask(t.name, t.warning, "Aplicar", true))) { inp.checked = false; return; }
+  inp.disabled = true;
+  const r = await invoke(inp.checked ? "apply_tweak" : "revert_tweak", { id: t.id });
+  if (r.ok && r.restart_explorer) await invoke("restart_explorer");
+  toast(r.ok ? `${t.name}: ${r.message}${r.reboot ? " — reinicia para que surta efecto" : ""}` : `Error: ${r.message}`, !r.ok);
+  await refreshStatus();
+  renderTweaks();
+  renderScore();
+}
+
+async function refreshStatus() {
+  state.status = await invoke("get_tweak_status");
+}
+
+// ───────────────────────── panel ─────────────────────────
+function renderPanel() {
+  const s = state.sys;
+  const card = (ic, label, value, sub = "") => `<div class="card hw"><div class="ic">${icon(ic)}</div><div><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div></div>`;
+  $("#hw").innerHTML = [
+    card("cpu", "Procesador", s.cpu || "—", s.cores ? `${s.cores} núcleos · ${s.threads} hilos` : ""),
+    card("gpu", "Gráfica", (s.gpus || []).join(" + ") || "—"),
+    card("ram", "Memoria RAM", fmtBytes(s.ram_total), s.ram_speed ? `${s.ram_modules} módulo(s) · ${s.ram_configured || s.ram_speed} MHz` : ""),
+    card("disk", "Disco del sistema", `${fmtBytes(s.disk_free)} libres`, `${s.disk_type || ""} de ${fmtBytes(s.disk_total)}`),
+    card("win", "Windows", s.os || "—", s.build ? `${s.display_version || ""} · compilación ${s.build}.${s.ubr}` : ""),
+    card("pc", "Tipo de equipo", s.is_laptop ? "Portátil" : "Escritorio", s.is_laptop ? (s.on_ac ? "Conectado a la corriente" : "Usando batería") : (s.model || "")),
+  ].join("");
+
+  const d = [];
+  let issues = 0;
+  const item = (lvl, t, desc, act = "", counts = true) => {
+    if (lvl !== "good" && counts) issues++;
+    const tag = { good: "OK", warn: "Mejorable", bad: "Crítico" }[lvl];
+    d.push(`<div class="diag ${lvl}"><span class="tag">${tag}</span><div><div class="t">${t}</div><div class="d">${desc}</div></div>${act ? `<div>${act}</div>` : "<div></div>"}</div>`);
+  };
+  const btn = (view, label) => `<button class="btn sm" data-go="${view}">${label}</button>`;
+
+  if (!s.is_admin) item("bad", "Sin permisos de administrador", "Muchos ajustes no se podrán aplicar. Cierra y abre Optimaizer con clic derecho → Ejecutar como administrador.", "", false);
+  if (s.hvci_running === true) item("warn", "Integridad de memoria (VBS/HVCI) activada", "Es lo que más FPS cuesta en Windows 11: entre 4% y 10% en juegos limitados por CPU. Desactivarla reduce la seguridad, y algunos anticheats (Valorant, FACEIT) pueden exigirla: decide tú.", btn("ajustes", "Ver ajuste"));
+  else if (s.hvci_running === false) item("good", "Integridad de memoria desactivada", "No hay penalización por VBS/HVCI.");
+  const plan = (s.power_name || "").toLowerCase();
+  const perfPlan = /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan);
+  if (s.is_laptop) item("good", `Plan de energía: ${s.power_name || "?"}`, "En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado).");
+  else item(perfPlan ? "good" : "warn", `Plan de energía: ${s.power_name || "?"}`, perfPlan ? "Plan de alto rendimiento activo: la CPU no baja frecuencias." : "Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos.", perfPlan ? "" : btn("perfiles", "Optimizar"));
+  if (s.game_dvr === 1) item("warn", "Grabación en segundo plano activada", "La Game Bar puede estar capturando vídeo mientras juegas.", btn("perfiles", "Optimizar"));
+  if (s.hags !== 2) item("warn", "Programación de GPU por hardware (HAGS) desactivada", "Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia.", btn("ajustes", "Activar"));
+  const JEDEC = [2133, 2400, 2666, 4800];
+  if (s.ram_rated && s.ram_configured && s.ram_configured < s.ram_rated - 100)
+    item("bad", `Tu RAM es de ${s.ram_rated} MT/s pero funciona a ${s.ram_configured}`, `XMP/EXPO está apagado: estás perdiendo un ${Math.round((s.ram_rated / s.ram_configured - 1) * 100)}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.`, btn("bios", "Ver cómo"));
+  else if (s.ram_rated && s.ram_configured) item("good", `RAM a su velocidad real (${s.ram_configured} MT/s)`, "XMP/EXPO activo.");
+  else if (s.ram_speed && s.ram_configured && s.ram_configured < s.ram_speed - 100)
+    item("bad", `Tu RAM va a ${s.ram_configured} MHz pero soporta ${s.ram_speed} MHz`, "Activa XMP / EXPO / DOCP en la BIOS. Suele dar más FPS que cualquier ajuste de Windows.", btn("bios", "Ver cómo"));
+  else if (JEDEC.includes(s.ram_configured))
+    item("warn", `RAM a ${s.ram_configured} MHz: probablemente sin XMP/EXPO`, `${s.ram_configured} MHz es la velocidad base estándar. Si tus módulos son más rápidos (p. ej. DDR5-6000 o DDR4-3200), activa XMP/EXPO en la BIOS: suele dar más FPS que cualquier ajuste de Windows.`, btn("bios", "Ver cómo"));
+  else if (s.ram_configured) item("good", `RAM a ${s.ram_configured} MHz`, "Velocidad por encima de la base: XMP/EXPO parece activo.");
+  if (s.ram_modules === 1) item("warn", "Un solo módulo de RAM", "Con un módulo la RAM funciona en canal simple: en juegos puede costar 10–20% de FPS frente a dos módulos (dual channel).");
+  if (s.refresh_hz && s.refresh_max > s.refresh_hz + 1)
+    item("bad", `Tu pantalla va a ${s.refresh_hz} Hz pero admite ${s.refresh_max} Hz`, "Windows a veces deja el monitor a 60 Hz tras instalar drivers o cambiar el cable. Súbelo en Pantalla avanzada → Frecuencia de actualización: es la mejora de fluidez que más se nota.", `<button class="btn sm" data-run="display_settings">Cambiar</button>`);
+  else if (s.refresh_hz >= 100) item("good", `Pantalla a ${s.refresh_hz} Hz`, "Tu monitor ya funciona a su frecuencia máxima.");
+  for (const g of driverAges()) {
+    if (g.days > 180) item("warn", `Driver de ${g.short} de hace ${Math.round(g.days / 30)} meses`, "Los drivers nuevos traen mejoras de rendimiento para juegos recientes y corrigen fallos. Descárgalo solo de la web oficial.", `<button class="btn sm" data-url="${g.url}">Descargar</button>`);
+    else item("good", `Driver de ${g.short} reciente`, `Versión ${g.version}, del ${g.date}.`);
+  }
+  if (s.disk_total && s.disk_free / s.disk_total < 0.12) item("warn", "Poco espacio libre en el disco", "Menos del 12% libre puede causar tirones al cargar.", btn("limpieza", "Limpiar"));
+  if (s.disk_type === "HDD") item("warn", "Windows está en un disco duro mecánico", "Un SSD es la mejora que más se nota en tiempos de carga y tirones.");
+  $("#diag").innerHTML = d.join("");
+  stagger($("#diag"));
+  stagger($("#hw"));
+  state.diagIssues = issues;
+
+  $("#admin-state").innerHTML = s.is_admin
+    ? `<span class="led on"></span><span class="t">Administrador</span><span class="muted">Todo listo para optimizar.</span>`
+    : `<span class="led off"></span><span class="t" style="color:var(--warn)">Modo limitado</span><span class="muted">Abre como administrador para aplicar ajustes.</span>`;
+  $("#pill-admin").className = "pill " + (s.is_admin ? "on" : "off");
+  $("#pill-admin").textContent = s.is_admin ? "Admin" : "Sin admin";
+  $("#pill-admin").title = s.is_admin ? "Optimaizer tiene permisos de administrador" : "Ábrelo como administrador para aplicar ajustes";
+}
+
+/** Gráficas dedicadas con la antigüedad de su driver y la web oficial para actualizarlo. */
+function driverAges() {
+  const VENDORS = [
+    [/nvidia/i, "NVIDIA", "https://www.nvidia.com/es-es/drivers/"],
+    [/radeon rx|radeon pro|radeon\(tm\) rx/i, "AMD Radeon", "https://www.amd.com/es/support/download/drivers.html"],
+    [/intel.*arc/i, "Intel Arc", "https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html"],
+  ];
+  return (state.sys?.gpu_drivers || []).flatMap((g) => {
+    const v = VENDORS.find(([re]) => re.test(g.name || ""));
+    if (!v || !g.date) return [];
+    return [{ short: v[1], url: v[2], date: g.date, version: g.version, days: (Date.now() - Date.parse(g.date)) / 864e5 }];
+  });
+}
+
+/** Puntuación 0–100: ajustes del perfil recomendado ya activos (70%) + diagnóstico sin avisos (30%). */
+function renderScore() {
+  if (!state.catalog || !state.sys) return;
+  const list = profileTweaks(recommendedLevel());
+  const on = list.filter((t) => state.status[t.id]?.state === "on").length;
+  const total = state.catalog.tweaks.filter((t) => state.status[t.id]?.state === "on").length;
+  const diagPart = Math.max(0, 1 - state.diagIssues / 6);
+  const score = Math.round(70 * (list.length ? on / list.length : 1) + 30 * diagPart);
+  const color = score >= 85 ? "var(--acc)" : score >= 60 ? "var(--warn)" : "var(--bad)";
+  $("#score").style.setProperty("--sc", color);
+  const ticks = $$("#score-ticks line"), lit = Math.round((score / 100) * ticks.length);
+  ticks.forEach((t, i) => setTimeout(() => t.classList.toggle("on", i < lit), 300 + i * 18));
+  countUp($("#score-num"), score);
+  const [grade, title, lead] =
+    score >= 85 ? ["Nivel PRO", "Tu PC está <em>a tope</em>", "Ya tienes casi todo optimizado. Revisa los avisos de abajo: lo que queda suele estar en la BIOS o en la seguridad."]
+    : score >= 60 ? ["Buen nivel", "Tu PC puede dar <em>más</em>", `Te faltan ${list.length - on} ajustes del perfil recomendado. Un clic y listo.`]
+    : ["Sin optimizar", "Tu PC está <em>frenado</em>", `Hay ${list.length - on} ajustes recomendados sin aplicar y ${state.diagIssues} avisos. Pulsa Optimizar ahora.`];
+  $("#score-grade").textContent = grade;
+  $("#hero-title").innerHTML = title;
+  $("#hero-lead").textContent = lead;
+  $("#m-on").textContent = `${total}/${state.catalog.tweaks.length}`;
+  $("#m-issues").textContent = state.diagIssues;
+}
+
+function countUp(el, to) {
+  const from = +el.dataset.v || 0, t0 = performance.now(), dur = 1100;
+  el.dataset.v = to;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ───────────────────────── limpieza ─────────────────────────
+async function scan() {
+  $("#clean-list").innerHTML = loading("Analizando tu disco…");
+  $("#scan-btn").disabled = true;
+  try {
+    state.scan = await invoke("scan_junk");
+    renderClean();
+  } finally { $("#scan-btn").disabled = false; }
+}
+function renderClean(results = {}) {
+  const max = Math.max(1, ...state.scan.map((c) => c.bytes));
+  const admin = !!state.sys?.is_admin;
+  $("#clean-list").innerHTML = state.scan.map((c) => {
+    const r = results[c.id];
+    const notes = [];
+    if (c.admin && !admin) notes.push(`<div class="warning">${warnIcon}Carpeta del sistema: sin administrador solo se ve y se limpia una parte.</div>`);
+    if ((c.running || []).length) notes.push(`<div class="warning">${warnIcon}${esc(c.running.join(", "))} ${c.running.length > 1 ? "están abiertos: ciérralos" : "está abierto: ciérralo"} antes para limpiar todo.</div>`);
+    if (r) notes.push(r.note
+      ? `<div class="result part">${icon("warn")}Liberado ${fmtBytes(r.freed)} · quedan ${fmtBytes(r.remaining)}. ${esc(r.note)}</div>`
+      : `<div class="result ok">${icon("check")}Liberado ${fmtBytes(r.freed)}. Limpio.</div>`);
+    return `<label class="tw">
+      <input type="checkbox" class="cl-item" value="${c.id}" ${c.level >= 1 && c.bytes > 0 ? "checked" : ""} style="margin-top:3px" />
+      <div><div class="name">${esc(c.name)}</div><div class="desc">${esc(c.description)}</div>${notes.join("")}</div>
+      <div class="side"><div class="size">${fmtBytes(c.bytes)}</div><div class="sizebar"><div style="width:${(100 * c.bytes) / max}%"></div></div><span class="muted small">${c.files.toLocaleString("es")} archivos</span></div>
+    </label>`;
+  }).join("");
+  stagger($("#clean-list"));
+  $$(".cl-item").forEach((i) => i.addEventListener("change", updateCleanTotal));
+  updateCleanTotal();
+  $("#m-junk").textContent = fmtBytes(state.scan.reduce((a, c) => a + c.bytes, 0));
+}
+function updateCleanTotal() {
+  const sel = $$(".cl-item:checked").map((i) => i.value);
+  const total = state.scan.filter((c) => sel.includes(c.id)).reduce((a, c) => a + c.bytes, 0);
+  $("#clean-total").textContent = fmtBytes(total);
+  $("#clean-btn").disabled = !sel.length;
+}
+$("#scan-btn").addEventListener("click", scan);
+$("#clean-btn").addEventListener("click", async () => {
+  const ids = $$(".cl-item:checked").map((i) => i.value);
+  if (ids.includes("recycle") && !(await ask("Vaciar papelera", "Se vaciará la papelera de reciclaje. No se puede deshacer.", "Vaciar", true))) return;
+  $("#clean-btn").disabled = true;
+  $("#clean-total").textContent = "Limpiando…";
+  $("#clean-list").insertAdjacentHTML("afterbegin", loading("Limpiando… los archivos en uso se saltan solos."));
+  const res = await invoke("clean_junk", { ids });
+  const freed = res.reduce((a, r) => a + r.freed, 0);
+  const left = res.reduce((a, r) => a + (r.remaining || 0), 0);
+  toast(`Liberado: ${fmtBytes(freed)}${left > 1048576 ? ` · ${fmtBytes(left)} estaban en uso (mira el detalle)` : ""}`);
+  state.scan = await invoke("scan_junk");
+  renderClean(Object.fromEntries(res.map((r) => [r.id, r])));
+});
+const flushDns = async () => { try { toast(await invoke("flush_dns")); } catch (e) { toast(String(e), true); } };
+$("#dns-btn").addEventListener("click", flushDns);
+$("#dns-btn2").addEventListener("click", flushDns);
+
+// ───────────────────────── inicio de Windows ─────────────────────────
+async function loadStartup() {
+  $("#startup-list").innerHTML = loading("Leyendo programas de inicio…");
+  const items = await invoke("list_startup");
+  $("#startup-list").innerHTML = items.length ? items.map((i) => `
+    <div class="tw ${i.enabled ? "on" : ""}">
+      <label class="switch"><input type="checkbox" data-st="${esc(i.id)}" ${i.enabled ? "checked" : ""} /><span></span></label>
+      <div><div class="name">${esc(i.name)}</div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
+        <div class="meta"><span class="badge">${esc(i.source)}</span><span class="badge">${esc(i.scope)}</span></div></div>
+      <div class="muted small">${i.enabled ? "Arranca con Windows" : "Desactivado"}</div>
+    </div>`).join("") : '<p class="muted">No hay programas de inicio.</p>';
+  stagger($("#startup-list"));
+  $$("[data-st]").forEach((inp) => inp.addEventListener("change", async () => {
+    try {
+      await invoke("set_startup", { id: inp.dataset.st, enabled: inp.checked });
+      toast(inp.checked ? "Se iniciará con Windows" : "Ya no se iniciará con Windows");
+      loadStartup();
+    } catch (e) { inp.checked = !inp.checked; toast(String(e), true); }
+  }));
+}
+$("#startup-refresh").addEventListener("click", loadStartup);
+
+// ───────────────────────── modo partida ─────────────────────────
+async function loadGame() {
+  updateRam();
+  loadProcs();
+  loadPersistent();
+  loadGpuPrefs();
+}
+async function updateRam() {
+  const m = await invoke("memory_status");
+  $("#ram-bar").style.width = m.load + "%";
+  $("#ram-text").textContent = `${m.load}% en uso · ${fmtBytes(m.avail)} libres de ${fmtBytes(m.total)}`;
+}
+async function loadProcs() {
+  $("#proc-list").innerHTML = loading("Buscando ventanas abiertas…");
+  const procs = await invoke("list_game_processes");
+  $("#proc-list").innerHTML = procs.map((p) => `
+    <div class="proc ${state.selectedPid === p.Id ? "selected" : ""}" data-pid="${p.Id}">
+      <div class="pic">${esc((p.ProcessName || "?")[0])}</div>
+      <div style="min-width:0"><div class="pn">${esc(p.ProcessName)}</div><div class="pt">${esc(p.MainWindowTitle)}</div></div>
+      <span class="badge">${p.MemMB} MB · ${esc(p.Priority || "?")}</span>
+      <div class="row gap">
+        <button class="btn sm" data-persist="${esc(p.ProcessName)}.exe" title="Prioridad alta cada vez que se abra">${icon("star")} Siempre alta</button>
+        ${p.Path ? `<button class="btn sm" data-gpu="${esc(p.Path)}" title="Usar siempre la tarjeta gráfica potente">GPU dedicada</button>` : ""}
+        <button class="btn sm danger" data-kill="${p.Id}">Cerrar</button>
+      </div>
+    </div>`).join("") || '<p class="muted">No hay ventanas abiertas.</p>';
+  $$(".proc").forEach((el) => el.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return;
+    state.selectedPid = +el.dataset.pid;
+    $$(".proc").forEach((x) => x.classList.toggle("selected", x === el));
+    $("#gm-state").textContent = `Juego seleccionado: ${$(".pn", el).textContent}`;
+  }));
+  $$("[data-kill]").forEach((b) => b.addEventListener("click", async () => {
+    if (!(await ask("Cerrar programa", "Se cerrará este programa. Perderás lo que no hayas guardado.", "Cerrar", true))) return;
+    try { await invoke("kill_process", { pid: +b.dataset.kill }); toast("Programa cerrado"); loadProcs(); } catch (e) { toast(String(e), true); }
+  }));
+  $$("[data-persist]").forEach((b) => b.addEventListener("click", async () => {
+    try { await invoke("set_persistent_priority", { exe: b.dataset.persist, enabled: true }); toast(`${b.dataset.persist} se abrirá siempre con prioridad alta`); loadPersistent(); }
+    catch (e) { toast(String(e), true); }
+  }));
+  $$("[data-gpu]").forEach((b) => b.addEventListener("click", async () => {
+    try { await invoke("set_gpu_preference", { path: b.dataset.gpu, high: true }); toast("Usará la GPU dedicada la próxima vez que lo abras"); loadGpuPrefs(); }
+    catch (e) { toast(String(e), true); }
+  }));
+}
+async function loadPersistent() {
+  const list = await invoke("list_persistent_priorities");
+  $("#persist-list").innerHTML = list.map((x) => `<span class="chip">${icon("star")} ${esc(x)} <button data-unpersist="${esc(x)}" title="Quitar">×</button></span>`).join("") || '<span class="muted small">Ninguno todavía.</span>';
+  $$("[data-unpersist]").forEach((b) => b.addEventListener("click", async () => {
+    await invoke("set_persistent_priority", { exe: b.dataset.unpersist, enabled: false });
+    loadPersistent();
+  }));
+}
+async function loadGpuPrefs() {
+  const list = await invoke("list_gpu_preferences");
+  $("#gpu-list").innerHTML = list.map((x) => `<span class="chip" title="${esc(x)}">${icon("pad")} ${esc(x.split("\\").pop())} <button data-ungpu="${esc(x)}" title="Quitar">×</button></span>`).join("") || '<span class="muted small">Ninguno todavía.</span>';
+  $$("[data-ungpu]").forEach((b) => b.addEventListener("click", async () => {
+    await invoke("set_gpu_preference", { path: b.dataset.ungpu, high: false });
+    loadGpuPrefs();
+  }));
+}
+$("#proc-refresh").addEventListener("click", loadProcs);
+$("#purge-btn").addEventListener("click", async () => {
+  try { const b = await invoke("purge_memory"); toast(`Liberados ${fmtBytes(b)} de RAM en espera`); } catch (e) { toast(String(e), true); }
+  updateRam();
+});
+$("#gm-toggle").addEventListener("click", async () => {
+  const btn = $("#gm-toggle");
+  btn.disabled = true;
+  $("#gm-state").innerHTML = `<span class="loader"></span>${state.gameActive ? "Restaurando…" : "Activando…"}`;
+  try {
+    const r = state.gameActive ? await invoke("game_mode_stop") : await invoke("game_mode_start", { pid: state.selectedPid });
+    state.gameActive = !state.gameActive;
+    btn.classList.toggle("active", state.gameActive);
+    $(".boost").classList.toggle("on", state.gameActive);
+    btn.firstChild.textContent = state.gameActive ? "ACTIVO" : "BOOST";
+    $("#gm-sub").textContent = state.gameActive ? "PULSA PARA RESTAURAR" : "PULSA PARA ACTIVAR";
+    $("#gm-state").textContent = state.gameActive ? (state.selectedPid ? "Modo Partida activo. Vuelve aquí al terminar." : "Activo (sin juego seleccionado: solo ajustes generales).") : "Todo restaurado.";
+    $("#gm-steps").innerHTML = r.steps.map((s) => `<li>${esc(s)}</li>`).join("");
+    $("#pill-game").className = "pill " + (state.gameActive ? "on" : "");
+    $("#pill-game").textContent = state.gameActive ? "Partida activa" : "Partida";
+  } catch (e) { toast(String(e), true); }
+  btn.disabled = false;
+  updateRam();
+});
+
+// ───────────────────────── apps preinstaladas ─────────────────────────
+async function loadBloat() {
+  $("#bloat-list").innerHTML = loading("Buscando apps instaladas…");
+  const apps = await invoke("list_bloat");
+  $("#bloat-list").innerHTML = apps.length ? apps.map((a) => `
+    <label class="tw">
+      <input type="checkbox" class="bl-item" value="${esc(a.pattern)}" ${a.recommended ? "checked" : ""} style="margin-top:3px" />
+      <div><div class="name">${esc(a.name)}</div><div class="desc">${esc(a.what)}</div></div>
+      <span class="badge ${a.recommended ? "safe" : ""}">${a.recommended ? "Se puede quitar" : "Quítala si no la usas"}</span>
+    </label>`).join("") : '<div class="card result ok" style="font-size:14px">' + icon("check") + 'No queda ninguna app preinstalada de nuestra lista. ¡Limpio!</div>';
+  stagger($("#bloat-list"));
+  const upd = () => { $("#bloat-remove").disabled = !$$(".bl-item:checked").length; };
+  $$(".bl-item").forEach((i) => i.addEventListener("change", upd));
+  upd();
+}
+$("#bloat-remove").addEventListener("click", async () => {
+  const pats = $$(".bl-item:checked").map((i) => i.value);
+  if (!(await ask("Quitar apps", `Se desinstalarán ${pats.length} apps para tu usuario. Puedes reinstalarlas desde Microsoft Store cuando quieras.`, "Quitar"))) return;
+  $("#bloat-remove").disabled = true;
+  const res = await invoke("remove_bloat", { patterns: pats });
+  const fails = res.filter((r) => !r.ok).length;
+  toast(fails ? `${res.length - fails} quitadas, ${fails} con error` : `${res.length} apps quitadas`, !!fails);
+  loadBloat();
+});
+
+// ───────────────────────── herramientas ─────────────────────────
+async function loadTools() {
+  if ($("#tools-list").dataset.ready) return;
+  const tools = await invoke("list_tools");
+  const card = (t) => `
+    <div class="card tool">
+      <div class="head"><div class="emo">${icon(TOOL_ICON[t.id] || "wrench")}</div><h3 style="margin:0">${esc(t.name)}</h3></div>
+      <div class="what">${esc(t.what)}</div>
+      <div class="when"><b>Cuándo usarla:</b> ${esc(t.when)}</div>
+      <div class="foot"><span class="muted small">${icon("clock")} ${esc(t.duration)}${t.reboot ? " · requiere reinicio" : ""}${t.admin ? " · admin" : ""}</span><button class="btn sm" data-tool="${t.id}">Ejecutar</button></div>
+      <div class="res" id="res-${t.id}"></div>
+    </div>`;
+  $("#tools-list").innerHTML = TOOL_GROUPS.map(([g, title, sub]) => {
+    const list = tools.filter((t) => t.group === g);
+    return list.length ? `<h2>${title}</h2><p class="muted small" style="margin:-6px 0 12px">${sub}</p><div class="grid cols3 tool-group">${list.map(card).join("")}</div>` : "";
+  }).join("");
+  $("#tools-list").dataset.ready = "1";
+  $$(".tool-group").forEach(stagger);
+  $$("[data-tool]").forEach((b) => b.addEventListener("click", async () => {
+    const t = tools.find((x) => x.id === b.dataset.tool);
+    if (!["restore_ui", "latency", "disk_health", "battery_report"].includes(t.id) && !(await ask(t.name, `${t.what}\n\nTiempo aproximado: ${t.duration}. Puedes seguir usando el PC mientras tanto.`, "Ejecutar"))) return;
+    b.disabled = true;
+    const res = $("#res-" + t.id);
+    res.style.color = "";
+    const t0 = Date.now();
+    const tick = () => {
+      const sec = Math.floor((Date.now() - t0) / 1000);
+      res.innerHTML = `<span class="loader"></span>En curso · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} <span class="muted">(${esc(t.duration)}; puedes seguir usando el PC)</span><div class="progress"><div></div></div>`;
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    try {
+      const r = await invoke("run_tool", { id: t.id });
+      if (t.id === "latency") { state.latency = r; }
+      res.textContent = "";
+      showResult(t.name, r);
+    } catch (e) {
+      res.textContent = "";
+      showResult(t.name, { level: "bad", summary: String(e), rows: [], note: "" });
+    }
+    clearInterval(timer);
+    b.disabled = false;
+  }));
+}
+
+// ───────────────────────── drivers ─────────────────────────
+const DRV_CLASS = { DISPLAY: "Gráfica", NET: "Red", MEDIA: "Audio", AUDIOENDPOINT: "Audio", SYSTEM: "Sistema / chipset", HDC: "Almacenamiento", SCSIADAPTER: "Almacenamiento", BLUETOOTH: "Bluetooth", USB: "USB", HIDCLASS: "Periféricos", MOUSE: "Ratón", KEYBOARD: "Teclado" };
+const ageDays = (d) => d ? (Date.now() - Date.parse(d)) / 864e5 : NaN;
+function ageTag(d) {
+  // Los drivers integrados en Windows llevan la fecha simbólica 21/06/2006: se actualizan con el propio Windows.
+  if (d === "2006-06-21") return `<span class="age new" title="Driver de Microsoft incluido en Windows; se actualiza con Windows Update">Integrado</span>`;
+  const days = ageDays(d);
+  if (isNaN(days)) return `<span class="age">Sin fecha</span>`;
+  const y = days / 365;
+  const txt = y >= 1 ? `${y.toFixed(1).replace(".0", "")} años` : (Math.max(1, Math.round(days / 30)) === 1 ? "1 mes" : `${Math.round(days / 30)} meses`);
+  return `<span class="age ${y >= 3 ? "old" : days < 180 ? "new" : ""}">${txt}</span>`;
+}
+async function loadDrivers() {
+  const gpus = driverAges();
+  const allGpu = state.sys?.gpu_drivers || [];
+  $("#drv-gpu").innerHTML = allGpu.length ? allGpu.map((g) => {
+    const v = gpus.find((x) => x.version === g.version);
+    return `<div class="card drv-card"><div class="head hw"><div class="ic">${icon("gpu")}</div><div><h3 style="margin:0">${esc(g.name)}</h3><div class="ver">Versión ${esc(g.version || "?")} · ${esc(g.date || "sin fecha")}</div></div></div>
+      <div class="foot">${ageTag(g.date)}${v ? `<button class="btn sm" data-url="${v.url}">${icon("download")} Web de ${esc(v.short)}</button>` : `<span class="muted small">Se actualiza con Windows Update</span>`}</div></div>`;
+  }).join("") : `<div class="card empty">No se detectó ninguna gráfica.</div>`;
+  stagger($("#drv-gpu"));
+  if (state.drivers) return renderDriverList();
+  try { state.drivers = await invoke("list_drivers"); } catch { state.drivers = []; }
+  renderDriverList();
+}
+function renderDriverList() {
+  const q = ($("#drv-search").value || "").toLowerCase();
+  const list = (state.drivers || []).filter((d) => !q || `${d.name} ${d.provider} ${DRV_CLASS[d.cls] || ""}`.toLowerCase().includes(q))
+    .sort((a, b) => {
+      const k = (d) => d.date === "2006-06-21" ? "9" : d.date || "8";
+      return k(a) < k(b) ? -1 : 1;
+    });
+  $("#drv-count").textContent = `${list.length} drivers · los más antiguos primero`;
+  $("#drv-list").innerHTML = list.length ? `<div class="table">
+    <div class="tr th noc"><span>Dispositivo</span><span>Tipo</span><span>Fabricante</span><span>Versión</span><span>Antigüedad</span></div>
+    ${list.map((d) => `<div class="tr noc"><span class="nm" title="${esc(d.name)}">${esc(d.name)}</span><span class="mut">${esc(DRV_CLASS[d.cls] || d.cls)}</span><span class="mut" title="${esc(d.provider)}">${esc(d.provider)}</span><span class="mut">${esc(d.version)}</span>${ageTag(d.date)}</div>`).join("")}
+  </div>` : `<div class="card empty">No hay drivers que coincidan.</div>`;
+}
+$("#drv-search").addEventListener("input", renderDriverList);
+
+$("#drv-scan").addEventListener("click", async () => {
+  const b = $("#drv-scan");
+  b.disabled = true;
+  $("#drv-updates").innerHTML = `<div class="card loading-card"><span class="loader"></span>Consultando Windows Update… puede tardar uno o dos minutos.<div class="progress" style="flex:1"><div></div></div></div>`;
+  try {
+    state.drvUpdates = await invoke("scan_driver_updates");
+    renderDriverUpdates();
+  } catch (e) {
+    $("#drv-updates").innerHTML = `<div class="card empty">${icon("warn")}${esc(e)}</div>`;
+  }
+  b.disabled = false;
+});
+function renderDriverUpdates() {
+  const u = state.drvUpdates || [];
+  if (!u.length) {
+    $("#drv-updates").innerHTML = `<div class="card empty">${icon("ok")}<b>Todo al día.</b> Windows Update no tiene drivers más nuevos para tu equipo.</div>`;
+    return;
+  }
+  const mb = (b) => b > 0 ? `${(b / 1048576).toFixed(b > 1048576 * 10 ? 0 : 1)} MB` : "–";
+  $("#drv-updates").innerHTML = `<div class="row between" style="margin-bottom:10px"><span class="muted small">${u.length} actualizaciones encontradas. Marca las que quieras instalar.</span><button class="btn primary" id="drv-install">${icon("download")} Instalar seleccionados</button></div>
+    <div class="table"><div class="tr th"><span></span><span>Driver</span><span>Tipo</span><span>Fabricante</span><span>Fecha</span><span>Tamaño</span></div>
+    ${u.map((d) => `<label class="tr" style="cursor:pointer"><input type="checkbox" class="drv-up" value="${esc(d.id)}" checked /><span class="nm" title="${esc(d.title)}">${esc(d.model || d.title)}</span><span class="mut">${esc(d.cls || "–")}</span><span class="mut">${esc(d.maker || "–")}</span><span class="mut">${esc(d.date || "–")}</span><span class="mut">${mb(d.size)}</span></label>`).join("")}</div>`;
+  stagger($("#drv-updates .table"));
+  $("#drv-install").addEventListener("click", installDrivers);
+}
+async function installDrivers() {
+  const ids = $$(".drv-up:checked").map((i) => i.value);
+  if (!ids.length) return toast("Marca al menos un driver", true);
+  if (!state.sys?.is_admin) return showResult("Actualizar drivers", { level: "warn", summary: "Para instalar drivers abre Optimaizer como administrador (clic derecho → Ejecutar como administrador).", rows: [], note: "" });
+  if (!(await ask("Instalar drivers", `Se descargarán e instalarán ${ids.length} drivers desde Windows Update.\n\nRecomendado: crea antes un punto de restauración (pestaña Respaldo). Puede que la pantalla parpadee y que haga falta reiniciar.`, "Instalar"))) return;
+  const b = $("#drv-install");
+  b.disabled = true;
+  b.innerHTML = '<span class="loader"></span>Instalando…';
+  try {
+    const r = await invoke("install_driver_updates", { ids });
+    const names = Object.fromEntries((state.drvUpdates || []).map((d) => [d.id, d.model || d.title]));
+    const ok = r.items.filter((i) => i.code === 2 || i.code === 3).length;
+    showResult("Actualizar drivers", {
+      level: ok === r.items.length ? "ok" : ok ? "warn" : "bad",
+      summary: `${ok} de ${r.items.length} drivers instalados.${r.reboot ? " Reinicia el equipo para terminar." : ""}`,
+      rows: r.items.map((i) => [names[i.id] || i.title, { 2: "Instalado", 3: "Instalado con avisos", 4: "Falló", 5: "Cancelado" }[i.code] || "Sin cambios"]),
+      note: r.reboot ? "Windows necesita reiniciar para usar los drivers nuevos." : "",
+    });
+    state.drivers = null;
+    $("#drv-scan").click();
+    loadDrivers();
+  } catch (e) {
+    showResult("Actualizar drivers", { level: "bad", summary: String(e), rows: [], note: "" });
+    b.disabled = false;
+    b.innerHTML = icon("download") + " Instalar seleccionados";
+  }
+}
+
+// ───────────────────────── BIOS y RAM ─────────────────────────
+const BIOS_GUIDE = {
+  asus: { name: "ASUS", key: "Supr (o F2). Pulsa F7 para el modo avanzado", xmp: "Ai Tweaker → Ai Overclock Tuner → XMP I / EXPO I", tpmAmd: "Advanced → AMD fTPM configuration → Firmware TPM", tpmIntel: "Advanced → PCH-FW Configuration → PTT → Enable", sb: "Boot → Secure Boot → OS Type: Windows UEFI mode" },
+  msi: { name: "MSI", key: "Supr. Pulsa F7 para el modo avanzado", xmp: "OC → Extreme Memory Profile (XMP) / A-XMP / EXPO → Profile 1", tpmAmd: "Settings → Security → Trusted Computing → AMD fTPM switch", tpmIntel: "Settings → Security → Trusted Computing → Intel Platform Trust Technology (PTT)", sb: "Settings → Security → Secure Boot → Enabled" },
+  gigabyte: { name: "Gigabyte / AORUS", key: "Supr. Pulsa F2 para el modo avanzado", xmp: "Tweaker → Extreme Memory Profile (X.M.P.) → EXPO1 / Profile1", tpmAmd: "Settings → Miscellaneous → AMD CPU fTPM → Enabled", tpmIntel: "Settings → Miscellaneous → Intel Platform Trust Technology (PTT) → Enabled", sb: "Boot → Secure Boot → Enabled" },
+  asrock: { name: "ASRock", key: "F2 o Supr. Pulsa F6 para el modo avanzado", xmp: "OC Tweaker → DRAM Profile Setting → XMP / EXPO", tpmAmd: "Security → AMD fTPM switch → AMD CPU fTPM", tpmIntel: "Security → Intel Platform Trust Technology → Enabled", sb: "Security → Secure Boot → Enabled" },
+  generic: { name: "tu placa", key: "Supr, F2, F10 o Esc (depende de la marca)", xmp: "Busca un menú de overclock o memoria (\"OC\", \"Tweaker\", \"Ai Tweaker\") y la opción XMP, EXPO o DOCP", tpmAmd: "Busca \"AMD fTPM\" en Security o Advanced", tpmIntel: "Busca \"Intel PTT\" en Security o Advanced", sb: "Busca \"Secure Boot\" en Boot o Security" },
+};
+const boardKey = (m = "") => /asus/i.test(m) ? "asus" : /micro-star|msi/i.test(m) ? "msi" : /gigabyte/i.test(m) ? "gigabyte" : /asrock/i.test(m) ? "asrock" : "generic";
+
+async function loadBios() {
+  if (!state.bios) {
+    try { state.bios = await invoke("bios_info"); } catch (e) { $("#bios-status").innerHTML = `<div class="card empty">${esc(e)}</div>`; return; }
+  }
+  const b = state.bios, amd = /amd/i.test(b.cpu || "");
+  const ram = b.ram || [];
+  const rated = ram.length && ram.every((m) => m.rated) ? Math.min(...ram.map((m) => m.rated)) : null;
+  const conf = ram.length ? Math.min(...ram.map((m) => m.configured || m.jedec)) : 0;
+  const xmpOn = rated ? conf >= rated - 100 : null;
+  const profile = amd && ram[0]?.ddr === "DDR5" ? "EXPO" : "XMP";
+  const gain = rated && !xmpOn ? Math.round((rated / conf - 1) * 100) : 0;
+  const card = (ok, title, value, desc, icn) => `
+    <div class="card bios-card ${ok === true ? "good" : ok === false ? "warn" : ""}">
+      <div class="row between"><div class="row gap">${icon(icn)}<h3 style="margin:0">${title}</h3></div><span class="tag">${ok === true ? "Activado" : ok === false ? "Desactivado" : "Sin datos"}</span></div>
+      <div class="big">${value}</div><div class="muted small">${desc}</div></div>`;
+  $("#bios-status").innerHTML = [
+    card(xmpOn, `Perfil ${profile} de la RAM`, rated ? `${conf} <small>de ${rated} MT/s</small>` : `${conf} <small>MT/s</small>`,
+      xmpOn === false ? `Tu RAM está a velocidad básica: actívalo para ganar un ${gain}% de ancho de banda (más FPS mínimos en juegos que dependen de CPU).`
+        : xmpOn ? "Tu memoria ya funciona a la velocidad para la que se fabricó." : "Tus módulos no indican su velocidad en el modelo: mira la etiqueta de la RAM.", "ram"),
+    card(b.tpm === 2 ? true : b.tpm ? false : false, "TPM 2.0", b.tpm === 2 ? "TPM 2.0" : b.tpm === 1 ? "TPM 1.2" : "No detectado",
+      "Lo exigen Windows 11 y antitrampas como Riot Vanguard (Valorant), FACEIT y Call of Duty.", "lock"),
+    card(b.secure_boot, "Secure Boot", b.secure_boot ? "Activo" : b.firmware === "UEFI" ? "Inactivo" : "Modo BIOS antiguo",
+      "Lo exigen Battlefield 6, Call of Duty Black Ops 7 y Valorant en Windows 11.", "shield"),
+  ].join("");
+  stagger($("#bios-status"));
+
+  const ryzenNew = /ryzen\s+\d\s+(7|8|9)\d{3}(?![a-z]*\s*(hs|hx|u|h)\b)/i.test(b.cpu || "") && ram[0]?.ddr === "DDR5";
+  $("#bios-amd").innerHTML = xmpOn === false && ryzenNew ? `
+    <div class="card glow amd-path"><div>${icon("bolt")}</div><div><h3>Actívalo sin entrar en la BIOS: AMD Ryzen Master</h3>
+      <p class="muted small" style="margin:0">Tu procesador (${esc(b.cpu)}) es compatible con <b>AMD Ryzen Master 2.14.1 o superior</b>, el programa oficial de AMD que permite activar EXPO desde Windows. Instálalo, ábrelo y activa el perfil EXPO en la sección de memoria. Si algo falla, desactívalo desde el mismo programa.</p></div>
+      <button class="btn primary" data-url="https://www.amd.com/en/products/software/ryzen-master.html">${icon("download")} Descargar Ryzen Master</button></div>` : "";
+
+  $("#bios-hw").innerHTML = `<div class="table">
+    <div class="tr th bios-row"><span>Componente</span><span>Modelo</span><span>Detalle</span></div>
+    <div class="tr bios-row"><span class="mut">Placa base</span><span class="nm">${esc(b.board_maker || "?")} ${esc(b.board || "")}</span><span class="mut">BIOS ${esc(b.bios || "?")} · ${esc(b.bios_date || "")} · ${esc(b.firmware)}</span></div>
+    <div class="tr bios-row"><span class="mut">Procesador</span><span class="nm">${esc(b.cpu || "?")}</span><span class="mut">TPM ${amd ? "AMD fTPM" : "Intel PTT"}</span></div>
+    ${ram.map((m) => `<div class="tr bios-row"><span class="mut">RAM ${esc(m.slot)}</span><span class="nm">${esc(m.maker)} ${esc(m.part)}</span><span class="mut">${m.gb} GB ${esc(m.ddr)} · funciona a ${m.configured} MT/s${m.rated ? ` · fabricada para ${m.rated} MT/s` : ""}</span></div>`).join("")}
+  </div>`;
+
+  const g = BIOS_GUIDE[boardKey(b.board_maker)];
+  const steps = [
+    ["Entrar", `Pulsa <b>Reiniciar en la BIOS</b> (arriba). Si prefieres hacerlo a mano: ${esc(g.key)} justo al encender.`],
+    [`${profile}`, esc(g.xmp)],
+    ["TPM", esc(amd ? g.tpmAmd : g.tpmIntel)],
+    ["Secure Boot", esc(g.sb)],
+    ["Guardar", "Pulsa <b>F10</b> y confirma. El primer arranque tras activar la memoria puede tardar 1–2 minutos: es normal, la placa está ajustando la RAM."],
+  ];
+  $("#bios-guide").innerHTML = `<div class="card"><div class="muted small" style="margin-bottom:10px">Guía para <b>${esc(g.name)}</b>${b.board ? ` (${esc(b.board)})` : ""}. Los nombres pueden variar un poco según la versión de la BIOS.</div>
+    <div class="steps-list">${steps.map(([k, v], i) => `<div><span class="n">${i + 1}</span><b>${k}</b><span>${v}</span></div>`).join("")}</div>
+    <div class="note-warn">${icon("warn")} Si tras activar ${profile} el PC no arranca, no pasa nada: la mayoría de placas vuelven solas a los valores seguros tras varios intentos. Si no, usa el botón o puente <b>Clear CMOS</b> de la placa.</div></div>`;
+}
+$("#bios-reboot").addEventListener("click", async () => {
+  if (!(await ask("Reiniciar en la BIOS", "El equipo se reiniciará en 5 segundos y entrará directamente en la configuración de la placa base (BIOS/UEFI).\n\nGuarda y cierra lo que tengas abierto antes de continuar.", "Reiniciar", true))) return;
+  try { toast(await invoke("reboot_to_firmware")); } catch (e) { showResult("Reiniciar en la BIOS", { level: "warn", summary: String(e), rows: [], note: "" }); }
+});
+
+// ───────────────────────── Rycerz eSports ─────────────────────────
+function loadRycerz() {
+  const links = [];
+  if (PARTNER.instagram) links.push(`<button class="btn" data-url="${esc(PARTNER.instagram)}">${icon("insta")} Instagram</button>`);
+  if (PARTNER.discord) links.push(`<button class="btn" data-url="${esc(PARTNER.discord)}">${icon("discord")} Discord</button>`);
+  $("#partner-links").innerHTML = links.join("");
+  renderReady();
+}
+
+/** Lista de comprobación competitiva a partir del diagnóstico real del equipo. */
+function renderReady() {
+  const s = state.sys;
+  if (!s) return;
+  const st = (id) => state.status[id]?.state === "on";
+  const drivers = driverAges();
+  const plan = (s.power_name || "").toLowerCase();
+  const JEDEC = [2133, 2400, 2666, 4800];
+  const lat = state.latency;
+  const checks = [
+    { ok: s.refresh_hz ? s.refresh_max <= s.refresh_hz + 1 : null, t: "Monitor a su frecuencia máxima", d: s.refresh_hz ? `${s.refresh_hz} Hz de ${s.refresh_max} Hz posibles.` : "No se pudo leer la pantalla.", act: `<button class="btn sm" data-run="display_settings">Ajustar</button>` },
+    { ok: s.ram_rated ? s.ram_configured >= s.ram_rated - 100 : s.ram_configured ? !(JEDEC.includes(s.ram_configured) || s.ram_configured < s.ram_speed - 100) : null, t: "RAM con XMP / EXPO", d: s.ram_rated ? `Funciona a ${s.ram_configured} de ${s.ram_rated} MT/s posibles.` : `Funciona a ${s.ram_configured || "?"} MHz. Se activa en la BIOS (perfil XMP, EXPO o DOCP).`, act: `<button class="btn sm" data-go="bios">Ver cómo</button>` },
+    { ok: drivers.length ? drivers.every((g) => g.days <= 180) : null, t: "Driver de gráfica al día", d: drivers.length ? drivers.map((g) => `${g.short}: ${g.date}`).join(" · ") : "Sin gráfica dedicada detectada.", act: drivers[0] ? `<button class="btn sm" data-url="${drivers[0].url}">Descargar</button>` : "" },
+    { ok: s.game_mode === 1 || st("game_mode_on"), t: "Modo Juego de Windows activado", d: "Prioriza el juego frente a tareas de fondo.", act: `<button class="btn sm" data-go="ajustes">Ajustes</button>` },
+    { ok: s.game_dvr === 0 || st("game_dvr_off"), t: "Sin grabación en segundo plano", d: "La Game Bar no debe estar grabando mientras compites.", act: `<button class="btn sm" data-go="perfiles">Optimizar</button>` },
+    { ok: s.hags === 2 || st("hags_on"), t: "Programación de GPU por hardware (HAGS)", d: "Menos latencia y necesaria para Frame Generation.", act: `<button class="btn sm" data-go="ajustes">Ajustes</button>` },
+    { ok: s.is_laptop ? !!s.on_ac : /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan), t: s.is_laptop ? "Portátil enchufado" : "Plan de energía de alto rendimiento", d: s.is_laptop ? "Con batería el portátil reduce mucho la potencia." : `Plan actual: ${s.power_name || "?"}.`, act: s.is_laptop ? "" : `<button class="btn sm" data-go="perfiles">Optimizar</button>` },
+    { ok: lat ? lat.level === "ok" : null, t: "Conexión estable", d: lat ? lat.rows.map(([k, v]) => `${k.split(" ")[0]}: ${v}`).join(" · ") : "Mide tu ping, variación y paquetes perdidos.", act: `<button class="btn sm" data-run="latency">Medir</button>` },
+  ];
+  const done = checks.filter((c) => c.ok === true).length;
+  $("#ready-list").innerHTML = checks.map((c) => `
+    <div class="diag ${c.ok === true ? "good" : c.ok === false ? "warn" : ""}">
+      <span class="tag">${c.ok === true ? "Listo" : c.ok === false ? "Pendiente" : "Sin datos"}</span>
+      <div><div class="t">${c.t}</div><div class="d">${esc(c.d)}</div></div>
+      <div>${c.ok === true ? "" : c.act || ""}</div>
+    </div>`).join("");
+  stagger($("#ready-list"));
+  $("#ready-num").textContent = `${done}/${checks.length}`;
+  $("#ready-arc").style.strokeDashoffset = 263.9 * (1 - done / checks.length);
+  $("#ready-title").textContent = done === checks.length ? "Listo para competir" : done >= checks.length - 2 ? "Casi listo para competir" : `Te faltan ${checks.length - done} puntos para competir al máximo`;
+}
+
+// ───────────────────────── respaldo ─────────────────────────
+async function loadApplied() {
+  const ids = await invoke("applied_tweaks");
+  const items = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter(Boolean);
+  $("#applied-list").innerHTML = items.length ? items.map((t) => `
+    <div class="tw on"><span style="color:var(--acc)">${icon("check")}</span><div><div class="name">${esc(t.name)}</div><div class="desc">${esc(t.description)}</div></div>
+    <button class="btn sm" data-revert="${t.id}">Revertir</button></div>`).join("")
+    : '<div class="card muted">Todavía no has aplicado ningún ajuste con Optimaizer.</div>';
+  $$("[data-revert]").forEach((b) => b.addEventListener("click", async () => {
+    const r = await invoke("revert_tweak", { id: b.dataset.revert });
+    if (r.ok && r.restart_explorer) await invoke("restart_explorer");
+    toast(r.message, !r.ok);
+    await refreshStatus();
+    loadApplied();
+    renderScore();
+  }));
+}
+$("#revert-all").addEventListener("click", async () => {
+  const ids = await invoke("applied_tweaks");
+  if (!ids.length) return toast("No hay nada que revertir");
+  if (!(await ask("Revertir todo", `Se restaurarán ${ids.length} ajustes a su valor original.`, "Revertir todo", true))) return;
+  let fails = 0, explorer = false;
+  for (const id of ids) { const r = await invoke("revert_tweak", { id }); if (!r.ok) fails++; explorer ||= r.restart_explorer; }
+  if (explorer) await invoke("restart_explorer");
+  toast(fails ? `${fails} ajustes no se pudieron revertir` : "Todo restaurado. Reinicia para completar.", !!fails);
+  await refreshStatus();
+  loadApplied();
+  renderScore();
+});
+$("#rp-btn").addEventListener("click", async () => {
+  $("#rp-btn").disabled = true;
+  try { toast(await invoke("create_restore_point")); } catch (e) { toast(String(e), true); }
+  $("#rp-btn").disabled = false;
+});
+
+// ───────────────────────── arranque ─────────────────────────
+(async function init() {
+  state.catalog = await invoke("get_catalog");
+  const [sys, status] = await Promise.all([invoke("get_system_info"), invoke("get_tweak_status")]);
+  state.sys = sys;
+  state.status = status;
+  renderPanel();
+  renderProfiles();
+  renderScore();
+  if (!sys.is_admin) {
+    const b = $("#banner");
+    b.innerHTML = warnIcon + "<span>Optimaizer no se está ejecutando como administrador: puedes ver el diagnóstico y limpiar tu usuario, pero no aplicar ajustes del sistema.</span>";
+    b.classList.remove("hidden");
+  }
+  hideSplash();
+  scan().catch(() => {}); // calcula la basura en segundo plano para el panel
+})().catch((e) => { hideSplash(); toast("Error al iniciar: " + e, true); });
+
+function hideSplash() {
+  setTimeout(() => $("#splash").classList.add("done"), 350);
+}
+setTimeout(() => { if ($("#splash-msg")) $("#splash-msg").textContent = "Leyendo tu configuración de Windows…"; }, 1800);
+
+// ───────────────────────── datos de ejemplo (solo vista previa en navegador) ─────────────────────────
+async function mockInvoke(cmd, args) {
+  await new Promise((r) => setTimeout(r, 150));
+  const mock = {
+    get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()),
+    get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC" }),
+    get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),
+    scan_junk: () => CLEAN_FALLBACK.map((c, i) => ({ ...c, description: "Ejemplo de vista previa", bytes: (i + 1) * 323456789, files: 1200 * (i + 1), admin: c.id === "win_temp", running: c.id === "browsers" ? ["Chrome"] : [] })),
+    clean_junk: (a) => a.ids.map((id) => ({ id, freed: 300e6, remaining: id === "browsers" ? 120e6 : 0, note: id === "browsers" ? "Chrome está abierto y usa estos archivos. Ciérralo y vuelve a limpiar." : "" })),
+    list_startup: () => [{ id: "a|Discord", name: "Discord", command: "C:\\Users\\demo\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe", source: "Registro", scope: "Usuario", enabled: true }],
+    memory_status: () => ({ total: 17179869184, avail: 8e9, load: 54 }),
+    live_stats: () => ({ cpu: 10 + Math.random() * 30, ram: 52 + Math.random() * 4 }),
+    list_game_processes: () => [{ Id: 1234, ProcessName: "cs2", MainWindowTitle: "Counter-Strike 2", Path: "C:\\Games\\cs2.exe", MemMB: 2900, Priority: "Normal" }],
+    list_persistent_priorities: () => [],
+    list_gpu_preferences: () => [],
+    applied_tweaks: () => [],
+    list_bloat: () => [{ pattern: "Microsoft.BingNews", name: "Noticias (MSN)", what: "App de noticias de Microsoft.", recommended: true }, { pattern: "MSTeams", name: "Microsoft Teams (personal)", what: "Chat de Teams preinstalado.", recommended: false }],
+    list_tools: () => [
+      { id: "latency", group: "diag", name: "Test de ping y estabilidad", what: "Mide ping, variación y pérdidas.", when: "Si notas lag.", duration: "~10 s", reboot: false, admin: false },
+      { id: "disk_health", group: "diag", name: "Salud de los discos", what: "Estado, desgaste y temperatura.", when: "Si hay tirones.", duration: "Segundos", reboot: false, admin: false },
+      { id: "winget_upgrade", group: "apps", name: "Actualizar todas tus apps", what: "Actualiza programas con winget.", when: "Una vez al mes.", duration: "2–20 min", reboot: false, admin: false },
+      { id: "trim", group: "mant", name: "Optimizar SSD (TRIM)", what: "Le dice al SSD qué bloques ya no se usan.", when: "Una vez al mes.", duration: "1–2 min", reboot: false, admin: true },
+      { id: "sfc", group: "rep", name: "Reparar archivos de Windows (SFC)", what: "Revisa los archivos del sistema.", when: "Si hay cierres inesperados.", duration: "5–20 min", reboot: false, admin: true },
+    ],
+    run_tool: (a) => a.id === "latency"
+      ? { level: "ok", summary: "Conexión estable y rápida. Si hay lag en un juego, probablemente es el servidor.", rows: [["Cloudflare (1.1.1.1)", "12 ms · variación 1.4 ms · 0% perdidos"], ["Google (8.8.8.8)", "18 ms · variación 2.0 ms · 0% perdidos"]], note: "Ping = tiempo de ida y vuelta." }
+      : a.id === "disk_health"
+      ? { level: "ok", summary: "Tus discos están sanos.", rows: [["Kingston NV3 · SSD NVMe 1.0 TB", "Sano · vida restante 97% · 41 °C · 1620 h encendido"], ["KINGSTON SA400 · SSD SATA 240 GB", "Sano · vida restante 88% · 35 °C"]], note: "Vida restante: 100% es nuevo." }
+      : { level: "ok", summary: "(vista previa)", rows: [], note: "" },
+    bios_info: () => ({ board_maker: "Gigabyte Technology Co., Ltd.", board: "B650 EAGLE AX", bios: "F40", bios_date: "2026-05-21", cpu: "AMD Ryzen 5 9600X 6-Core Processor", firmware: "UEFI", tpm: 2, secure_boot: true, is_admin: true,
+      ram: [1, 2].map((i) => ({ slot: `DIMM ${i}`, maker: "A-DATA Technology", part: "AX5U6000C4816G-BLABRWH", gb: 16, jedec: 4800, configured: 4800, rated: 6000, ddr: "DDR5" })) }),
+    reboot_to_firmware: () => { throw "Vista previa: no se reinicia."; },
+    list_drivers: () => [
+      { name: "AMD GPIO Controller", cls: "SYSTEM", provider: "Advanced Micro Devices", version: "2.2.0.130", date: "2021-03-10" },
+      { name: "Realtek Gaming 2.5GbE Family Controller", cls: "NET", provider: "Realtek", version: "1.0.0.14", date: "2024-02-20" },
+      { name: "Realtek High Definition Audio", cls: "MEDIA", provider: "Realtek Semiconductor Corp.", version: "6.0.9549.1", date: "2023-06-07" },
+      { name: "Controladora NVM Express estándar", cls: "SCSIADAPTER", provider: "Microsoft", version: "10.0.26100.1", date: "2006-06-21" },
+      { name: "Bluetooth Intel(R) Wireless", cls: "BLUETOOTH", provider: "Intel Corporation", version: "23.60.5.10", date: "2024-07-01" },
+      { name: "NVIDIA GeForce RTX 5060 Ti", cls: "DISPLAY", provider: "NVIDIA", version: "32.0.15.7283", date: "2025-05-10" },
+    ],
+    scan_driver_updates: () => new Promise((r) => setTimeout(() => r([
+      { id: "11111111-2222-3333-4444-555555555555", title: "Advanced Micro Devices, Inc. - System - 3.0.0.0", model: "AMD GPIO Controller", maker: "Advanced Micro Devices, Inc.", cls: "System", size: 3145728, date: "2025-08-14" },
+      { id: "66666666-7777-8888-9999-000000000000", title: "Realtek - Net - 1.0.0.20", model: "Realtek Gaming 2.5GbE Family Controller", maker: "Realtek", cls: "Net", size: 1572864, date: "2025-04-02" },
+    ]), 900)),
+  };
+  if (mock[cmd]) return mock[cmd](args);
+  return { ok: true, message: "(vista previa)", steps: ["Vista previa: no se cambia nada"] };
+}

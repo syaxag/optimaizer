@@ -1,0 +1,39 @@
+OPTIMAIZER — Optimizador gratuito para Windows y juegos
+En colaboración con Rycerz eSports
+=========================================================
+
+QUÉ ARCHIVO DESCARGAR
+- Optimaizer-Setup.exe ...... Instalador (recomendado). Crea acceso directo y se puede desinstalar.
+- Optimaizer-Portable.exe ... Sin instalar: ábrelo directamente.
+
+Windows pedirá permisos de administrador: son necesarios para aplicar ajustes del sistema.
+Si aparece "Windows protegió tu PC", pulsa "Más información" → "Ejecutar de todas formas"
+(la app aún no tiene firma digital de pago; el código es abierto y se puede revisar en GitHub).
+
+PARA QUIÉN ES
+- Jugadores que quieren más FPS estables y menos latencia sin tocar archivos del juego.
+- Jugadores competitivos de Rycerz y su comunidad antes de entrenos y torneos.
+- Cualquiera con un PC lento: limpieza, inicio de Windows y apps que sobran.
+
+QUÉ HACE CADA SECCIÓN
+- Panel: puntuación de optimización y diagnóstico de tu equipo (qué te quita rendimiento).
+- Optimizar: perfiles probados (estándar, moderado, extremo). Crea punto de restauración antes.
+- Modo Partida: impulso temporal mientras juegas; al pulsar Restaurar todo vuelve a como estaba.
+- Ajustes: cada ajuste explicado, con su impacto en FPS y si se puede deshacer.
+- Limpieza: borra temporales y cachés que se regeneran solos.
+- Inicio de Windows / Apps preinstaladas: quita lo que ralentiza el arranque.
+- Drivers: lista tus drivers con su antigüedad y busca actualizaciones oficiales en Windows Update.
+- BIOS y RAM: comprueba si tu RAM va a su velocidad real (XMP/EXPO), TPM 2.0 y Secure Boot,
+  te dice dónde está cada opción en tu placa y reinicia directo en la BIOS.
+- Herramientas: test de ping, salud de discos (vida restante y temperatura), reparar Windows, etc.
+- Rycerz eSports: lista de puesta a punto competitiva.
+- Respaldo: deshacer cualquier cambio, uno a uno o todos.
+
+SEGURIDAD
+- Nada cambia sin tu permiso y todo se puede deshacer.
+- No toca archivos de juegos ni antitrampas.
+
+FEEDBACK Y CONTACTO
+- Discord de Rycerz eSports: https://discord.gg/NHBNk6B5Q
+- Instagram: https://www.instagram.com/rycerz_esports/
+- Contacto directo en Discord: syax.ag
