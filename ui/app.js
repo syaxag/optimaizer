@@ -1278,8 +1278,12 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   renderScore();
   if (!sys.is_admin) {
     const b = $("#banner");
-    b.innerHTML = warnIcon + "<span>Optimaizer no se está ejecutando como administrador: puedes ver el diagnóstico y limpiar tu usuario, pero no aplicar ajustes del sistema.</span>";
+    b.innerHTML = warnIcon + '<span>Optimaizer no se está ejecutando como administrador: puedes ver el diagnóstico y limpiar tu usuario, pero no aplicar ajustes del sistema.</span><button class="btn sm primary" id="relaunch-admin">Abrir como administrador</button>';
     b.classList.remove("hidden");
+    $("#relaunch-admin").addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      try { await invoke("relaunch_admin"); } catch (e) { toast(String(e), true); ev.target.disabled = false; }
+    });
   }
   hideSplash();
   await loadBench();

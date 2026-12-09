@@ -188,6 +188,21 @@ async fn kill_process(pid: u32) -> Result<(), String> {
     bg(move || game::kill(pid)).await?
 }
 
+/// Vuelve a abrir Optimaizer con permisos de administrador (Windows pide confirmación) y cierra esta ventana.
+/// Si el usuario dice que no en el aviso de Windows, se queda abierta como estaba.
+#[tauri::command]
+async fn relaunch_admin(app: tauri::AppHandle) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe.to_string_lossy().replace('\'', "''");
+    let script = format!("Start-Process -FilePath '{path}' -Verb RunAs -ErrorAction Stop");
+    bg(move || ps::run(&script)).await?.map_err(|_| "Windows no dio permisos de administrador".to_string())?;
+    if game::is_active() {
+        game::stop();
+    }
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") {
@@ -353,6 +368,7 @@ fn main() {
             game_mode_start,
             game_mode_stop,
             hide_to_tray,
+            relaunch_admin,
             kill_process,
             open_url,
             reboot_now,

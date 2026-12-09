@@ -1001,6 +1001,139 @@
    ]
   },
   {
+   "id": "ms_apps_telemetry_off",
+   "category": "privacidad",
+   "name": "Sin telemetría de Office, PowerShell y .NET",
+   "description": "Office deja de enviar datos de uso y PowerShell 7 y las herramientas de .NET dejan de mandar estadísticas. No cambia cómo funcionan.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\office\\16.0\\common\\clienttelemetry",
+     "name": "SendTelemetry",
+     "kind": "dword",
+     "value": 3
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
+     "name": "DisableTelemetry",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+     "name": "POWERSHELL_TELEMETRY_OPTOUT",
+     "kind": "string",
+     "value": "1"
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+     "name": "DOTNET_CLI_TELEMETRY_OPTOUT",
+     "kind": "string",
+     "value": "1"
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_telemetry",
+    "https://learn.microsoft.com/en-us/dotnet/core/tools/telemetry"
+   ]
+  },
+  {
+   "id": "location_off",
+   "category": "privacidad",
+   "name": "Desactivar la ubicación",
+   "description": "Ninguna app ni Windows puede saber dónde estás.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location",
+     "name": "Value",
+     "kind": "string",
+     "value": "Deny"
+    }
+   ],
+   "warning": "El Tiempo, Mapas y 'Buscar mi dispositivo' no podrán usar tu ubicación."
+  },
+  {
+   "id": "edge_debloat",
+   "category": "privacidad",
+   "name": "Edge sin barra lateral, compras ni recomendaciones",
+   "description": "Quita de Edge la barra lateral con Copilot, el asistente de compras, Microsoft Rewards, las recomendaciones y la bienvenida, y le impide enviar datos de navegación para personalizar anuncios.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "HubsSidebarEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "EdgeShoppingAssistantEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "ShowMicrosoftRewards",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "ShowRecommendationsEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "SpotlightExperiencesAndRecommendationsEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "PersonalizationReportingEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "HideFirstRunExperience",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "UserFeedbackAllowed",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "warning": "Edge mostrará 'Tu organización administra el explorador': es normal, así se aplican estos ajustes.",
+   "sources": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies"
+   ]
+  },
+  {
    "id": "edge_bg_off",
    "category": "privacidad",
    "name": "Edge no se queda abierto en segundo plano",
@@ -1148,8 +1281,8 @@
   {
    "id": "spooler_off",
    "category": "servicios",
-   "name": "Desactivar cola de impresión",
-   "description": "Detiene el servicio de impresión. Solo si no usas impresora.",
+   "name": "Desactivar impresión (si no tienes impresora)",
+   "description": "Detiene y desactiva la cola de impresión y las notificaciones de impresora. Libera un servicio que siempre está en marcha y cierra una vía habitual de ataques (PrintNightmare).",
    "level": 0,
    "risk": "medio",
    "evidence": "baja",
@@ -1158,9 +1291,80 @@
      "t": "svc",
      "name": "Spooler",
      "start": "disabled"
+    },
+    {
+     "t": "svc",
+     "name": "PrintNotify",
+     "start": "disabled"
     }
    ],
-   "warning": "No podrás imprimir hasta revertirlo."
+   "warning": "No podrás imprimir ni guardar como PDF con 'Microsoft Print to PDF' hasta revertirlo."
+  },
+  {
+   "id": "services_trim_extra",
+   "category": "servicios",
+   "name": "Servicios de dispositivos y ubicación a 'Manual'",
+   "description": "Dispositivos conectados (CDP), geolocalización, Cartera de Windows y el antiguo AllJoyn dejan de arrancar con Windows. Arrancan solos cuando una app los pide.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "CDPSvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "lfsvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "WalletService",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "AJRouter",
+     "start": "disabled"
+    }
+   ],
+   "sources": [
+    "https://github.com/ChrisTitusTech/winutil"
+   ]
+  },
+  {
+   "id": "xbox_services_off",
+   "category": "servicios",
+   "name": "Desactivar servicios de Xbox (si no usas Xbox ni Game Pass)",
+   "description": "Desactiva el inicio de sesión de Xbox Live, el guardado en la nube de Xbox, la red de Xbox y los accesorios de Xbox. Normalmente no se ejecutan solos: esto evita que se activen.",
+   "level": 0,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "XblAuthManager",
+     "start": "disabled"
+    },
+    {
+     "t": "svc",
+     "name": "XblGameSave",
+     "start": "disabled"
+    },
+    {
+     "t": "svc",
+     "name": "XboxNetApiSvc",
+     "start": "disabled"
+    },
+    {
+     "t": "svc",
+     "name": "XboxGipSvc",
+     "start": "disabled"
+    }
+   ],
+   "warning": "Game Pass, la app Xbox, los guardados en la nube de juegos de Microsoft y la configuración de mandos Xbox dejarán de funcionar hasta revertirlo."
   },
   {
    "id": "dns_cloudflare",
