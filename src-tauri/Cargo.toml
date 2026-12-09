@@ -1,6 +1,6 @@
 [package]
 name = "optimaizer"
-version = "0.2.3"
+version = "0.2.4"
 description = "Optimizador gratuito para Windows 10/11 y juegos"
 edition = "2021"
 license-file = "../LICENSE"
