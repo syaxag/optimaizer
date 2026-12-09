@@ -14,7 +14,7 @@
 
 Estas partes son la identidad del proyecto y solo las cambia el titular. Un pull request que las toque se cerrará:
 
-- El nombre **Optimaizer**, el logo y los iconos (`app-icon.*`, `ui/logo.svg`, `src-tauri/icons/`).
+- El nombre **Optimaizer**, el logo y los iconos (`app-icon.*`, `ui/logo.svg`, `ui/rycerz-logo.svg`, `src-tauri/icons/`).
 - La colaboración con **Rycerz eSports**: la sección de la app, los créditos y los enlaces.
 - La sección *Acerca de*, el aviso de copyright y los créditos.
 - `LICENSE`, `TRADEMARKS.md`, `NOTICE.md` y este archivo.

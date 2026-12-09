@@ -11,7 +11,12 @@ Con el instalador solo descargas una vez: Optimaizer se ACTUALIZA SOLO cada vez 
 
 Windows pedirá permisos de administrador: son necesarios para aplicar ajustes del sistema.
 Si aparece "Windows protegió tu PC", pulsa "Más información" → "Ejecutar de todas formas"
-(la app aún no tiene firma digital de pago; el código es abierto y se puede revisar en GitHub).
+(la app aún no tiene firma digital de pago; el código se puede revisar en GitHub).
+
+LICENCIA
+Optimaizer es gratis para usar, pero no es de código abierto: no se puede redistribuir, vender
+ni publicar con otro nombre. © 2026 Syax, en colaboración con Rycerz eSports.
+Descarga oficial: https://github.com/syaxag/optimaizer/releases/latest
 
 PARA QUIÉN ES
 - Jugadores que quieren más FPS estables y menos latencia sin tocar archivos del juego.

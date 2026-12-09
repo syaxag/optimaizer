@@ -485,10 +485,11 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .note-warn svg.i { width: 14px; height: 14px; vertical-align: -2px; color: var(--warn); }
 
 /* ═════════════ RYCERZ ESPORTS ═════════════ */
-.partner-hero { display: grid; grid-template-columns: 260px 1fr; gap: 26px; align-items: center; padding: 28px 30px; }
+.partner-hero { display: grid; grid-template-columns: 380px 1fr; gap: 26px; align-items: center; padding: 28px 30px; }
 .partner-mark { display: flex; align-items: center; justify-content: center; gap: 14px; }
 .partner-mark img { width: 76px; height: 76px; animation: float 4s ease-in-out infinite; }
 .partner-mark .x { font: 600 28px var(--display); color: var(--dim); }
+.partner-mark img.partner-logo { width: 250px; height: auto; animation: none; filter: drop-shadow(0 6px 18px rgba(128, 46, 255, .28)); }
 .partner-word { display: flex; flex-direction: column; line-height: 1; }
 .partner-word span { font: 700 32px var(--display); letter-spacing: 2px; text-transform: uppercase; color: var(--text); }
 .partner-word small { font: 600 12px var(--display); letter-spacing: 6px; text-transform: uppercase; color: var(--acc2); margin-top: 5px; }
