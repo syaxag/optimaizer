@@ -21,7 +21,12 @@ function Contiene($rel, [string[]]$textos) {
 function Huella($rel, $esperada) {
   $p = Join-Path $root $rel
   if (-not (Test-Path $p)) { $fallos.Add("Falta el archivo $rel"); return }
-  $h = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+  $bytes = [IO.File]::ReadAllBytes($p)
+  if ($rel.EndsWith(".svg")) {  # texto: mismo resultado con saltos de línea de Windows o de Linux
+    $bytes = [Text.Encoding]::UTF8.GetBytes([Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n", "`n"))
+  }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $h = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") })
   if ($h -ne $esperada) { $fallos.Add("$rel (logo/icono) ha cambiado") }
 }
 
@@ -55,9 +60,9 @@ Contiene "ui/index.html" @(
 Contiene "ui/app.js" @('name: "Rycerz eSports"', "https://www.instagram.com/rycerz_esports/")
 
 # Logo e iconos
-Huella "app-icon.svg" "ed33eb43f6e09666b83143fe7e49d6a93c8931532afa1379bea9d9e6057d9ee2"
+Huella "app-icon.svg" "2f1c44f33a3f6d36a29cea4e8c08e6759eec7edff1eaf5e5fe2c6a5aec4ba502"
 Huella "app-icon.png" "a96e6d084e5e46763389e40d00e76672645447cd75a1ddc180f3abbe498be1b8"
-Huella "ui/logo.svg" "bd12b257f8cb0ffef7b0bb0c08eeeecd540717b58ea43cde4517cd8a925c44ec"
+Huella "ui/logo.svg" "ebdda67bfc81fe81de65777eb3b8a767a647ec66a62686e5d6d4ed93cc4d1ae0"
 Huella "src-tauri/icons/icon.ico" "afb72c7e3601d45bc8d66cbc8d5d88111305aa1527035676ef7cdaa9c9d412e3"
 
 if ($fallos.Count) {
