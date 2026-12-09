@@ -1,0 +1,20 @@
+# Comprueba en cada pull request que el nombre, el logo, la licencia y la colaboración
+# con Rycerz eSports siguen intactos (ver CONTRIBUTING.md).
+name: marca
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nombre, logo, licencia y colaboración intactos
+        shell: pwsh
+        run: ./tools/comprobar-marca.ps1
