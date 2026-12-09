@@ -6,6 +6,9 @@ QUÉ ARCHIVO DESCARGAR
 - Optimaizer-Setup.exe ...... Instalador (recomendado). Crea acceso directo y se puede desinstalar.
 - Optimaizer-Portable.exe ... Sin instalar: ábrelo directamente.
 
+Con el instalador solo descargas una vez: Optimaizer se ACTUALIZA SOLO cada vez que lo abres
+(comprueba GitHub, descarga la versión nueva firmada y se vuelve a abrir en segundos).
+
 Windows pedirá permisos de administrador: son necesarios para aplicar ajustes del sistema.
 Si aparece "Windows protegió tu PC", pulsa "Más información" → "Ejecutar de todas formas"
 (la app aún no tiene firma digital de pago; el código es abierto y se puede revisar en GitHub).

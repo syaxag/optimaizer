@@ -973,6 +973,71 @@ $("#rp-btn").addEventListener("click", async () => {
   $("#rp-btn").disabled = false;
 });
 
+// ───────────────────────── actualizaciones automáticas ─────────────────────────
+const RELEASES = "https://github.com/syaxag/optimaizer/releases/latest";
+/** Busca una versión nueva en GitHub. Al abrir la app se instala sola (con 8 s para posponerla). */
+async function checkForUpdate(manual = false) {
+  if (!TAURI || state.updating || document.querySelector(".update-box")) return;
+  let u;
+  try { u = await invoke("check_update"); } catch (e) { if (manual) toast("No se pudo comprobar: " + e, true); return; }
+  if (!u) { if (manual) toast("Ya tienes la última versión de Optimaizer."); return; }
+  if (state.gameActive && !manual) return; // nunca interrumpir una partida
+  showUpdate(u, manual);
+}
+
+function showUpdate(u, manual) {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  const notes = (u.notes || "").trim();
+  bg.innerHTML = `<div class="card result-box ok update-box" role="dialog" aria-modal="true">
+    <div class="rh"><div class="ri">${icon("download")}</div>
+      <div><div class="rk">Nueva versión disponible</div><h3>Optimaizer ${esc(u.version)}</h3></div></div>
+    <div class="rb">
+      <div class="summary">${u.portable
+        ? "Estás usando la versión portable. Descarga la nueva desde GitHub, o instala Optimaizer para que se actualice solo."
+        : `Tienes la ${esc(u.current)}. Se actualiza solo: la app se cerrará un momento y se abrirá de nuevo ya actualizada. Tus ajustes y respaldos se conservan.`}</div>
+      ${notes ? `<div class="upd-notes">${esc(notes)}</div>` : ""}
+      <div class="upd-prog hidden"><div class="meter"><div style="width:0%"></div></div><span class="muted upd-txt">Descargando…</span></div>
+      <div class="acts" style="gap:10px">${u.portable
+        ? `<button class="btn ghost" data-a="later">Ahora no</button><button class="btn primary" data-a="web">${icon("download")} Descargar</button>`
+        : `<button class="btn ghost" data-a="later">Ahora no</button><button class="btn primary" data-a="go">${icon("refresh")} <span class="upd-go">Actualizar ahora</span></button>`}</div>
+    </div></div>`;
+  document.body.appendChild(bg);
+  let timer = null;
+  const close = () => { clearInterval(timer); bg.remove(); };
+  const start = async () => {
+    clearInterval(timer);
+    state.updating = true;
+    bg.querySelector(".acts").classList.add("hidden");
+    bg.querySelector(".upd-prog").classList.remove("hidden");
+    const bar = bg.querySelector(".meter div"), txt = bg.querySelector(".upd-txt");
+    const ch = new TAURI.core.Channel();
+    ch.onmessage = (m) => {
+      if (m.finished) { bar.style.width = "100%"; txt.textContent = "Instalando… la app se abrirá de nuevo en unos segundos."; return; }
+      const pct = m.total ? Math.min(100, Math.round((m.done / m.total) * 100)) : 50;
+      bar.style.width = pct + "%";
+      txt.textContent = `Descargando… ${fmtBytes(m.done)}${m.total ? " de " + fmtBytes(m.total) : ""}`;
+    };
+    try { await invoke("install_update", { onEvent: ch }); }
+    catch (e) { state.updating = false; close(); showResult("No se pudo actualizar", { level: "bad", summary: String(e), rows: [], note: "Puedes descargar la versión nueva a mano desde GitHub." }); }
+  };
+  bg.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "later") close();
+    else if (a === "web") { invoke("open_url", { url: RELEASES }); close(); }
+    else if (a === "go") start();
+  });
+  // Al abrir la app se actualiza sola tras una cuenta atrás corta.
+  if (!u.portable && !manual) {
+    let n = 8;
+    const lbl = bg.querySelector(".upd-go");
+    lbl.textContent = `Actualizando en ${n} s`;
+    timer = setInterval(() => { n--; if (n <= 0) start(); else lbl.textContent = `Actualizando en ${n} s`; }, 1000);
+  }
+}
+
+$("#upd-check")?.addEventListener("click", () => checkForUpdate(true));
+
 // ───────────────────────── arranque ─────────────────────────
 (async function init() {
   state.catalog = await invoke("get_catalog");
@@ -989,6 +1054,9 @@ $("#rp-btn").addEventListener("click", async () => {
   }
   hideSplash();
   scan().catch(() => {}); // calcula la basura en segundo plano para el panel
+  invoke("app_version").then((v) => { $("#app-ver").textContent = "Versión " + v.version + (v.portable ? " · portable" : ""); }).catch(() => {});
+  setTimeout(() => checkForUpdate(false), 3000);
+  setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
 })().catch((e) => { hideSplash(); toast("Error al iniciar: " + e, true); });
 
 function hideSplash() {
@@ -1000,6 +1068,8 @@ setTimeout(() => { if ($("#splash-msg")) $("#splash-msg").textContent = "Leyendo
 async function mockInvoke(cmd, args) {
   await new Promise((r) => setTimeout(r, 150));
   const mock = {
+    app_version: () => ({ version: "0.2.0", portable: false }),
+    check_update: () => null,
     get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()),
     get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC" }),
     get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),

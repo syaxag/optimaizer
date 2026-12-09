@@ -39,6 +39,9 @@ Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.insta
 
 > Requisitos: Windows 10 u 11 de 64 bits. Pesa ~4 MB porque usa el WebView2 que ya trae Windows.
 
+### 🔄 Se actualiza sola
+Si usas el **instalador**, solo tienes que descargarla una vez: cada vez que abres Optimaizer comprueba si hay una versión nueva en GitHub y **se actualiza sola en segundos** (tienes 8 segundos para posponerlo si lo necesitas). Nunca interrumpe una partida en Modo Partida. Cada actualización va **firmada**: si alguien modificara el archivo, la app lo rechazaría. La versión portable te avisa y te lleva a la descarga.
+
 ---
 
 ## Qué hace cada sección
@@ -133,7 +136,8 @@ Cada cambio guarda tu valor original. Puedes **revertir ajustes uno a uno o todo
 
 - **Nada cambia sin que tú lo pidas**, y todo se puede deshacer desde *Respaldo*.
 - **No toca archivos de juegos ni antitrampas**: no hay riesgo para tu cuenta.
-- **No envía datos a ningún sitio.** No hay telemetría ni cuentas.
+- **No envía datos a ningún sitio.** No hay telemetría ni cuentas. Lo único que consulta es si hay una versión nueva en GitHub.
+- **Actualizaciones firmadas**: la app solo instala actualizaciones firmadas con la clave del proyecto.
 - Código abierto bajo licencia MIT: puedes leer cada línea.
 
 ---
@@ -172,6 +176,7 @@ src-tauri/src/
   drivers.rs           lista de drivers y búsqueda en Windows Update
   bios.rs              XMP/EXPO, TPM, Secure Boot y reinicio a la BIOS
   tools.rs             herramientas y apps preinstaladas
+  updates.rs           actualizaciones automáticas (GitHub Releases + firma)
 src-tauri/catalog/tweaks.json   catálogo de ajustes (se genera con tools/gen_catalog.py)
 ```
 
@@ -188,7 +193,15 @@ npx tauri build
 
 El instalador queda en `src-tauri/target/release/bundle/nsis/` y el portable en `src-tauri/target/release/optimaizer.exe`. Las pruebas: `cargo test` dentro de `src-tauri`.
 
-**Compilar sin instalar nada:** ejecuta la acción *build* desde la pestaña *Actions* (`.github/workflows/release.yml`). Al crear un tag `v*` publica los ejecutables en Releases.
+**Publicar una versión nueva** (llega sola a todos los que la tienen instalada):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.2.1 -Notes "Qué cambia en esta versión"
+```
+
+El script sube el número de versión, compila, **firma la actualización** con la clave privada del mantenedor (`%USERPROFILE%\.tauri\optimaizer.key`, nunca se sube al repo), genera `latest.json`, hace commit y publica la release en GitHub. Las apps instaladas la detectan al abrirse.
+
+**Compilar sin instalar nada:** ejecuta la acción *build* desde la pestaña *Actions* (`.github/workflows/release.yml`). Deja el instalador como artefacto para probar; no publica versiones.
 
 **Vista previa de la interfaz** en el navegador (datos de ejemplo, no toca nada): `python -m http.server 5174` y abre `http://localhost:5174/ui/`.
 

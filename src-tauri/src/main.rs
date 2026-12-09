@@ -10,6 +10,7 @@ mod system;
 mod drivers;
 mod tools;
 mod tweaks;
+mod updates;
 mod win;
 
 use serde_json::Value;
@@ -245,6 +246,8 @@ mod smoke {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending(std::sync::Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             get_system_info,
             get_catalog,
@@ -281,7 +284,12 @@ fn main() {
             scan_driver_updates,
             install_driver_updates,
             bios_info,
-            reboot_to_firmware
+            reboot_to_firmware,
+            updates::app_version,
+            updates::check_update,
+            updates::install_update,
+            #[cfg(debug_assertions)]
+            updates::verify_update_download
         ])
         .setup(|app| {
             use tauri::Manager;

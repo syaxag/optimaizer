@@ -1,6 +1,6 @@
 [package]
 name = "optimaizer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Optimizador gratuito y open source para Windows 10/11 y juegos"
 edition = "2021"
 license = "MIT"
@@ -13,6 +13,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 winreg = "0.55"
+tauri-plugin-updater = "2"
 
 [features]
 # La CLI de Tauri activa esta feature en `tauri build` para incrustar la UI en el .exe

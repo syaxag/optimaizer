@@ -1,0 +1,104 @@
+﻿# Publica una versión nueva de Optimaizer y la reparte a todos los que ya la tienen instalada.
+#
+#   powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.2.1 -Notes "Qué cambia en esta versión"
+#
+# Qué hace:
+#   1. Sube el número de versión en tauri.conf.json, Cargo.toml y package.json.
+#   2. Compila y firma la actualización con tu clave privada (%USERPROFILE%\.tauri\optimaizer.key).
+#   3. Crea latest.json, que es lo que consultan las apps instaladas al abrirse.
+#   4. Hace commit, sube a GitHub y publica la release con el instalador, el portable y latest.json.
+# Las apps instaladas verán la versión nueva la próxima vez que se abran (o en menos de 6 h si están abiertas).
+#
+# IMPORTANTE: guarda una copia de optimaizer.key en un sitio seguro. Si la pierdes, las copias
+# instaladas no aceptarán actualizaciones nuevas (tendrían que reinstalar a mano).
+param(
+  [Parameter(Mandatory = $true)][string]$Version,
+  [string]$Notes = "",
+  [switch]$NoPublish   # solo compila y prepara dist\, sin subir nada
+)
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+Set-Location $root
+$repo = "syaxag/optimaizer"
+$key = Join-Path $env:USERPROFILE ".tauri\optimaizer.key"
+
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "La versión debe tener el formato 1.2.3" }
+if (-not (Test-Path $key)) { throw "No encuentro la clave de firma en $key" }
+$current = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
+if ([version]$Version -le [version]$current) { throw "La versión $Version debe ser mayor que la actual ($current)" }
+if (-not $NoPublish -and (git status --porcelain)) {
+  Write-Host "Hay cambios sin guardar; se incluirán en el commit de la versión $Version." -ForegroundColor Yellow
+}
+
+function Set-FileText($path, $pattern, $replacement) {
+  $t = [IO.File]::ReadAllText((Join-Path $root $path))
+  $n = [regex]::Replace($t, $pattern, $replacement, 1)
+  if ($n -eq $t) { throw "No se pudo cambiar la versión en $path" }
+  [IO.File]::WriteAllText((Join-Path $root $path), $n, (New-Object Text.UTF8Encoding $false))
+}
+Write-Host "== Versión $current -> $Version" -ForegroundColor Cyan
+Set-FileText "src-tauri\tauri.conf.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
+Set-FileText "src-tauri\Cargo.toml" '(?m)^version\s*=\s*"[^"]+"' "version = `"$Version`""
+Set-FileText "package.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
+
+Write-Host "== Compilando y firmando" -ForegroundColor Cyan
+$env:TAURI_SIGNING_PRIVATE_KEY = [IO.File]::ReadAllText($key).Trim()
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+npx tauri build
+if ($LASTEXITCODE -ne 0) { throw "La compilación falló" }
+Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+
+$nsis = "src-tauri\target\release\bundle\nsis"
+$setup = Join-Path $nsis "Optimaizer_${Version}_x64-setup.exe"
+$sig = "$setup.sig"
+if (-not (Test-Path $sig)) { throw "No se generó la firma $sig" }
+
+Write-Host "== Preparando dist\" -ForegroundColor Cyan
+New-Item -ItemType Directory dist -Force | Out-Null
+Copy-Item $setup dist\Optimaizer-Setup.exe -Force
+Copy-Item src-tauri\target\release\optimaizer.exe dist\Optimaizer-Portable.exe -Force
+Copy-Item docs\LEEME.txt dist\LEEME.txt -Force
+Get-FileHash dist\Optimaizer-Setup.exe, dist\Optimaizer-Portable.exe -Algorithm SHA256 |
+  ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist\SHA256SUMS.txt -Encoding ascii
+$manifest = [ordered]@{
+  version   = $Version
+  notes     = $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
+  pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+  platforms = [ordered]@{
+    "windows-x86_64" = [ordered]@{
+      signature = [IO.File]::ReadAllText((Join-Path $root $sig)).Trim()
+      url       = "https://github.com/$repo/releases/download/v$Version/Optimaizer-Setup.exe"
+    }
+  }
+}
+[IO.File]::WriteAllText((Join-Path $root "dist\latest.json"), ($manifest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+
+if ($NoPublish) { Write-Host "Listo (sin publicar). Archivos en dist\" -ForegroundColor Green; return }
+
+Write-Host "== Subiendo a GitHub" -ForegroundColor Cyan
+git add -A
+git commit -m "Versión $Version" -m $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
+git push
+$body = @"
+## Optimaizer $Version
+
+$($manifest.notes)
+
+**Si ya tienes Optimaizer instalado, no hace falta descargar nada:** se actualiza solo la próxima vez que lo abras.
+
+| Archivo | Para qué |
+|---|---|
+| **Optimaizer-Setup.exe** | Instalador (recomendado, recibe actualizaciones automáticas). |
+| **Optimaizer-Portable.exe** | Sin instalar. |
+| LEEME.txt | Guía rápida. |
+| SHA256SUMS.txt | Huellas para comprobar los archivos. |
+| latest.json | Lo usa la app para actualizarse sola. |
+
+¿Feedback? [Abre un issue](https://github.com/$repo/issues/new) o escríbenos en el [Discord de Rycerz eSports](https://discord.gg/NHBNk6B5Q). Contacto: Discord **syax.ag**.
+"@
+$bodyFile = Join-Path $env:TEMP "optimaizer-release-notes.md"
+[IO.File]::WriteAllText($bodyFile, $body, (New-Object Text.UTF8Encoding $false))
+gh release create "v$Version" dist\Optimaizer-Setup.exe dist\Optimaizer-Portable.exe dist\LEEME.txt dist\SHA256SUMS.txt dist\latest.json `
+  --repo $repo --target main --title "Optimaizer $Version" --notes-file $bodyFile --latest
+if ($LASTEXITCODE -ne 0) { throw "No se pudo crear la release" }
+Write-Host "Publicada: https://github.com/$repo/releases/tag/v$Version" -ForegroundColor Green
