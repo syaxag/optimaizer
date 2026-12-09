@@ -1,0 +1,6 @@
+{
+  "name": "optimaizer-bench",
+  "private": true,
+  "description": "Recibe los resultados antes/después de Optimaizer y los publica en el Discord del equipo.",
+  "engines": { "node": "22.x" }
+}

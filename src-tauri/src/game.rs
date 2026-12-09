@@ -1,6 +1,7 @@
 //! Modo Partida: prioridad de CPU para el juego, plan de energía temporal, liberar RAM en espera.
 
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use winreg::enums::*;
 use winreg::RegKey;
@@ -13,6 +14,17 @@ pub const OUR_PLAN: &str = "3f6c1a2e-7b1d-4c55-9a51-0e7a11a0f001";
 const HIGH_PLAN: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 
 static PREV_PLAN: Mutex<Option<String>> = Mutex::new(None);
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Cambia en cada activación: un vigilante de una partida anterior sabe que ya no le toca.
+static SESSION: AtomicU64 = AtomicU64::new(0);
+
+pub fn is_active() -> bool {
+    ACTIVE.load(Ordering::SeqCst)
+}
+
+pub fn session() -> u64 {
+    SESSION.load(Ordering::SeqCst)
+}
 
 /// Procesos con ventana visible (candidatos a ser el juego).
 pub fn list_processes() -> Value {
@@ -76,6 +88,8 @@ fn plan_exists(guid: &str) -> bool {
 
 /// Activa el Modo Partida. En portátiles con batería no cambia el plan de energía.
 pub fn start(pid: Option<u32>) -> Value {
+    ACTIVE.store(true, Ordering::SeqCst);
+    SESSION.fetch_add(1, Ordering::SeqCst);
     let mut steps = vec![];
     let laptop_on_battery = win::has_battery() && !win::on_ac_power();
 
@@ -110,6 +124,7 @@ pub fn start(pid: Option<u32>) -> Value {
 }
 
 pub fn stop() -> Value {
+    ACTIVE.store(false, Ordering::SeqCst);
     let mut steps = vec![];
     if let Some(prev) = PREV_PLAN.lock().unwrap().take() {
         if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {

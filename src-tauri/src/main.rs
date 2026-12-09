@@ -1,6 +1,7 @@
 // Oculta la consola en release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bench;
 mod bios;
 mod cleaner;
 mod game;
@@ -118,13 +119,68 @@ fn memory_status() -> Value {
 }
 
 #[tauri::command]
-async fn game_mode_start(pid: Option<u32>) -> Result<Value, String> {
-    bg(move || game::start(pid)).await
+async fn game_mode_start(app: tauri::AppHandle, pid: Option<u32>) -> Result<Value, String> {
+    let r = bg(move || game::start(pid)).await?;
+    set_tray(&app, true);
+    if let Some(pid) = pid {
+        watch_game(app, pid);
+    }
+    Ok(r)
 }
 
 #[tauri::command]
-async fn game_mode_stop() -> Result<Value, String> {
-    bg(game::stop).await
+async fn game_mode_stop(app: tauri::AppHandle) -> Result<Value, String> {
+    let r = bg(game::stop).await?;
+    set_tray(&app, false);
+    Ok(r)
+}
+
+/// Oculta la ventana: el Modo Partida sigue activo desde el icono junto al reloj.
+#[tauri::command]
+fn hide_to_tray(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|e| e.to_string())
+}
+
+const TRAY_ID: &str = "optimaizer";
+
+fn set_tray(app: &tauri::AppHandle, visible: bool) {
+    if let Some(t) = app.tray_by_id(TRAY_ID) {
+        let _ = t.set_visible(visible);
+    }
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Termina el Modo Partida (restaurando todo), avisa a la ventana y la vuelve a mostrar.
+fn end_game_mode(app: &tauri::AppHandle, reason: &str) {
+    use tauri::Emitter;
+    let mut r = game::stop();
+    r["reason"] = Value::from(reason);
+    set_tray(app, false);
+    let _ = app.emit("game-mode-ended", r);
+    show_main(app);
+}
+
+/// Cuando el juego elegido se cierra, el Modo Partida se desactiva solo.
+fn watch_game(app: tauri::AppHandle, pid: u32) {
+    let session = game::session();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if !game::is_active() || game::session() != session {
+            break;
+        }
+        if !win::process_alive(pid) {
+            end_game_mode(&app, "game_closed");
+            break;
+        }
+    });
 }
 
 #[tauri::command]
@@ -204,6 +260,32 @@ fn list_gpu_preferences() -> Vec<String> {
 }
 
 #[tauri::command]
+fn bench_status() -> Value {
+    bench::status()
+}
+
+#[tauri::command]
+fn bench_consent(allow: bool) -> Result<(), String> {
+    bench::set_consent(allow)
+}
+
+#[tauri::command]
+async fn bench_run(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
+    let version = app.package_info().version.to_string();
+    bg(move || bench::run(&kind, &version)).await?
+}
+
+#[tauri::command]
+fn bench_mark(profile: String, reboot: bool) -> Result<(), String> {
+    bench::mark_applied(&profile, reboot)
+}
+
+#[tauri::command]
+async fn bench_send(kind: String, sys: Value) -> Result<(), String> {
+    bg(move || bench::send(&kind, &sys)).await?
+}
+
+#[tauri::command]
 fn reboot_now() -> Result<(), String> {
     ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", "Optimaizer: reiniciando para aplicar cambios"]).map(|_| ())
 }
@@ -270,6 +352,7 @@ fn main() {
             memory_status,
             game_mode_start,
             game_mode_stop,
+            hide_to_tray,
             kill_process,
             open_url,
             reboot_now,
@@ -285,6 +368,11 @@ fn main() {
             install_driver_updates,
             bios_info,
             reboot_to_firmware,
+            bench_status,
+            bench_consent,
+            bench_run,
+            bench_mark,
+            bench_send,
             updates::app_version,
             updates::check_update,
             updates::install_update,
@@ -298,7 +386,48 @@ fn main() {
                     win::style_titlebar(h.0 as isize);
                 }
             }
+            // Icono junto al reloj: solo se ve mientras el Modo Partida está activo.
+            use tauri::menu::{Menu, MenuItem};
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+            let open = MenuItem::with_id(app, "open", "Abrir Optimaizer", true, None::<&str>)?;
+            let stop = MenuItem::with_id(app, "stop", "Desactivar Modo Partida", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Salir (restaura todo)", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
+            let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+                .tooltip("Optimaizer · Modo Partida activo")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "open" => show_main(app),
+                    "stop" => end_game_mode(app, "tray"),
+                    "quit" => {
+                        if game::is_active() {
+                            game::stop();
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|t, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        show_main(t.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            let t = tray.build(app)?;
+            let _ = t.set_visible(false);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Con el Modo Partida activo, cerrar la ventana la oculta: el plan de energía sigue hasta desactivarlo.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if game::is_active() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .run(tauri::generate_context!())
         .expect("error al iniciar Optimaizer");

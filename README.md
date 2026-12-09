@@ -5,7 +5,7 @@
 # Optimaizer
 
 **El optimizador gratuito para jugar mejor en Windows 10/11.**
-Sin anuncios, sin telemetría, sin versión de pago. Todo se puede deshacer.
+Sin anuncios, sin rastreo, sin versión de pago. Todo se puede deshacer.
 
 Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.instagram.com/rycerz_esports/)**
 
@@ -136,7 +136,7 @@ Cada cambio guarda tu valor original. Puedes **revertir ajustes uno a uno o todo
 
 - **Nada cambia sin que tú lo pidas**, y todo se puede deshacer desde *Respaldo*.
 - **No toca archivos de juegos ni antitrampas**: no hay riesgo para tu cuenta.
-- **No envía datos a ningún sitio.** No hay telemetría ni cuentas. Lo único que consulta es si hay una versión nueva en GitHub.
+- **No envía datos sin tu permiso.** No hay rastreo ni cuentas. Consulta si hay una versión nueva en GitHub y, solo si marcas "Compartir mis resultados", manda la prueba antes/después (hardware y mediciones, nunca tu nombre, tu usuario ni tus archivos) al equipo de Optimaizer y Rycerz eSports. Se puede desactivar en Acerca de.
 - **Actualizaciones firmadas**: la app solo instala actualizaciones firmadas con la clave del proyecto.
 - Código a la vista en GitHub: puedes leer cada línea de lo que hace.
 

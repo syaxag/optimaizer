@@ -1,0 +1,379 @@
+//! Prueba de rendimiento "antes y después": mide lo que los ajustes de Optimaizer pueden cambiar
+//! (cortes del procesador, carga en segundo plano, procesos, arranque) y una base de CPU y memoria.
+//! Los resultados se guardan en `%LOCALAPPDATA%\Optimaizer\bench.json`. Solo se envían al equipo
+//! de Optimaizer si el usuario lo permitió, y nunca incluyen su nombre, su usuario ni sus archivos.
+
+use std::hint::black_box;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{ps, startup, tweaks, win};
+
+/// Dirección del servicio que recibe los resultados y los publica en el Discord del equipo.
+pub const ENDPOINT: &str = "https://optimaizer-bench.vercel.app/api/bench";
+/// Clave pública de la app: no es secreta, solo filtra peticiones que no vienen de Optimaizer.
+const APP_KEY: &str = "optimaizer-bench-v1";
+
+static BUSY: Mutex<()> = Mutex::new(());
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Medicion {
+    pub at: u64,
+    pub version: String,
+    /// Tweaks de Optimaizer aplicados al medir.
+    pub applied: usize,
+    /// CPU: millones de operaciones por segundo (un núcleo / todos).
+    pub cpu_single: f64,
+    pub cpu_multi: f64,
+    /// Memoria: copia en GB/s y latencia en ns.
+    pub mem_bw: f64,
+    pub mem_lat: f64,
+    /// Cortes del procesador (lo que se nota como tirones): p99 por milisegundo, máximo y cortes/s > 100 µs.
+    pub stall_p99: f64,
+    pub stall_max: f64,
+    pub stalls_s: f64,
+    /// Uso de CPU con el PC en reposo (%), RAM usada (GB), procesos, servicios y apps de inicio.
+    pub idle_cpu: f64,
+    pub ram_used: f64,
+    pub processes: u32,
+    pub services: u32,
+    pub startup: u32,
+    /// Duración del último arranque de Windows (s), si Windows la registró.
+    pub boot_s: Option<f64>,
+    pub power_plan: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Store {
+    pub install_id: String,
+    /// None = aún no ha elegido; Some(true) = comparte resultados anónimos.
+    pub consent: Option<bool>,
+    pub before: Option<Medicion>,
+    pub after: Option<Medicion>,
+    /// Falta medir el "después" tras aplicar un perfil.
+    pub pending_after: bool,
+    /// Si el perfil pidió reinicio, momento (unix) desde el que hay que haber reiniciado.
+    pub pending_since: Option<u64>,
+    pub profile: Option<String>,
+}
+
+fn file() -> PathBuf {
+    tweaks::data_dir().join("bench.json")
+}
+
+pub fn load() -> Store {
+    let mut s: Store = std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if s.install_id.is_empty() {
+        s.install_id = random_id();
+        let _ = save(&s);
+    }
+    s
+}
+
+fn save(s: &Store) -> Result<(), String> {
+    let t = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    std::fs::write(file(), t).map_err(|e| format!("No se pudo guardar el resultado: {e}"))
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Identificador aleatorio de la instalación (solo sirve para emparejar el antes con el después).
+fn random_id() -> String {
+    let mut x = now() ^ (std::process::id() as u64).rotate_left(32) ^ (Instant::now().elapsed().as_nanos() as u64);
+    let addr = &x as *const u64 as u64;
+    x ^= addr.rotate_left(17);
+    let mut out = String::new();
+    for _ in 0..12 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        out.push(b"abcdefghjkmnpqrstuvwxyz23456789"[(x % 31) as usize] as char);
+    }
+    out
+}
+
+/// Segundos desde que arrancó Windows.
+fn uptime_s() -> u64 {
+    extern "system" {
+        fn GetTickCount64() -> u64;
+    }
+    unsafe { GetTickCount64() / 1000 }
+}
+
+// ───────────────────────── mediciones ─────────────────────────
+
+fn work(iters: u64, seed: u64) -> u64 {
+    let mut x = seed | 1;
+    let mut acc = 0u64;
+    let mut f = 1.0f64;
+    for i in 0..iters {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        acc = acc.wrapping_add(x.rotate_left((i & 63) as u32));
+        f = f * 1.000_000_1 + (x & 0xff) as f64 * 1e-9;
+    }
+    acc ^ f.to_bits()
+}
+
+/// Millones de iteraciones por segundo durante `dur` (con un breve calentamiento).
+fn cpu_rate(dur: Duration, seed: u64) -> f64 {
+    const CHUNK: u64 = 2_000_000;
+    black_box(work(CHUNK, seed));
+    let t0 = Instant::now();
+    let mut n = 0u64;
+    while t0.elapsed() < dur {
+        black_box(work(black_box(CHUNK), seed.wrapping_add(n)));
+        n += CHUNK;
+    }
+    n as f64 / t0.elapsed().as_secs_f64() / 1e6
+}
+
+fn cpu_multi(dur: Duration) -> f64 {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    let hs: Vec<_> = (0..threads).map(|i| std::thread::spawn(move || cpu_rate(dur, 0x9E37_79B9_7F4A_7C15 ^ i as u64))).collect();
+    hs.into_iter().map(|h| h.join().unwrap_or(0.0)).sum()
+}
+
+/// Ancho de banda de copia (GB/s, lectura + escritura) con dos bloques de 64 MB.
+fn mem_bandwidth() -> f64 {
+    let n = 8 * 1024 * 1024; // u64 → 64 MB
+    let src: Vec<u64> = (0..n as u64).collect();
+    let mut dst = vec![0u64; n];
+    dst.copy_from_slice(&src);
+    let t0 = Instant::now();
+    let reps = 8;
+    for _ in 0..reps {
+        dst.copy_from_slice(black_box(&src));
+        black_box(&dst);
+    }
+    (2 * reps * n * 8) as f64 / t0.elapsed().as_secs_f64() / 1e9
+}
+
+/// Latencia de memoria (ns): recorrido aleatorio por 64 MB, imposible de predecir para la caché.
+fn mem_latency() -> f64 {
+    let n: usize = 16 * 1024 * 1024; // u32 → 64 MB
+    let mut next: Vec<u32> = (0..n as u32).collect();
+    let mut x = 0x2545_F491_4F6C_DD1Du64;
+    for i in (1..n).rev() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let j = (x % i as u64) as usize; // Sattolo: un solo ciclo que pasa por todo el bloque
+        next.swap(i, j);
+    }
+    let steps = 6_000_000u32;
+    let mut p = 0u32;
+    let t0 = Instant::now();
+    for _ in 0..steps {
+        p = next[p as usize];
+    }
+    black_box(p);
+    t0.elapsed().as_nanos() as f64 / steps as f64
+}
+
+/// Cortes del procesador: un hilo mira el reloj sin parar y anota cuánto tiempo lo interrumpen
+/// (drivers, servicios, otros programas). Es lo que se nota como tirones o micro-cortes.
+fn stalls(dur: Duration) -> (f64, f64, f64) {
+    let t0 = Instant::now();
+    let mut last = t0;
+    let mut win_start = t0;
+    let mut win_max = 0f64;
+    let mut maxima = Vec::with_capacity(5000);
+    let (mut max, mut over) = (0f64, 0u32);
+    loop {
+        let t = Instant::now();
+        let gap = (t - last).as_secs_f64() * 1e6;
+        last = t;
+        if gap > win_max {
+            win_max = gap;
+        }
+        if gap > 100.0 {
+            over += 1;
+        }
+        if gap > max {
+            max = gap;
+        }
+        if t - win_start >= Duration::from_millis(1) {
+            maxima.push(win_max);
+            win_max = 0.0;
+            win_start = t;
+            if t - t0 >= dur {
+                break;
+            }
+        }
+    }
+    maxima.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let p99 = maxima.get(maxima.len() * 99 / 100).copied().unwrap_or(0.0);
+    (p99, max, over as f64 / dur.as_secs_f64())
+}
+
+const STATE_PS: &str = r#"
+$o=[ordered]@{}
+$o.processes=@(Get-Process).Count
+$o.services=@(Get-Service | Where-Object Status -eq 'Running').Count
+try { $e=Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Diagnostics-Performance/Operational'; Id=100} -MaxEvents 1 -ErrorAction Stop
+  $x=[xml]$e.ToXml(); $b=($x.Event.EventData.Data | Where-Object Name -eq 'BootTime').'#text'; if($b){ $o.boot_ms=[int64]$b } } catch {}
+$p=powercfg /getactivescheme
+if ($p -match '\((.+)\)') { $o.power_plan=$Matches[1] }
+$o | ConvertTo-Json -Compress
+"#;
+
+fn round(v: f64, d: i32) -> f64 {
+    let m = 10f64.powi(d);
+    (v * m).round() / m
+}
+
+fn measure(version: &str) -> Medicion {
+    let state: Value = ps::run(STATE_PS).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    // Reposo: sin nuestra propia carga, cuánto CPU consume el resto del PC.
+    win::cpu_usage();
+    std::thread::sleep(Duration::from_secs(3));
+    let idle_cpu = win::cpu_usage();
+    let (total, avail, _) = win::memory();
+    // Tres muestras de 2 s y se queda la del medio: un pico aislado no decide el resultado.
+    let mut samples: Vec<_> = (0..3).map(|_| stalls(Duration::from_secs(2))).collect();
+    samples.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let (p99, _, sps) = samples[1];
+    let smax = samples.iter().map(|s| s.1).fold(0.0, f64::max);
+    let cpu_single = cpu_rate(Duration::from_millis(1500), 0x51_7CC1_B727_220A);
+    let cpu_multi = cpu_multi(Duration::from_millis(2000));
+    let mem_bw = mem_bandwidth();
+    let mem_lat = mem_latency();
+    Medicion {
+        at: now(),
+        version: version.to_string(),
+        applied: tweaks::applied_ids().len(),
+        cpu_single: round(cpu_single, 1),
+        cpu_multi: round(cpu_multi, 1),
+        mem_bw: round(mem_bw, 2),
+        mem_lat: round(mem_lat, 1),
+        stall_p99: round(p99, 1),
+        stall_max: round(smax, 0),
+        stalls_s: round(sps, 2),
+        idle_cpu: round(idle_cpu, 1),
+        ram_used: round(total.saturating_sub(avail) as f64 / 1_073_741_824.0, 2),
+        processes: state["processes"].as_u64().unwrap_or(0) as u32,
+        services: state["services"].as_u64().unwrap_or(0) as u32,
+        startup: startup::list().iter().filter(|s| s.enabled).count() as u32,
+        boot_s: state["boot_ms"].as_f64().filter(|b| *b > 0.0).map(|b| round(b / 1000.0, 1)),
+        power_plan: state["power_plan"].as_str().unwrap_or("").to_string(),
+    }
+}
+
+// ───────────────────────── flujo antes / después ─────────────────────────
+
+/// Estado para la interfaz, incluido si toca medir el "después" ahora.
+pub fn status() -> Value {
+    let s = load();
+    let due = s.pending_after && s.pending_since.map_or(true, |since| now().saturating_sub(uptime_s()) > since);
+    serde_json::json!({
+        "consent": s.consent,
+        "before": s.before,
+        "after": s.after,
+        "pending_after": s.pending_after,
+        "after_due": due,
+        "waiting_reboot": s.pending_after && !due,
+        "profile": s.profile,
+    })
+}
+
+pub fn set_consent(allow: bool) -> Result<(), String> {
+    let mut s = load();
+    s.consent = Some(allow);
+    save(&s)
+}
+
+/// Mide y guarda. `kind` = "before" o "after". Devuelve el estado actualizado.
+pub fn run(kind: &str, version: &str) -> Result<Value, String> {
+    let _g = BUSY.try_lock().map_err(|_| "Ya se está midiendo.".to_string())?;
+    let r = measure(version);
+    let mut s = load();
+    match kind {
+        "before" => {
+            s.before = Some(r);
+            s.after = None;
+        }
+        _ => {
+            if s.before.is_none() {
+                return Err("Primero hay que medir el antes.".into());
+            }
+            s.after = Some(r);
+            s.pending_after = false;
+            s.pending_since = None;
+        }
+    }
+    save(&s)?;
+    Ok(status())
+}
+
+/// Tras aplicar un perfil: el "después" se medirá al volver a abrir (y tras reiniciar si hace falta).
+pub fn mark_applied(profile: &str, needs_reboot: bool) -> Result<(), String> {
+    let mut s = load();
+    if s.before.is_none() {
+        return Ok(());
+    }
+    s.pending_after = true;
+    s.profile = Some(profile.to_string());
+    s.pending_since = if needs_reboot { Some(now()) } else { None };
+    save(&s)
+}
+
+/// Envía el resultado al equipo (solo con permiso). Datos anónimos: hardware y métricas.
+pub fn send(kind: &str, sys: &Value) -> Result<(), String> {
+    let s = load();
+    if s.consent != Some(true) {
+        return Ok(());
+    }
+    let r = match kind {
+        "before" => s.before.clone(),
+        _ => s.after.clone(),
+    }
+    .ok_or("No hay resultado que enviar")?;
+    let body = serde_json::json!({
+        "kind": kind,
+        "id": s.install_id,
+        "profile": s.profile,
+        "hw": {
+            "cpu": sys["cpu"], "cores": sys["cores"], "threads": sys["threads"],
+            "gpu": sys["gpus"].get(0), "ram_gb": sys["ram_total"].as_f64().map(|b| round(b / 1_073_741_824.0, 0)),
+            "ram_speed": sys["ram_configured"], "os": sys["os"], "build": sys["build"],
+            "laptop": sys["is_laptop"], "disk": sys["disk_type"],
+        },
+        "result": r,
+        "before": if kind == "after" { serde_json::to_value(&s.before).unwrap_or_default() } else { Value::Null },
+    });
+    let path = std::env::temp_dir().join(format!("optimaizer-bench-{kind}.json"));
+    std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())?;
+    let script = format!(
+        "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n\
+         $b=[IO.File]::ReadAllBytes('{}')\n\
+         Invoke-RestMethod -Uri '{ENDPOINT}' -Method Post -ContentType 'application/json; charset=utf-8' -Headers @{{'x-optimaizer-key'='{APP_KEY}'}} -Body $b -TimeoutSec 20 | Out-Null\n'ok'",
+        path.display().to_string().replace('\'', "''")
+    );
+    let res = ps::run(&script);
+    let _ = std::fs::remove_file(&path);
+    res.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn micro_benchmarks_give_sane_numbers() {
+        let c = cpu_rate(Duration::from_millis(300), 7);
+        assert!(c > 1.0, "cpu {c}");
+        let (p99, max, _) = stalls(Duration::from_millis(500));
+        assert!(p99 >= 0.0 && max >= p99);
+        assert!(mem_bandwidth() > 0.5);
+        let lat = mem_latency();
+        assert!(lat > 1.0 && lat < 2000.0, "lat {lat}");
+    }
+}

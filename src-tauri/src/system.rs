@@ -21,7 +21,17 @@ $o.os=$cv.ProductName; $o.build=[int]$cv.CurrentBuild; $o.ubr=[int]$cv.UBR; $o.d
 if ($o.build -ge 22000) { $o.os = $o.os -replace 'Windows 10','Windows 11' }
 $o.chassis=@((Get-CimInstance Win32_SystemEnclosure).ChassisTypes)
 $o.model=(Get-CimInstance Win32_ComputerSystem).Model
-try { $o.user=[string](Get-LocalUser -Name $env:USERNAME -EA Stop).FullName } catch { $o.user='' }
+# Nombre visible: el de la pantalla de inicio de sesion (cuenta Microsoft incluida), luego el nombre completo local
+$o.user=''
+try {
+  $sids=@()
+  try { $e=Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -EA Stop | Select-Object -First 1; if ($e) { $sids+=[string](Invoke-CimMethod -InputObject $e -MethodName GetOwnerSid).Sid } } catch {}
+  $sids+=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $sd=@(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\SessionData' -EA Stop | ForEach-Object { Get-ItemProperty $_.PSPath })
+  foreach ($s in $sids) { $m=$sd | Where-Object { $_.LoggedOnUserSID -eq $s -and $_.LoggedOnDisplayName } | Select-Object -First 1; if ($m) { $o.user=[string]$m.LoggedOnDisplayName; break } }
+  if (-not $o.user.Trim()) { $l=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI' -EA Stop; if ($sids -contains $l.LastLoggedOnUserSID) { $o.user=[string]$l.LastLoggedOnDisplayName } }
+} catch {}
+if (-not $o.user.Trim()) { try { $o.user=[string](Get-LocalUser -Name $env:USERNAME -EA Stop).FullName } catch {} }
 if (-not $o.user.Trim()) { $o.user=$env:USERNAME }
 $d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1)
 $o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)

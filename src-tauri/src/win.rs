@@ -67,6 +67,7 @@ extern "system" {
     fn GetCurrentProcess() -> HANDLE;
     fn OpenProcess(access: u32, inherit: BOOL, pid: u32) -> HANDLE;
     fn SetPriorityClass(process: HANDLE, class: u32) -> BOOL;
+    fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
     fn CloseHandle(h: HANDLE) -> BOOL;
     fn GetLastError() -> u32;
     fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> BOOL;
@@ -243,6 +244,22 @@ pub fn set_priority(pid: u32, level: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// ¿Sigue abierto el proceso? (Si Windows no deja abrirlo por permisos, se asume que sí.)
+pub fn process_alive(pid: u32) -> bool {
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const WAIT_TIMEOUT: u32 = 0x102;
+    unsafe {
+        let h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return GetLastError() == 5; // acceso denegado: existe; cualquier otro error: ya no existe
+        }
+        let r = WaitForSingleObject(h, 0);
+        CloseHandle(h);
+        r == WAIT_TIMEOUT
+    }
 }
 
 /// (bytes, elementos) en la papelera de reciclaje de todas las unidades.

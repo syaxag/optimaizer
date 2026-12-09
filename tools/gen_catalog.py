@@ -21,6 +21,22 @@ ADV = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
 CDM = r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
 SYSPROF = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
 OUR_PLAN = "3f6c1a2e-7b1d-4c55-9a51-0e7a11a0f001"
+USB_SUB = "2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226"
+USB_READ = ("$m=[regex]::Matches((powercfg /qh scheme_current " + USB_SUB + " | Out-String),'0x[0-9a-fA-F]+');"
+            "[Convert]::ToInt32($m[$m.Count-2].Value,16)")
+# Tareas programadas que solo recogen y suben datos de uso (CompatTelRunner es famoso por picos de CPU y disco).
+TELEMETRY_TASKS = [
+    r"\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
+    r"\Microsoft\Windows\Application Experience\ProgramDataUpdater",
+    r"\Microsoft\Windows\Customer Experience Improvement Program\Consolidator",
+    r"\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip",
+    r"\Microsoft\Windows\Autochk\Proxy",
+    r"\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector",
+    r"\Microsoft\Windows\Feedback\Siuf\DmClient",
+    r"\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
+]
+TASKS_PS = ("$l=@(" + ",".join("'" + t + "'" for t in TELEMETRY_TASKS) + ");"
+            "$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });")
 CPMIN_READ = ("$m=[regex]::Matches((powercfg /qh scheme_current sub_processor CPMINCORES | Out-String),'0x[0-9a-fA-F]+');"
               "[Convert]::ToInt32($m[$m.Count-2].Value,16)")
 
@@ -31,6 +47,7 @@ categories = [
     {"id": "privacidad", "name": "Privacidad y procesos en segundo plano", "icon": "🛡️"},
     {"id": "servicios", "name": "Servicios", "icon": "⚙️"},
     {"id": "red", "name": "Red", "icon": "🌐"},
+    {"id": "estabilidad", "name": "Estabilidad", "icon": "🧱"},
     {"id": "seguridad", "name": "Rendimiento vs. seguridad", "icon": "⚠️"},
     {"id": "interfaz", "name": "Personalización de Windows", "icon": "🎨"},
 ]
@@ -174,6 +191,12 @@ tweaks = [
       "Evita una escritura extra en disco cada vez que se lee un archivo.",
       2, "bajo", "baja",
       [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", 2147483649)]),
+    T("ntfs_8dot3_off", "rendimiento", "No crear nombres cortos 8.3 (NTFS)",
+      "Windows crea un segundo nombre estilo MS-DOS (PROGRA~1) por cada archivo nuevo. Microsoft recomienda desactivarlo: acelera las carpetas con muchos archivos (cachés de juegos, shaders, descargas).",
+      2, "bajo", "baja",
+      [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisable8dot3NameCreation", 1)],
+      warning="Solo afecta a archivos nuevos. Algún instalador muy antiguo (de los 90) podría necesitarlo.",
+      sources=["https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-8dot3name"]),
     T("search_index_off", "rendimiento", "Desactivar indexación de Windows Search",
       "Detiene el indexador que lee el disco en segundo plano.",
       3, "medio", "baja",
@@ -238,12 +261,43 @@ tweaks = [
       [reg(r"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting", "Disabled", 1),
        svc("WerSvc", "disabled")]),
 
+    T("telemetry_tasks_off", "privacidad", "Desactivar tareas programadas de telemetría",
+      "Apaga las tareas que recogen y suben datos de uso: el 'Compatibility Appraiser' (CompatTelRunner, conocido por picos de CPU y disco), el Programa de mejora de la experiencia y los diagnósticos de disco y de opiniones.",
+      1, "bajo", "baja",
+      [ps(TASKS_PS + "$k | Disable-ScheduledTask -EA SilentlyContinue | Out-Null",
+          TASKS_PS + "$k | Enable-ScheduledTask -EA SilentlyContinue | Out-Null",
+          TASKS_PS + "$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })")],
+      sources=["https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services",
+               "https://github.com/ChrisTitusTech/winutil"]),
+    T("input_collection_off", "privacidad", "No enviar lo que escribes ni tus opiniones",
+      "Windows deja de recoger muestras de lo que tecleas y escribes a mano para 'personalizar' el teclado, y deja de pedirte opiniones.",
+      1, "bajo", "calidad",
+      [reg(r"HKCU\Software\Microsoft\InputPersonalization", "RestrictImplicitTextCollection", 1),
+       reg(r"HKCU\Software\Microsoft\InputPersonalization", "RestrictImplicitInkCollection", 1),
+       reg(r"HKCU\Software\Microsoft\InputPersonalization\TrainedDataStore", "HarvestContacts", 0),
+       reg(r"HKCU\Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0)]),
+    T("edge_bg_off", "privacidad", "Edge no se queda abierto en segundo plano",
+      "Por defecto Edge deja procesos abiertos al arrancar Windows ('Aumento de inicio') y al cerrarlo. Esto los quita: menos RAM y CPU ocupadas aunque no uses Edge.",
+      1, "bajo", "baja",
+      [reg(r"HKLM\SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0),
+       reg(r"HKLM\SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0)],
+      warning="Si usas Edge a diario, tardará un segundo más en abrirse.",
+      sources=["https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#startupboostenabled",
+               "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#backgroundmodeenabled"]),
+
     # ───────── Servicios ─────────
     T("services_trim", "servicios", "Servicios innecesarios a 'Manual'",
       "Mapas sin conexión, seguimiento de vínculos, modo demo de tiendas, fax y registro remoto pasan a manual/desactivado. Arrancan solos si algo los necesita.",
       2, "bajo", "baja",
       [svc("MapsBroker", "manual"), svc("TrkWks", "manual"), svc("RetailDemo", "disabled"),
        svc("Fax", "manual"), svc("WMPNetworkSvc", "manual"), svc("RemoteRegistry", "disabled")]),
+    T("services_trim_more", "servicios", "Más servicios de Windows a 'Manual'",
+      "Recolector de diagnósticos, control parental, programa Insider, pagos NFC, enlace con el teléfono, asistente de compatibilidad y actualizadores de Edge pasan a manual. Siguen arrancando solos si algo los pide.",
+      2, "bajo", "baja",
+      [svc("diagnosticshub.standardcollector.service", "manual"), svc("WpcMonSvc", "manual"),
+       svc("wisvc", "manual"), svc("SEMgrSvc", "manual"), svc("PhoneSvc", "manual"),
+       svc("PcaSvc", "manual"), svc("edgeupdate", "manual"), svc("edgeupdatem", "manual")],
+      sources=["https://github.com/ChrisTitusTech/winutil"]),
     T("svchost_split", "servicios", "Agrupar procesos svchost",
       "Con mucha RAM, Windows separa cada servicio en su propio svchost.exe. Agruparlos reduce el número de procesos.",
       3, "bajo", "baja",
@@ -267,6 +321,37 @@ tweaks = [
           "Get-NetAdapter -Physical | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }",
           "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })")],
       warning="Al revertir, el DNS vuelve a automático (el de tu router)."),
+
+    # ───────── Estabilidad ─────────
+    T("trim_on", "estabilidad", "TRIM activado para SSD",
+      "Garantiza que Windows avise al SSD de los bloques borrados. Sin TRIM el SSD se vuelve más lento y se desgasta antes. Es el valor por defecto, pero algunos programas lo apagan.",
+      1, "bajo", "alta",
+      [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "DisableDeleteNotification", 0)],
+      sources=["https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior"]),
+    T("wu_no_auto_reboot", "estabilidad", "Windows Update no reinicia el PC solo",
+      "Las actualizaciones se instalan igual, pero Windows no reinicia mientras hay una sesión abierta (nada de reinicios en mitad de una partida o una descarga).",
+      1, "bajo", "calidad",
+      [reg(r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoRebootWithLoggedOnUsers", 1)],
+      sources=["https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart"]),
+    T("wu_drivers_off", "estabilidad", "Windows Update no cambia tus drivers",
+      "Evita que Windows Update sustituya el driver de tu gráfica u otros por versiones genéricas o antiguas, una causa típica de pantallazos, tirones y juegos que dejan de abrir.",
+      2, "bajo", "calidad",
+      [reg(r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", "ExcludeWUDriversInQualityUpdate", 1)],
+      warning="Actualiza tus drivers desde la sección Drivers de Optimaizer o desde la web del fabricante.",
+      sources=["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#excludewudriversinqualityupdate"]),
+    T("fast_startup_off", "estabilidad", "Desactivar el Inicio rápido",
+      "Con el Inicio rápido, 'Apagar' en realidad hiberna el núcleo de Windows y los drivers nunca se reinician del todo. Desactivarlo hace un arranque limpio cada vez: menos fallos raros acumulados y las actualizaciones se aplican bien.",
+      2, "bajo", "calidad",
+      [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0)],
+      warning="Encender el PC desde apagado tarda unos segundos más.",
+      sources=["https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail"]),
+    T("usb_suspend_off", "estabilidad", "No dormir los puertos USB (enchufado)",
+      "Windows apaga los USB que cree inactivos para ahorrar energía. Es la causa habitual de ratones, teclados o cascos que se desconectan un segundo. Solo cambia el modo enchufado.",
+      2, "bajo", "calidad",
+      [ps("powercfg /setacvalueindex scheme_current " + USB_SUB + " 0; powercfg /setactive scheme_current",
+          "powercfg /setacvalueindex scheme_current " + USB_SUB + " {prev}; powercfg /setactive scheme_current",
+          USB_READ + " -eq 0",
+          read=USB_READ, prev_default="1")]),
 
     # ───────── Seguridad vs rendimiento ─────────
     T("hvci_off", "seguridad", "Desactivar Integridad de memoria (HVCI / VBS)",

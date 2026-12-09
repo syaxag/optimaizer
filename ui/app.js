@@ -13,7 +13,7 @@ function stagger(el) {
   el.classList.add("stagger");
   [...el.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 14)));
 }
-const CAT_ICON = { juegos: "pad", energia: "bolt", rendimiento: "gauge", privacidad: "eye", servicios: "cog", red: "wifi", seguridad: "shield", interfaz: "palette" };
+const CAT_ICON = { juegos: "pad", energia: "bolt", rendimiento: "gauge", privacidad: "eye", servicios: "cog", red: "wifi", seguridad: "shield", estabilidad: "check", interfaz: "palette" };
 const TOOL_ICON = { trim: "disk", component_cleanup: "layers", sfc: "check", dism: "wrench", net_reset: "wifi", store_reset: "bag", restore_ui: "undo",
   latency: "pulse", disk_health: "ssd", battery_report: "battery", winget_upgrade: "download" };
 const TOOL_GROUPS = [["diag", "Comprobar", "No cambian nada: solo miden y te dicen qué hacer."], ["apps", "Programas", "Mantén al día tus apps y la Tienda."], ["mant", "Mantenimiento", "Tareas periódicas para que el equipo no se degrade."], ["rep", "Reparar", "Solo cuando algo falla."]];
@@ -70,12 +70,12 @@ function showResult(title, r) {
 }
 
 /** Ventana de confirmación con el estilo de la app. Devuelve true/false. */
-function ask(title, body, okLabel = "Continuar", danger = false) {
+function ask(title, body, okLabel = "Continuar", danger = false, cancelLabel = "Cancelar") {
   return new Promise((resolve) => {
     const bg = document.createElement("div");
     bg.className = "modal-bg";
     bg.innerHTML = `<div class="card glow modal"><h3>${esc(title)}</h3><div class="body">${esc(body)}</div>
-      <div class="acts"><button class="btn ghost" data-a="0">Cancelar</button><button class="btn ${danger ? "danger" : "primary"}" data-a="1">${esc(okLabel)}</button></div></div>`;
+      <div class="acts"><button class="btn ghost" data-a="0">${esc(cancelLabel)}</button><button class="btn ${danger ? "danger" : "primary"}" data-a="1">${esc(okLabel)}</button></div></div>`;
     document.body.appendChild(bg);
     bg.addEventListener("click", (e) => {
       const a = e.target.closest("[data-a]");
@@ -192,6 +192,7 @@ const CAT_HELP = {
   privacidad: "Telemetría, anuncios y procesos de Microsoft que se ejecutan en segundo plano. Menos procesos = más recursos para el juego.",
   servicios: "Servicios de Windows que casi nadie necesita. Pasan a 'Manual': si algo los necesita, arrancan solos.",
   red: "Ajustes de conexión. El ping depende sobre todo de tu conexión y del servidor del juego; aquí solo hay cambios con efecto real.",
+  estabilidad: "Ajustes comprobados que evitan los problemas más comunes: drivers sustituidos por Windows Update, reinicios inesperados, USB que se desconectan y SSD sin TRIM. No suben FPS: hacen que el PC falle menos.",
   seguridad: "La mayor ganancia de FPS medida en Windows 11 está aquí, pero reduce protecciones. Lee cada aviso antes de activarlo.",
   interfaz: "Personalización y comodidad. No cambian FPS, pero hacen Windows más cómodo.",
 };
@@ -303,6 +304,9 @@ $("#pp-apply").addEventListener("click", async () => {
   if (!ids.length) return toast("No hay ajustes marcados");
   const risky = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter((t) => t.confirm);
   if (risky.length && !(await ask("Ajustes de riesgo alto", risky.map((t) => `• ${t.name}\n  ${t.warning}`).join("\n\n"), "Aplicar igualmente", true))) return;
+  if (!state.bench?.before && await ask("Mide tu PC antes de optimizar", "Así podrás ver la diferencia real después. Tarda unos 20 segundos.", "Medir primero", false, "Optimizar sin medir")) {
+    await runBench("before");
+  }
   state.busy = true;
   $("#pp-apply").disabled = true;
   $("#pp-log").innerHTML = "";
@@ -328,8 +332,16 @@ $("#pp-apply").addEventListener("click", async () => {
     }
     if (explorer) { await invoke("restart_explorer"); log("[ OK ] Explorador reiniciado", "ok"); }
     log(`<b>Listo.</b> ${ids.length - fails} ajustes aplicados${fails ? `, ${fails} con errores` : ""}.`, "info");
+    if (ids.length > fails) {
+      await invoke("bench_mark", { profile: state.selectedProfile || "", reboot }).catch(() => {});
+      await loadBench();
+    }
+    if (!reboot && state.bench?.after_due && await ask("Mide el después", "Ya está optimizado. ¿Medimos tu PC otra vez para ver la diferencia? Tarda unos 20 segundos.", "Medir ahora", false, "Más tarde")) {
+      await runBench("after");
+    }
     if (reboot) {
       log("Algunos cambios necesitan reiniciar el equipo.", "info");
+      if (state.bench?.before) log("Al volver a abrir Optimaizer tras reiniciar se medirá el después automáticamente.", "info");
       if (await ask("Reinicio necesario", "Algunos cambios surten efecto tras reiniciar. ¿Reiniciar ahora? (en 10 segundos — guarda tu trabajo)", "Reiniciar")) invoke("reboot_now");
     }
   } finally {
@@ -356,6 +368,12 @@ function renderTweaks() {
   const q = $("#tw-search").value.trim().toLowerCase();
   const items = state.catalog.tweaks.filter((t) => (q ? (t.name + t.description).toLowerCase().includes(q) : t.category === state.tab));
   $("#tw-intro").textContent = q ? `Resultados para "${q}" en todas las categorías.` : CAT_HELP[state.tab] || "";
+  const safe = q ? [] : safePending(state.tab);
+  const total = q ? 0 : state.catalog.tweaks.filter((t) => t.category === state.tab && t.risk === "bajo" && t.level >= 1 && !tweakSupported(t)).length;
+  $("#tw-bulk").innerHTML = q || !total ? "" : safe.length
+    ? `<span class="muted">${total - safe.length} de ${total} ajustes seguros de esta sección activados.</span><button class="btn primary sm" id="tw-apply-safe">${icon("check")} Activar los ${safe.length} seguros</button>`
+    : `<span class="muted">${icon("check")} Todos los ajustes seguros de esta sección están activados.</span>`;
+  $("#tw-apply-safe")?.addEventListener("click", () => applySafe(state.tab));
   $("#tw-list").innerHTML = items.map((t) => {
     const st = state.status[t.id]?.state || "off";
     const unsupported = tweakSupported(t);
@@ -377,6 +395,31 @@ function renderTweaks() {
   $$("[data-tw]").forEach((inp) => inp.addEventListener("change", () => toggleTweak(inp)));
 }
 $("#tw-search").addEventListener("input", renderTweaks);
+
+/** Ajustes de riesgo bajo, incluidos en algún perfil y compatibles con este PC, que aún no están activados. */
+function safePending(cat) {
+  return state.catalog.tweaks.filter((t) => t.category === cat && t.risk === "bajo" && t.level >= 1 && !tweakSupported(t) && state.status[t.id]?.state !== "on");
+}
+
+async function applySafe(cat) {
+  const list = safePending(cat);
+  if (!list.length) return;
+  const name = state.catalog.categories.find((c) => c.id === cat)?.name || cat;
+  if (!(await ask(`Activar lo seguro de ${name}`, list.map((t) => `• ${t.name}`).join("\n") + "\n\nCada uno se puede desactivar aquí mismo y vuelve tu valor original exacto.", `Activar ${list.length}`))) return;
+  const btn = $("#tw-apply-safe");
+  if (btn) { btn.disabled = true; btn.textContent = "Aplicando…"; }
+  let fails = 0, reboot = false, explorer = false;
+  for (const t of list) {
+    const r = await invoke("apply_tweak", { id: t.id }).catch((e) => ({ ok: false, message: String(e) }));
+    if (!r.ok) fails++;
+    reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
+  }
+  if (explorer) await invoke("restart_explorer").catch(() => {});
+  await refreshStatus();
+  renderTweaks();
+  renderScore();
+  toast(fails ? `${list.length - fails} activados, ${fails} con error. Revisa cada uno en la lista.` : `${list.length} ajustes activados${reboot ? " — reinicia para que surtan efecto" : ""}.`, !!fails);
+}
 
 async function toggleTweak(inp) {
   const t = state.catalog.tweaks.find((x) => x.id === inp.dataset.tw);
@@ -653,17 +696,36 @@ $("#gm-toggle").addEventListener("click", async () => {
   $("#gm-state").innerHTML = `<span class="loader"></span>${state.gameActive ? "Restaurando…" : "Activando…"}`;
   try {
     const r = state.gameActive ? await invoke("game_mode_stop") : await invoke("game_mode_start", { pid: state.selectedPid });
-    state.gameActive = !state.gameActive;
-    btn.classList.toggle("active", state.gameActive);
-    $(".boost").classList.toggle("on", state.gameActive);
-    btn.firstChild.textContent = state.gameActive ? "ACTIVO" : "BOOST";
-    $("#gm-sub").textContent = state.gameActive ? "PULSA PARA RESTAURAR" : "PULSA PARA ACTIVAR";
-    $("#gm-state").textContent = state.gameActive ? (state.selectedPid ? "Modo Partida activo. Vuelve aquí al terminar." : "Activo (sin juego seleccionado: solo ajustes generales).") : "Todo restaurado.";
-    $("#gm-steps").innerHTML = r.steps.map((s) => `<li>${esc(s)}</li>`).join("");
-    $("#pill-game").className = "pill " + (state.gameActive ? "on" : "");
-    $("#pill-game").textContent = state.gameActive ? "Partida activa" : "Partida";
+    setGameUI(!state.gameActive, r.steps);
   } catch (e) { toast(String(e), true); }
   btn.disabled = false;
+  updateRam();
+});
+
+/** Pinta el estado del Modo Partida (también cuando se apaga desde el icono de la bandeja o al cerrar el juego). */
+function setGameUI(active, steps = [], msg = "") {
+  state.gameActive = active;
+  const btn = $("#gm-toggle");
+  btn.classList.toggle("active", active);
+  $(".boost").classList.toggle("on", active);
+  btn.firstChild.textContent = active ? "ACTIVO" : "BOOST";
+  $("#gm-sub").textContent = active ? "PULSA PARA RESTAURAR" : "PULSA PARA ACTIVAR";
+  $("#gm-state").textContent = msg || (active
+    ? (state.selectedPid
+      ? "Modo Partida activo. Puedes cerrar esta ventana: sigue funcionando desde el icono junto al reloj y se desactiva solo al cerrar el juego."
+      : "Activo (sin juego elegido: solo ajustes generales). Puedes cerrar esta ventana: sigue desde el icono junto al reloj.")
+    : "Todo restaurado.");
+  $("#gm-steps").innerHTML = steps.map((s) => `<li>${esc(s)}</li>`).join("");
+  $("#gm-hide").hidden = !active || !window.__TAURI__;
+  $("#pill-game").className = "pill " + (active ? "on" : "");
+  $("#pill-game").textContent = active ? "Partida activa" : "Partida";
+}
+$("#gm-hide").addEventListener("click", () => invoke("hide_to_tray").catch((e) => toast(String(e), true)));
+window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
+  const why = e.payload?.reason === "game_closed" ? "Se cerró el juego: Modo Partida desactivado y todo restaurado." : "Modo Partida desactivado desde la bandeja. Todo restaurado.";
+  setGameUI(false, e.payload?.steps || [], why);
+  go("juego");
+  toast(why);
   updateRam();
 });
 
@@ -1039,6 +1101,172 @@ function showUpdate(u, manual) {
 
 $("#upd-check")?.addEventListener("click", () => checkForUpdate(true));
 
+// ───────────────────────── prueba antes / después ─────────────────────────
+// [clave, nombre, unidad, mejor ("low" = menos es mejor), decimales]
+const BENCH_ROWS = [
+  ["boot_s", "Arranque de Windows", "s", "low", 1],
+  ["stall_p99", "Cortes del procesador (p99)", "µs", "low", 0],
+  ["stalls_s", "Cortes de más de 0,1 ms", "/s", "low", 1],
+  ["idle_cpu", "CPU en reposo", "%", "low", 1],
+  ["processes", "Procesos abiertos", "", "low", 0],
+  ["services", "Servicios en marcha", "", "low", 0],
+  ["startup", "Apps al iniciar Windows", "", "low", 0],
+  ["ram_used", "RAM ocupada", "GB", "low", 1],
+  ["cpu_single", "CPU · un núcleo", "pts", "high", 0],
+  ["cpu_multi", "CPU · todos los núcleos", "pts", "high", 0],
+  ["mem_bw", "Memoria · velocidad", "GB/s", "high", 1],
+  ["mem_lat", "Memoria · latencia", "ns", "low", 1],
+];
+// Métricas que suelen valer 0: se suaviza para que 0 → 1 no cuente como "infinitamente mejor".
+const BENCH_FLOOR = { idle_cpu: 1, stalls_s: 1, stall_p99: 20 };
+/** Diferencia real en % (−37% = bajó un 37%). */
+const benchDelta = (b, a) => (b == null || a == null || b === 0 ? null : (a - b) / b);
+const fmtNum = (v, d) => v == null ? "—" : Number(v).toLocaleString("es", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+/** Cambio relativo orientado: positivo = mejor. */
+function benchGain(k, dir, b, a) {
+  const f = BENCH_FLOOR[k] || 0;
+  if (b == null || a == null) return null;
+  const x = b + f, y = a + f;
+  if (x <= 0 || y <= 0) return null;
+  return dir === "low" ? x / y - 1 : y / x - 1;
+}
+/** Índice Optimaizer: media geométrica de las mejoras (antes = 100). Cada medición pesa como mucho ×2,
+ *  y los cortes por segundo (muy variables) no cuentan, para no inflar el resultado. */
+function benchIndex(b, a) {
+  const rs = BENCH_ROWS.filter(([k]) => k !== "stalls_s").map(([k, , , dir]) => benchGain(k, dir, b[k], a[k])).filter((g) => g != null).map((g) => Math.min(2, Math.max(0.5, 1 + g)));
+  return rs.length ? 100 * Math.exp(rs.reduce((s, r) => s + Math.log(r), 0) / rs.length) : null;
+}
+
+async function loadBench() {
+  try { state.bench = await invoke("bench_status"); } catch { state.bench = null; }
+  renderBench();
+  const sw = $("#share-bench");
+  if (sw) sw.checked = state.bench?.consent === true;
+}
+
+function renderBench() {
+  const el = $("#bench");
+  if (!el) return;
+  const st = state.bench;
+  if (!st) { el.innerHTML = `<div class="muted">No se pudo leer la prueba de rendimiento.</div>`; return; }
+  const b = st.before, a = st.after;
+  if (!b) {
+    el.innerHTML = `<div class="bench-top"><div class="txt">Mide tu PC <b>antes</b> de optimizar y otra vez <b>después</b>: verás con números qué ha mejorado de verdad. Tarda unos 20 segundos.</div>
+      <div class="acts"><button class="btn primary" data-bench="before">${icon("gauge")} Medir el antes</button></div></div>`;
+  } else {
+    const idx = a ? benchIndex(b, a) : null;
+    const pct = idx != null ? idx - 100 : null;
+    const msg = a ? "Comparación de tu PC antes y después de optimizar."
+      : st.waiting_reboot ? "Reinicia el PC y vuelve a abrir Optimaizer: medirá el después automáticamente."
+      : st.after_due ? "Ya optimizaste tu PC: mide el después para ver la diferencia."
+      : "Optimiza tu PC y vuelve aquí para medir el después.";
+    const head = idx != null
+      ? `<div class="bench-index">Índice <b>${fmtNum(idx, 0)}</b><span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${fmtNum(pct, 1)}%</span></div>`
+      : "";
+    const rows = BENCH_ROWS.filter(([k]) => b[k] != null || a?.[k] != null).map(([k, name, unit, dir, d]) => {
+      const g = a ? benchGain(k, dir, b[k], a[k]) : null;
+      const cls = g == null ? "same" : g > 0.02 ? "better" : g < -0.02 ? "worse" : "same";
+      const dl = a ? benchDelta(b[k], a[k]) : null;
+      const ch = g == null || dl == null ? "—" : Math.abs(g) <= 0.02 ? "≈" : `${dl > 0 ? "+" : "−"}${fmtNum(Math.abs(dl) * 100, 0)}%`;
+      const u = unit ? ` ${unit}` : "";
+      return `<div class="k" title="${esc(name)}">${esc(name)}</div><div class="n">${fmtNum(b[k], d)}${u}</div><div class="n">${a ? fmtNum(a[k], d) + u : "—"}</div><div class="n ${cls}">${ch}</div>`;
+    }).join("");
+    const when = (r) => new Date(r.at * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+    el.innerHTML = `<div class="bench-top">${head}<div class="txt">${esc(msg)}</div>
+        <div class="acts">${a || st.after_due ? `<button class="btn ${a ? "" : "primary"}" data-bench="after">${icon("gauge")} ${a ? "Medir de nuevo" : "Medir el después"}</button>` : ""}
+        <button class="btn link" data-bench="before">Empezar de cero</button></div></div>
+      <div class="bench-table"><div class="h">Medición</div><div class="h n">Antes · ${when(b)}</div><div class="h n">${a ? "Después · " + when(a) : "Después"}</div><div class="h n">Cambio</div>${rows}</div>
+      <div class="bench-note">${b.applied ? `El antes se midió con ${b.applied} ajustes de Optimaizer ya aplicados. ` : ""}En verde lo que mejoró (más de un 2%). La CPU y la memoria casi no cambian con ajustes de Windows: sirven de referencia.</div>`;
+  }
+  el.querySelectorAll("[data-bench]").forEach((btn) => btn.addEventListener("click", async () => {
+    const kind = btn.dataset.bench;
+    if (kind === "before" && b && !(await ask("Empezar de cero", "Se borra la comparación actual y se mide tu PC como está ahora.", "Medir"))) return;
+    runBench(kind);
+  }));
+}
+
+const BENCH_STEPS = [[0, "Leyendo el estado de Windows"], [2500, "Midiendo la carga en reposo"], [5500, "Midiendo cortes del procesador"], [11800, "Midiendo el procesador"], [15500, "Midiendo la memoria"]];
+
+/** Mide el antes o el después con una ventana de progreso; al terminar envía el resultado si hay permiso. */
+async function runBench(kind) {
+  if (state.benchRunning) return;
+  state.benchRunning = true;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="card glow modal bench-run"><h3>Midiendo tu PC · ${kind === "before" ? "antes" : "después"}</h3>
+    <div class="body">No uses el PC mientras tanto: el ratón, juegos o descargas cambian el resultado.</div>
+    <div class="meter"><div style="width:0%"></div></div>
+    <ul class="steps">${BENCH_STEPS.map(([, t]) => `<li>${t}</li>`).join("")}</ul></div>`;
+  document.body.appendChild(bg);
+  const t0 = performance.now(), total = 19000;
+  const tick = setInterval(() => {
+    const t = performance.now() - t0;
+    bg.querySelector(".meter div").style.width = Math.min(96, (t / total) * 100) + "%";
+    const cur = BENCH_STEPS.filter(([at]) => t >= at).length - 1;
+    bg.querySelectorAll(".steps li").forEach((li, i) => { li.className = i < cur ? "done" : i === cur ? "now" : ""; });
+  }, 200);
+  try {
+    state.bench = await invoke("bench_run", { kind });
+    renderBench();
+    if (state.bench.consent === true) invoke("bench_send", { kind, sys: state.sys }).catch(() => {});
+    if (kind === "after" && state.bench.before && state.bench.after) {
+      const idx = benchIndex(state.bench.before, state.bench.after);
+      const B = state.bench.before, A = state.bench.after;
+      const best = BENCH_ROWS.map(([k, name, , dir]) => [name, benchGain(k, dir, B[k], A[k]), benchDelta(B[k], A[k]), dir])
+        .filter(([, g, dl]) => g != null && dl != null && g > 0.02).sort((x, y) => y[1] - x[1]).slice(0, 4);
+      showResult("Antes y después", {
+        level: idx >= 100 ? "ok" : "warn",
+        summary: `Índice Optimaizer: 100 → ${fmtNum(idx, 0)} (${idx >= 100 ? "+" : ""}${fmtNum(idx - 100, 1)}%).`,
+        rows: best.map(([n, , dl, dir]) => [n, `${fmtNum(Math.abs(dl) * 100, 0)}% ${dir === "low" ? "menos" : "más"}`]),
+        note: "Tienes el detalle completo en el Panel, en Antes y después.",
+      });
+    } else {
+      toast(kind === "before" ? "Listo: ya tenemos tu antes. Optimiza y luego mide el después." : "Medición guardada.");
+    }
+  } catch (e) {
+    toast("No se pudo medir: " + e, true);
+  } finally {
+    clearInterval(tick);
+    bg.remove();
+    state.benchRunning = false;
+  }
+}
+
+/** Al abrir: la primera vez se ofrece medir (y se pide permiso para compartir); tras optimizar y reiniciar, se mide el después. */
+async function benchOnStart() {
+  const st = state.bench;
+  if (!st || state.gameActive || document.querySelector(".modal-bg")) return;
+  if (st.consent == null) return benchWelcome();
+  if (st.after_due && st.before && !st.after) runBench("after");
+}
+
+function benchWelcome() {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="card glow modal"><h3>Bienvenido a Optimaizer</h3>
+    <div class="body">Antes de cambiar nada, medimos cómo está tu PC ahora. Cuando lo optimices lo volveremos a medir para que veas la diferencia real, con números.</div>
+    <label class="consent"><input type="checkbox" id="consent-share" /><div><b>Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports</b>
+      <span>Solo se envía tu hardware (CPU, GPU, RAM, Windows) y las mediciones, para demostrar que los ajustes funcionan. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.</span></div></label>
+    <div class="acts"><button class="btn ghost" data-a="0">Más tarde</button><button class="btn primary" data-a="1">${icon("gauge")} Medir ahora (~20 s)</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("click", async (e) => {
+    const a = e.target.closest("[data-a]");
+    if (!a) return;
+    const share = bg.querySelector("#consent-share").checked;
+    bg.remove();
+    await invoke("bench_consent", { allow: share }).catch(() => {});
+    await loadBench();
+    if (a.dataset.a === "1") runBench("before");
+  });
+}
+
+$("#share-bench")?.addEventListener("change", async (e) => {
+  await invoke("bench_consent", { allow: e.target.checked }).catch(() => {});
+  await loadBench();
+  toast(e.target.checked ? "Gracias: tus próximos resultados se compartirán de forma anónima." : "Ya no se compartirán tus resultados.");
+});
+
 // ───────────────────────── arranque ─────────────────────────
 (async function init() {
   state.catalog = await invoke("get_catalog");
@@ -1054,6 +1282,8 @@ $("#upd-check")?.addEventListener("click", () => checkForUpdate(true));
     b.classList.remove("hidden");
   }
   hideSplash();
+  await loadBench();
+  setTimeout(benchOnStart, 2600);
   scan().catch(() => {}); // calcula la basura en segundo plano para el panel
   invoke("app_version").then((v) => { state.version = v.version; state.portable = v.portable; $("#app-ver").textContent = "Versión " + v.version + (v.portable ? " · portable" : ""); renderFoot(); }).catch(() => {});
   setTimeout(() => checkForUpdate(false), 3000);
@@ -1084,10 +1314,22 @@ function hideSplash() {
 setTimeout(() => { if ($("#splash-msg")) $("#splash-msg").textContent = "Leyendo tu configuración de Windows…"; }, 1800);
 
 // ───────────────────────── datos de ejemplo (solo vista previa en navegador) ─────────────────────────
+const MOCK_BENCH = { consent: undefined, before: null, after: null, after_due: false, waiting_reboot: false };
 async function mockInvoke(cmd, args) {
   await new Promise((r) => setTimeout(r, 150));
   const mock = {
     app_version: () => ({ version: "0.2.0", portable: false }),
+    bench_status: () => (MOCK_BENCH.consent === undefined ? { consent: null } : MOCK_BENCH),
+    bench_consent: () => { MOCK_BENCH.consent = args.allow; },
+    bench_run: async () => {
+      await new Promise((r) => setTimeout(r, 4000));
+      const r = { at: Date.now() / 1000, version: "0.2.5", applied: 0, cpu_single: 881, cpu_multi: 8720, mem_bw: 49.8, mem_lat: 72, stall_p99: 38, stall_max: 410, stalls_s: 6.2, idle_cpu: 4.1, ram_used: 7.9, processes: 236, services: 141, startup: 11, boot_s: 31.4, power_plan: "Equilibrado" };
+      if (args.kind === "before") { MOCK_BENCH.before = r; MOCK_BENCH.after = null; MOCK_BENCH.after_due = true; }
+      else MOCK_BENCH.after = { ...r, applied: 24, stall_p99: 17, stalls_s: 1.1, idle_cpu: 1.3, ram_used: 6.4, processes: 188, services: 118, startup: 4, boot_s: 19.8, cpu_single: 889, cpu_multi: 8870, power_plan: "Alto rendimiento" };
+      return { ...MOCK_BENCH, consent: MOCK_BENCH.consent ?? false };
+    },
+    bench_mark: () => { MOCK_BENCH.after_due = true; },
+    bench_send: () => null,
     check_update: () => null,
     get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()),
     get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC", user: "Syax" }),

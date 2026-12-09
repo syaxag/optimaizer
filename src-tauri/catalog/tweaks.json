@@ -31,6 +31,11 @@
    "icon": "🌐"
   },
   {
+   "id": "estabilidad",
+   "name": "Estabilidad",
+   "icon": "🧱"
+  },
+  {
    "id": "seguridad",
    "name": "Rendimiento vs. seguridad",
    "icon": "⚠️"
@@ -607,6 +612,28 @@
    ]
   },
   {
+   "id": "ntfs_8dot3_off",
+   "category": "rendimiento",
+   "name": "No crear nombres cortos 8.3 (NTFS)",
+   "description": "Windows crea un segundo nombre estilo MS-DOS (PROGRA~1) por cada archivo nuevo. Microsoft recomienda desactivarlo: acelera las carpetas con muchos archivos (cachés de juegos, shaders, descargas).",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+     "name": "NtfsDisable8dot3NameCreation",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "warning": "Solo afecta a archivos nuevos. Algún instalador muy antiguo (de los 90) podría necesitarlo.",
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-8dot3name"
+   ]
+  },
+  {
    "id": "search_index_off",
    "category": "rendimiento",
    "name": "Desactivar indexación de Windows Search",
@@ -912,6 +939,98 @@
    ]
   },
   {
+   "id": "telemetry_tasks_off",
+   "category": "privacidad",
+   "name": "Desactivar tareas programadas de telemetría",
+   "description": "Apaga las tareas que recogen y suben datos de uso: el 'Compatibility Appraiser' (CompatTelRunner, conocido por picos de CPU y disco), el Programa de mejora de la experiencia y los diagnósticos de disco y de opiniones.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k | Disable-ScheduledTask -EA SilentlyContinue | Out-Null",
+     "revert": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k | Enable-ScheduledTask -EA SilentlyContinue | Out-Null",
+     "check": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })",
+     "read": "",
+     "prev_default": ""
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services",
+    "https://github.com/ChrisTitusTech/winutil"
+   ]
+  },
+  {
+   "id": "input_collection_off",
+   "category": "privacidad",
+   "name": "No enviar lo que escribes ni tus opiniones",
+   "description": "Windows deja de recoger muestras de lo que tecleas y escribes a mano para 'personalizar' el teclado, y deja de pedirte opiniones.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\InputPersonalization",
+     "name": "RestrictImplicitTextCollection",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\InputPersonalization",
+     "name": "RestrictImplicitInkCollection",
+     "kind": "dword",
+     "value": 1
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\InputPersonalization\\TrainedDataStore",
+     "name": "HarvestContacts",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Siuf\\Rules",
+     "name": "NumberOfSIUFInPeriod",
+     "kind": "dword",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "edge_bg_off",
+   "category": "privacidad",
+   "name": "Edge no se queda abierto en segundo plano",
+   "description": "Por defecto Edge deja procesos abiertos al arrancar Windows ('Aumento de inicio') y al cerrarlo. Esto los quita: menos RAM y CPU ocupadas aunque no uses Edge.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "StartupBoostEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "BackgroundModeEnabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "warning": "Si usas Edge a diario, tardará un segundo más en abrirse.",
+   "sources": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#startupboostenabled",
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#backgroundmodeenabled"
+   ]
+  },
+  {
    "id": "services_trim",
    "category": "servicios",
    "name": "Servicios innecesarios a 'Manual'",
@@ -950,6 +1069,60 @@
      "name": "RemoteRegistry",
      "start": "disabled"
     }
+   ]
+  },
+  {
+   "id": "services_trim_more",
+   "category": "servicios",
+   "name": "Más servicios de Windows a 'Manual'",
+   "description": "Recolector de diagnósticos, control parental, programa Insider, pagos NFC, enlace con el teléfono, asistente de compatibilidad y actualizadores de Edge pasan a manual. Siguen arrancando solos si algo los pide.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "diagnosticshub.standardcollector.service",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "WpcMonSvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "wisvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "SEMgrSvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "PhoneSvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "PcaSvc",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "edgeupdate",
+     "start": "manual"
+    },
+    {
+     "t": "svc",
+     "name": "edgeupdatem",
+     "start": "manual"
+    }
+   ],
+   "sources": [
+    "https://github.com/ChrisTitusTech/winutil"
    ]
   },
   {
@@ -1008,6 +1181,111 @@
     }
    ],
    "warning": "Al revertir, el DNS vuelve a automático (el de tu router)."
+  },
+  {
+   "id": "trim_on",
+   "category": "estabilidad",
+   "name": "TRIM activado para SSD",
+   "description": "Garantiza que Windows avise al SSD de los bloques borrados. Sin TRIM el SSD se vuelve más lento y se desgasta antes. Es el valor por defecto, pero algunos programas lo apagan.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "alta",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+     "name": "DisableDeleteNotification",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior"
+   ]
+  },
+  {
+   "id": "wu_no_auto_reboot",
+   "category": "estabilidad",
+   "name": "Windows Update no reinicia el PC solo",
+   "description": "Las actualizaciones se instalan igual, pero Windows no reinicia mientras hay una sesión abierta (nada de reinicios en mitad de una partida o una descarga).",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+     "name": "NoAutoRebootWithLoggedOnUsers",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart"
+   ]
+  },
+  {
+   "id": "wu_drivers_off",
+   "category": "estabilidad",
+   "name": "Windows Update no cambia tus drivers",
+   "description": "Evita que Windows Update sustituya el driver de tu gráfica u otros por versiones genéricas o antiguas, una causa típica de pantallazos, tirones y juegos que dejan de abrir.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+     "name": "ExcludeWUDriversInQualityUpdate",
+     "kind": "dword",
+     "value": 1
+    }
+   ],
+   "warning": "Actualiza tus drivers desde la sección Drivers de Optimaizer o desde la web del fabricante.",
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#excludewudriversinqualityupdate"
+   ]
+  },
+  {
+   "id": "fast_startup_off",
+   "category": "estabilidad",
+   "name": "Desactivar el Inicio rápido",
+   "description": "Con el Inicio rápido, 'Apagar' en realidad hiberna el núcleo de Windows y los drivers nunca se reinician del todo. Desactivarlo hace un arranque limpio cada vez: menos fallos raros acumulados y las actualizaciones se aplican bien.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+     "name": "HiberbootEnabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "warning": "Encender el PC desde apagado tarda unos segundos más.",
+   "sources": [
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail"
+   ]
+  },
+  {
+   "id": "usb_suspend_off",
+   "category": "estabilidad",
+   "name": "No dormir los puertos USB (enchufado)",
+   "description": "Windows apaga los USB que cree inactivos para ahorrar energía. Es la causa habitual de ratones, teclados o cascos que se desconectan un segundo. Solo cambia el modo enchufado.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "powercfg /setacvalueindex scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0; powercfg /setactive scheme_current",
+     "revert": "powercfg /setacvalueindex scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 {prev}; powercfg /setactive scheme_current",
+     "check": "$m=[regex]::Matches((powercfg /qh scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16) -eq 0",
+     "read": "$m=[regex]::Matches((powercfg /qh scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16)",
+     "prev_default": "1"
+    }
+   ]
   },
   {
    "id": "hvci_off",
