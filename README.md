@@ -9,7 +9,7 @@ Sin anuncios, sin rastreo, sin versión de pago. Todo se puede deshacer.
 
 Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.instagram.com/rycerz_esports/)**
 
-[![Descargar](https://img.shields.io/github/v/release/syaxag/optimaizer?label=Descargar&style=for-the-badge&color=00e5a0)](https://github.com/syaxag/optimaizer/releases/latest)
+[![Descargar](https://img.shields.io/github/v/release/syaxag/optimaizer?label=Descargar&style=for-the-badge&color=2f8fff)](https://github.com/syaxag/optimaizer/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Rycerz%20eSports-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/NHBNk6B5Q)
 [![Licencia](https://img.shields.io/badge/licencia-todos%20los%20derechos%20reservados-lightgrey?style=for-the-badge)](LICENSE)
 
@@ -47,7 +47,10 @@ Si usas el **instalador**, solo tienes que descargarla una vez: cada vez que abr
 ## Qué hace cada sección
 
 ### 🏠 Panel
-Detecta tu procesador, gráfica, RAM, disco, versión de Windows y si es portátil o escritorio. Te da una **puntuación de optimización** y una lista de **lo que te está quitando rendimiento**, ordenado de más a menos grave, con el botón para arreglarlo al lado.
+Detecta tu procesador, gráfica, RAM, disco, versión de Windows y si es portátil o escritorio, y te saluda con el nombre de tu cuenta de Windows (también con cuenta Microsoft). Te da una **puntuación de optimización** y una lista de **lo que te está quitando rendimiento**, ordenado de más a menos grave, con el botón para arreglarlo al lado.
+
+### 📏 Antes y después *(nuevo)*
+Una prueba de unos 20 segundos que mide tu PC **antes de optimizar** (CPU en un núcleo y en todos, memoria, disco, latencia del sistema y tirones) y la repite **después**, tras reiniciar. Verás con números cuánto ha mejorado cada cosa y un índice global. Si quieres, puedes **compartir tus resultados** con el equipo: solo el hardware y las mediciones, nunca tu nombre, tu usuario ni tus archivos. Así sabemos qué ajustes funcionan de verdad en PCs reales.
 
 ### 🎯 Optimizar (perfiles)
 Tres paquetes de ajustes probados. Antes de aplicar se crea un **punto de restauración** y se guarda tu valor original de cada ajuste.
@@ -69,10 +72,16 @@ Los perfiles **se adaptan solos**: en portátiles no se aplican ajustes que dest
 ### 🎮 Modo Partida
 Un **impulso temporal** mientras juegas: plan de máximo rendimiento, RAM en espera liberada, caché DNS limpia y prioridad alta para el juego que elijas. Al pulsar **Restaurar** todo vuelve a como estaba. También puedes marcar un juego como *Siempre alta* o forzar la **GPU dedicada** (útil en portátiles con gráfica integrada).
 
+**Sigue funcionando en segundo plano:** con el Modo Partida activo puedes cerrar la ventana y Optimaizer se queda junto al reloj. Desde ese icono lo abres, lo desactivas o sales restaurando todo. Y si elegiste un juego, **se desactiva solo al cerrarlo**.
+
 <img src="docs/screenshots/modo-partida.png" width="860" alt="Modo Partida">
 
 ### 🧩 Ajustes
-46 ajustes individuales con interruptor. Cada uno indica su **impacto en FPS**, su **nivel de riesgo**, la **evidencia real** de que funciona y las fuentes. Nada de "tweaks mágicos".
+61 ajustes individuales con interruptor, en 9 secciones: Juegos, Energía y CPU, Rendimiento, Privacidad, Servicios, Red, **Estabilidad**, Seguridad e Interfaz. Cada uno indica su **impacto en FPS**, su **nivel de riesgo**, la **evidencia real** de que funciona y las fuentes. Nada de "tweaks mágicos". Cada sección tiene un botón para **activar de una vez todos sus ajustes seguros**.
+
+- **Privacidad y telemetría:** telemetría de Windows y sus tareas programadas, historial de actividad, ID de publicidad, apps promocionadas, Bing en Inicio, Copilot y Recall, Widgets, lo que escribes y tus opiniones, telemetría de Office, PowerShell y .NET, ubicación, y Edge sin barra lateral, compras, recomendaciones ni procesos en segundo plano.
+- **Servicios:** pasa a *Manual* los servicios que casi nadie necesita (siguen arrancando solos si algo los pide) y, si quieres, desactiva del todo la **impresión** (si no tienes impresora) o los **servicios de Xbox** (si no usas Game Pass). No borramos servicios: se pueden volver a activar con un clic.
+- **Estabilidad** *(nuevo)*: ajustes que no suben FPS pero hacen que el PC falle menos. TRIM activado en SSD, Windows Update no reinicia el PC solo ni cambia tus drivers de gráfica, Inicio rápido desactivado y los USB no se duermen (adiós a ratones y cascos que se desconectan).
 
 ### 🧹 Limpieza
 Temporales del usuario y de Windows, descargas de Windows Update, reportes de error, miniaturas, cachés de navegadores, de Discord/Steam/Spotify y de shaders de la GPU, papelera y DNS. Solo borra cosas que **se regeneran solas**; los archivos en uso se saltan.
@@ -128,13 +137,14 @@ Cada cambio guarda tu valor original. Puedes **revertir ajustes uno a uno o todo
 - **10–15 %** es realista en portátiles y PCs de marca que vienen con VBS, plan "Equilibrado", grabación en segundo plano y muchos programas al inicio.
 - Lo que más mejora son los **1 % lows** (los tirones), más que el FPS medio.
 - **Activar XMP/EXPO** suele dar más que cualquier ajuste de Windows: en DDR5, pasar de 4800 a 6000 MT/s es un 25 % más de ancho de banda de memoria.
-- Mide antes y después con [CapFrameX](https://github.com/CXWorld/CapFrameX) o [PresentMon](https://github.com/GameTechDev/PresentMon).
+- Usa la prueba **Antes y después** del Panel, y para medir FPS en tus juegos [CapFrameX](https://github.com/CXWorld/CapFrameX) o [PresentMon](https://github.com/GameTechDev/PresentMon).
 
 **No incluimos** ajustes placebo o dañinos: desactivar el archivo de paginación, `bcdedit useplatformclock`, "tweaks" de TCP/Nagle, borrar Prefetch o desactivar las mitigaciones de Spectre/Meltdown. Lo explicamos en [docs/INVESTIGACION.md](docs/INVESTIGACION.md).
 
 ## Seguridad
 
 - **Nada cambia sin que tú lo pidas**, y todo se puede deshacer desde *Respaldo*.
+- **Se abre siempre como administrador** para poder aplicar los ajustes del sistema. Si Windows protege algún servicio incluso para administradores, Optimaizer lo cambia a través del Administrador de servicios de Windows.
 - **No toca archivos de juegos ni antitrampas**: no hay riesgo para tu cuenta.
 - **No envía datos sin tu permiso.** No hay rastreo ni cuentas. Consulta si hay una versión nueva en GitHub y, solo si marcas "Compartir mis resultados", manda la prueba antes/después (hardware y mediciones, nunca tu nombre, tu usuario ni tus archivos) al equipo de Optimaizer y Rycerz eSports. Se puede desactivar en Acerca de.
 - **Actualizaciones firmadas**: la app solo instala actualizaciones firmadas con la clave del proyecto.
@@ -171,13 +181,15 @@ src-tauri/src/
   tweaks.rs            aplicar / revertir ajustes con copia de seguridad automática
   cleaner.rs           limpieza
   startup.rs           programas de inicio
-  game.rs              Modo Partida
+  game.rs              Modo Partida (y su icono en la bandeja)
+  bench.rs             prueba antes/después y envío opcional de resultados
   system.rs            detección de hardware
   drivers.rs           lista de drivers y búsqueda en Windows Update
   bios.rs              XMP/EXPO, TPM, Secure Boot y reinicio a la BIOS
   tools.rs             herramientas y apps preinstaladas
   updates.rs           actualizaciones automáticas (GitHub Releases + firma)
 src-tauri/catalog/tweaks.json   catálogo de ajustes (se genera con tools/gen_catalog.py)
+server/api/bench.js    recibe los resultados compartidos y los publica en el Discord del equipo
 ```
 
 **Añadir un ajuste:** edita `tools/gen_catalog.py` y ejecuta `python tools/gen_catalog.py src-tauri/catalog/tweaks.json`. Cada ajuste es una lista de acciones `reg` (registro), `svc` (servicio) o `ps` (PowerShell con `apply`/`revert`/`check`). Incluye siempre `risk`, `evidence` y `sources`.
@@ -218,4 +230,4 @@ Optimaizer es gratis de usar, pero no es de código abierto: el código está aq
 
 Algunos ajustes se basan en proyectos MIT (ver [NOTICE.md](NOTICE.md)). De proyectos GPL solo usamos la investigación y los hechos técnicos (rutas de registro, GUIDs), nunca su código. Fuente Chakra Petch bajo licencia OFL.
 
-<div align="center"><sub>Hecho con 💚 para la comunidad · Optimaizer × Rycerz eSports</sub></div>
+<div align="center"><sub>Hecho con 💜 para la comunidad · Optimaizer × Rycerz eSports</sub></div>
