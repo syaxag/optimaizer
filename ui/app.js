@@ -98,6 +98,7 @@ function go(view) {
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
     $(".content").scrollTop = 0;
     $("#crumb").textContent = $(`.nav[data-view="${view}"]`)?.textContent.trim() || "";
+    document.body.classList.toggle("team", view === "rycerz"); // colores de Rycerz eSports en su sección
     moveGlider();
     LOADERS[view]?.();
   };
@@ -448,9 +449,7 @@ function renderPanel() {
   stagger($("#hw"));
   state.diagIssues = issues;
 
-  $("#admin-state").innerHTML = s.is_admin
-    ? `<span class="led on"></span><span class="t">Administrador</span><span class="muted">Todo listo para optimizar.</span>`
-    : `<span class="led off"></span><span class="t" style="color:var(--warn)">Modo limitado</span><span class="muted">Abre como administrador para aplicar ajustes.</span>`;
+  renderFoot();
   $("#pill-admin").className = "pill " + (s.is_admin ? "on" : "off");
   $("#pill-admin").textContent = s.is_admin ? "Admin" : "Sin admin";
   $("#pill-admin").title = s.is_admin ? "Optimaizer tiene permisos de administrador" : "Ábrelo como administrador para aplicar ajustes";
@@ -980,6 +979,8 @@ async function checkForUpdate(manual = false) {
   if (!TAURI || state.updating || document.querySelector(".update-box")) return;
   let u;
   try { u = await invoke("check_update"); } catch (e) { if (manual) toast("No se pudo comprobar: " + e, true); return; }
+  state.latest = u ? u.version : null;
+  renderFoot();
   if (!u) { if (manual) toast("Ya tienes la última versión de Optimaizer."); return; }
   if (state.gameActive && !manual) return; // nunca interrumpir una partida
   showUpdate(u, manual);
@@ -1054,13 +1055,31 @@ $("#upd-check")?.addEventListener("click", () => checkForUpdate(true));
   }
   hideSplash();
   scan().catch(() => {}); // calcula la basura en segundo plano para el panel
-  invoke("app_version").then((v) => { $("#app-ver").textContent = "Versión " + v.version + (v.portable ? " · portable" : ""); }).catch(() => {});
+  invoke("app_version").then((v) => { state.version = v.version; state.portable = v.portable; $("#app-ver").textContent = "Versión " + v.version + (v.portable ? " · portable" : ""); renderFoot(); }).catch(() => {});
   setTimeout(() => checkForUpdate(false), 3000);
   setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
 })().catch((e) => { hideSplash(); toast("Error al iniciar: " + e, true); });
 
+/** Tarjeta inferior del menú: nombre del usuario de Windows, permisos y versión (clic = buscar actualizaciones). */
+function renderFoot() {
+  const s = state.sys || {}, el = $("#admin-state");
+  if (!el || !state.sys) return;
+  const name = s.user || "Tu PC";
+  const ver = state.version
+    ? (state.latest ? `v${state.version} · nueva ${state.latest}` : `v${state.version}${state.portable ? " · portable" : ""}`)
+    : "Versión…";
+  el.innerHTML = `<span class="led ${s.is_admin ? "on" : "off"}"></span><span class="t" title="${esc(name)}">${esc(name)}</span>`
+    + (s.is_admin ? `<span class="muted">Administrador · todo listo</span>`
+                  : `<span class="muted" style="color:var(--warn)">Modo limitado (sin admin)</span>`)
+    + `<button class="ver${state.latest ? " new" : ""}" id="ver-chip" title="Buscar actualizaciones">${esc(ver)}</button>`;
+  $("#ver-chip").onclick = () => checkForUpdate(true);
+}
+
+const SPLASH_T0 = performance.now();
 function hideSplash() {
-  setTimeout(() => $("#splash").classList.add("done"), 350);
+  // La animación del logo dura ~2 s: se deja terminar aunque el análisis acabe antes.
+  const wait = Math.max(350, 2300 - (performance.now() - SPLASH_T0));
+  setTimeout(() => $("#splash").classList.add("done"), wait);
 }
 setTimeout(() => { if ($("#splash-msg")) $("#splash-msg").textContent = "Leyendo tu configuración de Windows…"; }, 1800);
 
@@ -1071,7 +1090,7 @@ async function mockInvoke(cmd, args) {
     app_version: () => ({ version: "0.2.0", portable: false }),
     check_update: () => null,
     get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()),
-    get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC" }),
+    get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC", user: "Syax" }),
     get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),
     scan_junk: () => CLEAN_FALLBACK.map((c, i) => ({ ...c, description: "Ejemplo de vista previa", bytes: (i + 1) * 323456789, files: 1200 * (i + 1), admin: c.id === "win_temp", running: c.id === "browsers" ? ["Chrome"] : [] })),
     clean_junk: (a) => a.ids.map((id) => ({ id, freed: 300e6, remaining: id === "browsers" ? 120e6 : 0, note: id === "browsers" ? "Chrome está abierto y usa estos archivos. Ciérralo y vuelve a limpiar." : "" })),

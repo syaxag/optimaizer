@@ -58,6 +58,7 @@ Contiene "ui/index.html" @(
   "Syax",
   "Por Rycerz eSports",
   'src="rycerz-logo.svg"'
+  'src="rycerz-icon.svg"'
 )
 Contiene "ui/app.js" @('name: "Rycerz eSports"', "https://www.instagram.com/rycerz_esports/")
 
@@ -66,6 +67,7 @@ Huella "app-icon.svg" "2f1c44f33a3f6d36a29cea4e8c08e6759eec7edff1eaf5e5fe2c6a5ae
 Huella "app-icon.png" "a96e6d084e5e46763389e40d00e76672645447cd75a1ddc180f3abbe498be1b8"
 Huella "ui/logo.svg" "ebdda67bfc81fe81de65777eb3b8a767a647ec66a62686e5d6d4ed93cc4d1ae0"
 Huella "ui/rycerz-logo.svg" "571d13263fdccfe3f5cb5554b6eb9ab5f4a31015faa52389f81201916a2019a8"
+Huella "ui/rycerz-icon.svg" "e4615b7259b680f5095e619cec6439082c5d77fb5b080e4411fcf619f7d9b50c"
 Huella "src-tauri/icons/icon.ico" "afb72c7e3601d45bc8d66cbc8d5d88111305aa1527035676ef7cdaa9c9d412e3"
 
 if ($fallos.Count) {

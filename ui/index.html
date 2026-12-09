@@ -62,9 +62,30 @@
 
   <!-- Pantalla de arranque -->
   <div id="splash">
-    <div class="splash-logo">
-      <img src="logo.svg" alt="" />
-      <div class="ring"></div>
+    <div class="splash-logos">
+      <div class="splash-logo">
+        <svg class="splash-cube" viewBox="0 0 512 512" aria-hidden="true">
+          <defs>
+            <linearGradient id="sg-t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5dffc9" /><stop offset="1" stop-color="#00e5a0" /></linearGradient>
+            <linearGradient id="sg-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00d6b0" /><stop offset="1" stop-color="#0098c7" /></linearGradient>
+            <linearGradient id="sg-l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00a58a" /><stop offset="1" stop-color="#5b3fd6" /></linearGradient>
+          </defs>
+          <polygon class="face f-top" points="256,256 82.8,156 256,56 429.2,156" fill="url(#sg-t)" stroke="url(#sg-t)" stroke-width="14" stroke-linejoin="round" />
+          <polygon class="face f-right" points="256,256 429.2,156 429.2,356 256,456" fill="url(#sg-r)" stroke="url(#sg-r)" stroke-width="14" stroke-linejoin="round" />
+          <polygon class="face f-left" points="256,256 256,456 82.8,356 82.8,156" fill="url(#sg-l)" stroke="url(#sg-l)" stroke-width="14" stroke-linejoin="round" />
+          <g class="gaps" stroke="#08090c" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M256 256 429.2 156M256 256V456M256 256 82.8 156" stroke-width="18" fill="none" />
+            <polygon points="282,152 204,272 250,272 230,360 310,238 264,238" stroke-width="30" fill="#08090c" />
+          </g>
+          <polygon class="bolt" points="282,152 204,272 250,272 230,360 310,238 264,238" fill="#fff" />
+        </svg>
+        <div class="ring"></div>
+      </div>
+      <span class="splash-x">×</span>
+      <div class="splash-logo team">
+        <img src="rycerz-icon.svg" alt="Rycerz eSports" />
+        <div class="ring"></div>
+      </div>
     </div>
     <div class="splash-name">Optim<b>ai</b>zer</div>
     <div class="splash-collab">en colaboración con <b>Rycerz eSports</b></div>
@@ -95,7 +116,7 @@
       <button class="nav" data-view="bios"><svg class="i"><use href="#i-board" /></svg>BIOS y RAM</button>
       <button class="nav" data-view="herramientas"><svg class="i"><use href="#i-wrench" /></svg>Herramientas</button>
       <div class="nav-label">Comunidad</div>
-      <button class="nav" data-view="rycerz"><svg class="i"><use href="#i-trophy" /></svg>Rycerz eSports</button>
+      <button class="nav" data-view="rycerz"><span class="i-team" aria-hidden="true"></span>Rycerz eSports</button>
       <div class="nav-label">Seguridad</div>
       <button class="nav" data-view="respaldo"><svg class="i"><use href="#i-undo" /></svg>Respaldo</button>
       <button class="nav" data-view="acerca"><svg class="i"><use href="#i-info" /></svg>Acerca de</button>
@@ -105,7 +126,7 @@
 
   <main>
     <div class="topbar">
-      <div class="crumb">Optimaizer / <b id="crumb">Panel</b></div>
+      <div class="crumb"><span class="root">Optimaizer / </span><b id="crumb">Panel</b></div>
       <div class="top-right">
         <div class="stat"><span class="lbl">CPU</span><div class="seg" id="cpu-seg"></div><span class="val" id="cpu-val">–</span></div>
         <div class="stat"><span class="lbl">RAM</span><div class="seg" id="ram-seg"></div><span class="val" id="ram-val">–</span></div>

@@ -21,6 +21,8 @@ $o.os=$cv.ProductName; $o.build=[int]$cv.CurrentBuild; $o.ubr=[int]$cv.UBR; $o.d
 if ($o.build -ge 22000) { $o.os = $o.os -replace 'Windows 10','Windows 11' }
 $o.chassis=@((Get-CimInstance Win32_SystemEnclosure).ChassisTypes)
 $o.model=(Get-CimInstance Win32_ComputerSystem).Model
+try { $o.user=[string](Get-LocalUser -Name $env:USERNAME -EA Stop).FullName } catch { $o.user='' }
+if (-not $o.user.Trim()) { $o.user=$env:USERNAME }
 $d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1)
 $o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)
 try { $n=(Get-Partition -DriveLetter $env:SystemDrive.Substring(0,1)).DiskNumber; $o.disk_type=[string](Get-PhysicalDisk | Where-Object DeviceId -eq "$n").MediaType } catch { $o.disk_type='' }
