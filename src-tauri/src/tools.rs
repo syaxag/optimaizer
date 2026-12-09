@@ -312,28 +312,66 @@ fn latency() -> Result<ToolResult, String> {
 }
 
 /// Lee estado, vida restante, temperatura y horas de cada disco.
-/// NVMe: contadores de fiabilidad de Windows (desgaste = "Percentage Used" del propio disco).
-/// SATA: atributos SMART (231 vida restante, 169/177/202/233 según fabricante).
+/// NVMe: registro de salud del propio disco (Percentage Used, horas, datos escritos); el contador "Wear"
+/// de Windows a menudo se queda en 0. SATA: atributos SMART (231 vida restante, 169/177/202/233 según
+/// fabricante), emparejados con cada disco por horas encendido porque Windows recorta el modelo.
 fn disk_health() -> Result<ToolResult, String> {
     let _guard = BUSY.try_lock().map_err(|_| "Ya hay otra herramienta en marcha. Espera a que termine.".to_string())?;
     let out = ps::run(
-        r#"$smart=@{}
+        r#"$smart=@()
 try { foreach($f in Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictData -ErrorAction Stop) {
   $b=$f.VendorSpecific; $a=@{}
   for($i=2; $i+11 -lt $b.Count; $i+=12) { $id=[int]$b[$i]; if($id -eq 0){ continue }
-    $raw=[int64]$b[$i+5] + ([int64]$b[$i+6] -shl 8) + ([int64]$b[$i+7] -shl 16) + ([int64]$b[$i+8] -shl 24)
+    $raw=[int64]0; for($k=0; $k -lt 6; $k++){ $raw+=[int64]$b[$i+5+$k] -shl (8*$k) }
     $a["$id"]=@{ v=[int]$b[$i+3]; raw=$raw } }
-  $smart[$f.InstanceName]=$a } } catch {}
+  $smart+=[pscustomobject]@{ key=($f.InstanceName -replace '[^A-Za-z0-9]',''); attrs=$a; used=$false } } } catch {}
+$nv=$null
+try { Add-Type -ErrorAction Stop -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class NvmeLog {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateFile(string n, uint a, uint s, IntPtr p, uint c, uint f, IntPtr t);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(IntPtr h, uint code, byte[] i, int il, byte[] o, int ol, out int r, IntPtr ov);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static byte[] Smart(int disk) {
+    IntPtr h = CreateFile(new string((char)92, 2) + "." + (char)92 + "PhysicalDrive" + disk, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h == new IntPtr(-1)) return null;
+    try {
+      byte[] q = new byte[8 + 40 + 512];
+      BitConverter.GetBytes(50).CopyTo(q, 0);   // StorageDeviceProtocolSpecificProperty
+      BitConverter.GetBytes(0).CopyTo(q, 4);    // PropertyStandardQuery
+      BitConverter.GetBytes(3).CopyTo(q, 8);    // ProtocolTypeNvme
+      BitConverter.GetBytes(2).CopyTo(q, 12);   // NVMeDataTypeLogPage
+      BitConverter.GetBytes(2).CopyTo(q, 16);   // SMART / health log
+      BitConverter.GetBytes(40).CopyTo(q, 24);  // ProtocolDataOffset
+      BitConverter.GetBytes(512).CopyTo(q, 28); // ProtocolDataLength
+      byte[] o = new byte[q.Length]; int r;
+      if (!DeviceIoControl(h, 0x2D1400, q, q.Length, o, o.Length, out r, IntPtr.Zero)) return null;
+      byte[] log = new byte[512]; Array.Copy(o, 48, log, 0, 512); return log;
+    } finally { CloseHandle(h); }
+  }
+}
+"@; $nv=$true } catch {}
 $r=@()
 foreach($d in Get-PhysicalDisk) {
-  $o=[ordered]@{ name=$d.FriendlyName.Trim(); media=[string]$d.MediaType; bus=[string]$d.BusType; health=[string]$d.HealthStatus; size=[int64]$d.Size; wear=$null; temp=$null; hours=$null; life=$null; src='' }
-  try { $c=$d | Get-StorageReliabilityCounter -ErrorAction Stop; $o.wear=$c.Wear; $o.temp=$c.Temperature; $o.hours=$c.PowerOnHours } catch {}
-  $tok=($o.name -split '\s+')[-1]
-  foreach($k in $smart.Keys) { if($tok.Length -ge 4 -and $k -like "*$tok*") { $a=$smart[$k]
-    foreach($id in @('231','169','202','233','177')) { if($a.ContainsKey($id) -and $a[$id].v -gt 0 -and $a[$id].v -le 100) { $o.life=$a[$id].v; $o.src="SMART $id"; break } }
-    if(-not $o.temp -and $a.ContainsKey('194')) { $o.temp=[int]($a['194'].raw -band 0xFF) }
-    if(-not $o.hours -and $a.ContainsKey('9')) { $o.hours=$a['9'].raw } } }
-  if($null -eq $o.life -and $null -ne $o.wear) { $o.life=100-[int]$o.wear; $o.src='NVMe' }
+  $o=[ordered]@{ name=$d.FriendlyName.Trim(); media=[string]$d.MediaType; bus=[string]$d.BusType; health=[string]$d.HealthStatus; size=[int64]$d.Size; temp=$null; hours=$null; life=$null; written=$null; src='' }
+  $c=$null; try { $c=$d | Get-StorageReliabilityCounter -ErrorAction Stop; $o.temp=$c.Temperature; $o.hours=$c.PowerOnHours } catch {}
+  if($o.bus -eq 'NVMe') {
+    if($c -and $null -ne $c.Wear) { $o.life=100-[int]$c.Wear; $o.src='NVMe' }
+    if($nv) { $l=[NvmeLog]::Smart([int]$d.DeviceId)
+      if($l) { $o.life=100-[math]::Min(100,[int]$l[5]); $o.src='NVMe'
+        $k=[int]$l[1]+256*[int]$l[2]; if($k -gt 273){ $o.temp=$k-273 }
+        $o.written=[math]::Round([BitConverter]::ToUInt64($l,48)*512000/1e12,1)
+        $o.hours=[int64][BitConverter]::ToUInt64($l,128) } } }
+  else {
+    # Windows recorta el modelo en SMART y no dice a que disco pertenece: se empareja por horas encendido y, si no, por modelo.
+    $id=($o.name -replace '[^A-Za-z0-9]','')
+    $m=@($smart | Where-Object { -not $_.used -and $o.hours -and $_.attrs.ContainsKey('9') -and [math]::Abs($_.attrs['9'].raw - $o.hours) -le 1 })
+    if($m.Count -ne 1) { $m=@($smart | Where-Object { -not $_.used -and $_.key -match 'Prod(\w{6,})' -and $id.StartsWith(($_.key -replace '^.*?Prod','').Substring(0,[math]::Min(12,($_.key -replace '^.*?Prod','').Length))) }) }
+    if($m.Count -eq 1 -or ($m.Count -gt 1 -and -not $o.hours)) { $s=$m[0]; $s.used=$true; $a=$s.attrs
+      foreach($aid in @('231','169','202','233','177')) { if($a.ContainsKey($aid) -and $a[$aid].v -gt 0 -and $a[$aid].v -le 100) { $o.life=$a[$aid].v; $o.src="SMART $aid"; break } }
+      if($a.ContainsKey('194')) { $t=[int]($a['194'].raw -band 0xFF); if($t -gt 0 -and $t -lt 120){ $o.temp=$t } }
+      if($a.ContainsKey('9')) { $o.hours=$a['9'].raw }
+      if($a.ContainsKey('241') -and $o.name -match 'KINGSTON') { $o.written=[math]::Round($a['241'].raw*1.073741824/1000,1) } } }
   $r+=[pscustomobject]$o }
 ConvertTo-Json @($r) -Compress"#,
     )?;
@@ -373,6 +411,9 @@ ConvertTo-Json @($r) -Compress"#,
         if let Some(h) = d["hours"].as_i64().filter(|h| *h > 0) {
             parts.push(format!("{h} h encendido"));
         }
+        if let Some(tb) = d["written"].as_f64().filter(|w| *w > 0.0) {
+            parts.push(if tb >= 1.0 { format!("{tb:.1} TB escritos") } else { format!("{:.0} GB escritos", tb * 1000.0) });
+        }
         rows.push((format!("{} · {kind} {size}", d["name"].as_str().unwrap_or("Disco")), parts.join(" · ")));
     }
     if rows.is_empty() {
@@ -388,7 +429,7 @@ ConvertTo-Json @($r) -Compress"#,
     } else if missing {
         "Algún disco no informa su desgaste a Windows (pasa con ciertos modelos y adaptadores USB).".to_string()
     } else {
-        "Vida restante: 100% es nuevo. Un SSD sigue funcionando bien hasta cerca del 10%.".to_string()
+        "Vida restante: 100% es nuevo. Un SSD sigue funcionando bien hasta cerca del 10%; cuanto más bajo, más importante tener copia de seguridad.".to_string()
     };
     Ok(ToolResult { level, summary: summary.into(), rows, note })
 }
