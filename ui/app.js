@@ -304,7 +304,7 @@ $("#pp-apply").addEventListener("click", async () => {
   if (!ids.length) return toast("No hay ajustes marcados");
   const risky = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter((t) => t.confirm);
   if (risky.length && !(await ask("Ajustes de riesgo alto", risky.map((t) => `• ${t.name}\n  ${t.warning}`).join("\n\n"), "Aplicar igualmente", true))) return;
-  if (!state.bench?.before && await ask("Mide tu PC antes de optimizar", "Así podrás ver la diferencia real después. Tarda unos 20 segundos.", "Medir primero", false, "Optimizar sin medir")) {
+  if (!state.bench?.before && await ask("Mide tu PC antes de optimizar", "Así podrás ver la diferencia real después, FPS incluidos. Tarda unos 30 segundos.", "Medir primero", false, "Optimizar sin medir")) {
     await runBench("before");
   }
   state.busy = true;
@@ -333,13 +333,15 @@ $("#pp-apply").addEventListener("click", async () => {
     if (explorer) { await invoke("restart_explorer"); log("[ OK ] Explorador reiniciado", "ok"); }
     log(`<b>Listo.</b> ${ids.length - fails} ajustes aplicados${fails ? `, ${fails} con errores` : ""}.`, "info");
     if (ids.length > fails) {
-      await invoke("bench_mark", { profile: state.selectedProfile || "", reboot }).catch(() => {});
+      await invoke("bench_mark", { profile: state.selectedProfile || "" }).catch(() => {});
       await loadBench();
     }
-    if (!reboot && state.bench?.after_due && await ask("Mide el después", "Ya está optimizado. ¿Medimos tu PC otra vez para ver la diferencia? Tarda unos 20 segundos.", "Medir ahora", false, "Más tarde")) {
-      await runBench("after");
-    }
-    if (reboot) {
+    if (state.bench?.before && ids.length > fails) {
+      log("Al reiniciar, Optimaizer se abrirá solo y medirá el después (FPS incluidos).", "info");
+      if (await ask("Reiniciar y medir el después", `${reboot ? "Algunos cambios solo surten efecto tras reiniciar. " : ""}Al volver a entrar en Windows, Optimaizer se abrirá solo y medirá tu PC para enseñarte la diferencia. ¿Reiniciar ahora? (en 10 segundos — guarda tu trabajo)`, "Reiniciar", false, "Más tarde")) {
+        invoke("bench_reboot_and_measure").catch((e) => toast("No se pudo reiniciar: " + e, true));
+      }
+    } else if (reboot) {
       log("Algunos cambios necesitan reiniciar el equipo.", "info");
       if (state.bench?.before) log("Al volver a abrir Optimaizer tras reiniciar se medirá el después automáticamente.", "info");
       if (await ask("Reinicio necesario", "Algunos cambios surten efecto tras reiniciar. ¿Reiniciar ahora? (en 10 segundos — guarda tu trabajo)", "Reiniciar")) invoke("reboot_now");
@@ -1104,6 +1106,8 @@ $("#upd-check")?.addEventListener("click", () => checkForUpdate(true));
 // ───────────────────────── prueba antes / después ─────────────────────────
 // [clave, nombre, unidad, mejor ("low" = menos es mejor), decimales]
 const BENCH_ROWS = [
+  ["fps_avg", "FPS · prueba de render", "FPS", "high", 0],
+  ["fps_low", "FPS · 1% más bajos", "FPS", "high", 0],
   ["boot_s", "Arranque de Windows", "s", "low", 1],
   ["stall_p99", "Cortes del procesador (p99)", "µs", "low", 0],
   ["stalls_s", "Cortes de más de 0,1 ms", "/s", "low", 1],
@@ -1119,6 +1123,9 @@ const BENCH_ROWS = [
 ];
 // Métricas que suelen valer 0: se suaviza para que 0 → 1 no cuente como "infinitamente mejor".
 const BENCH_FLOOR = { idle_cpu: 1, stalls_s: 1, stall_p99: 20 };
+// Margen de ruido: por debajo, el cambio se muestra como "≈". Los FPS varían algo entre pasadas aunque no cambie nada.
+const BENCH_NOISE = { fps_avg: 0.04, fps_low: 0.08 };
+const noiseOf = (k) => BENCH_NOISE[k] ?? 0.02;
 /** Diferencia real en % (−37% = bajó un 37%). */
 const benchDelta = (b, a) => (b == null || a == null || b === 0 ? null : (a - b) / b);
 const fmtNum = (v, d) => v == null ? "—" : Number(v).toLocaleString("es", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1134,7 +1141,7 @@ function benchGain(k, dir, b, a) {
 /** Índice Optimaizer: media geométrica de las mejoras (antes = 100). Cada medición pesa como mucho ×2,
  *  y los cortes por segundo (muy variables) no cuentan, para no inflar el resultado. */
 function benchIndex(b, a) {
-  const rs = BENCH_ROWS.filter(([k]) => k !== "stalls_s").map(([k, , , dir]) => benchGain(k, dir, b[k], a[k])).filter((g) => g != null).map((g) => Math.min(2, Math.max(0.5, 1 + g)));
+  const rs = BENCH_ROWS.filter(([k]) => k !== "stalls_s").map(([k, , , dir]) => { const g = benchGain(k, dir, b[k], a[k]); return g == null || Math.abs(g) > noiseOf(k) ? g : 0; }).filter((g) => g != null).map((g) => Math.min(2, Math.max(0.5, 1 + g)));
   return rs.length ? 100 * Math.exp(rs.reduce((s, r) => s + Math.log(r), 0) / rs.length) : null;
 }
 
@@ -1152,41 +1159,115 @@ function renderBench() {
   if (!st) { el.innerHTML = `<div class="muted">No se pudo leer la prueba de rendimiento.</div>`; return; }
   const b = st.before, a = st.after;
   if (!b) {
-    el.innerHTML = `<div class="bench-top"><div class="txt">Mide tu PC <b>antes</b> de optimizar y otra vez <b>después</b>: verás con números qué ha mejorado de verdad. Tarda unos 20 segundos.</div>
+    el.innerHTML = `<div class="bench-top"><div class="txt">Mide tu PC <b>antes</b> de optimizar y otra vez <b>después</b>: verás con números qué ha mejorado de verdad, FPS incluidos. Tarda unos 30 segundos.</div>
       <div class="acts"><button class="btn primary" data-bench="before">${icon("gauge")} Medir el antes</button></div></div>`;
   } else {
     const idx = a ? benchIndex(b, a) : null;
     const pct = idx != null ? idx - 100 : null;
     const msg = a ? "Comparación de tu PC antes y después de optimizar."
-      : st.waiting_reboot ? "Reinicia el PC y vuelve a abrir Optimaizer: medirá el después automáticamente."
+      : st.waiting_reboot ? "Reinicia el PC: al volver, Optimaizer se abrirá solo y medirá el después."
       : st.after_due ? "Ya optimizaste tu PC: mide el después para ver la diferencia."
-      : "Optimiza tu PC y vuelve aquí para medir el después.";
+      : "Optimiza tu PC: al reiniciar, Optimaizer medirá el después solo. También puedes medirlo ahora.";
     const head = idx != null
       ? `<div class="bench-index">Índice <b>${fmtNum(idx, 0)}</b><span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${fmtNum(pct, 1)}%</span></div>`
       : "";
     const rows = BENCH_ROWS.filter(([k]) => b[k] != null || a?.[k] != null).map(([k, name, unit, dir, d]) => {
       const g = a ? benchGain(k, dir, b[k], a[k]) : null;
-      const cls = g == null ? "same" : g > 0.02 ? "better" : g < -0.02 ? "worse" : "same";
+      const nz = noiseOf(k);
+      const cls = g == null ? "same" : g > nz ? "better" : g < -nz ? "worse" : "same";
       const dl = a ? benchDelta(b[k], a[k]) : null;
-      const ch = g == null || dl == null ? "—" : Math.abs(g) <= 0.02 ? "≈" : `${dl > 0 ? "+" : "−"}${fmtNum(Math.abs(dl) * 100, 0)}%`;
+      const ch = g == null || dl == null ? "—" : Math.abs(g) <= nz ? "≈" : `${dl > 0 ? "+" : "−"}${fmtNum(Math.abs(dl) * 100, 0)}%`;
       const u = unit ? ` ${unit}` : "";
       return `<div class="k" title="${esc(name)}">${esc(name)}</div><div class="n">${fmtNum(b[k], d)}${u}</div><div class="n">${a ? fmtNum(a[k], d) + u : "—"}</div><div class="n ${cls}">${ch}</div>`;
     }).join("");
     const when = (r) => new Date(r.at * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
     el.innerHTML = `<div class="bench-top">${head}<div class="txt">${esc(msg)}</div>
-        <div class="acts">${a || st.after_due ? `<button class="btn ${a ? "" : "primary"}" data-bench="after">${icon("gauge")} ${a ? "Medir de nuevo" : "Medir el después"}</button>` : ""}
+        <div class="acts">${st.waiting_reboot ? `<button class="btn primary" data-bench="reboot">${icon("gauge")} Reiniciar y medir</button>` : ""}
+        <button class="btn ${a || st.waiting_reboot ? "" : "primary"}" data-bench="after">${a ? icon("gauge") + " Medir de nuevo" : st.waiting_reboot ? "Medir ahora" : icon("gauge") + " Medir el después"}</button>
         <button class="btn link" data-bench="before">Empezar de cero</button></div></div>
       <div class="bench-table"><div class="h">Medición</div><div class="h n">Antes · ${when(b)}</div><div class="h n">${a ? "Después · " + when(a) : "Después"}</div><div class="h n">Cambio</div>${rows}</div>
-      <div class="bench-note">${b.applied ? `El antes se midió con ${b.applied} ajustes de Optimaizer ya aplicados. ` : ""}En verde lo que mejoró (más de un 2%). La CPU y la memoria casi no cambian con ajustes de Windows: sirven de referencia.</div>`;
+      <div class="bench-note">${b.applied ? `El antes se midió con ${b.applied} ajustes de Optimaizer ya aplicados. ` : ""}En verde lo que mejoró de verdad (más de un 2%; en FPS, más de un 4%, porque varían un poco entre pasadas). Los FPS salen de una escena 3D de Optimaizer sin límite de Hz: comparan tu PC consigo mismo, no un juego concreto. La CPU y la memoria casi no cambian con ajustes de Windows: sirven de referencia.</div>`;
   }
   el.querySelectorAll("[data-bench]").forEach((btn) => btn.addEventListener("click", async () => {
     const kind = btn.dataset.bench;
     if (kind === "before" && b && !(await ask("Empezar de cero", "Se borra la comparación actual y se mide tu PC como está ahora.", "Medir"))) return;
+    if (kind === "reboot") {
+      if (await ask("Reiniciar y medir", "El PC se reinicia en 10 segundos. Al volver a entrar en Windows, Optimaizer se abrirá solo y medirá el después. Guarda tu trabajo antes.", "Reiniciar")) {
+        invoke("bench_reboot_and_measure").catch((e) => toast("No se pudo reiniciar: " + e, true));
+      }
+      return;
+    }
     runBench(kind);
   }));
 }
 
-const BENCH_STEPS = [[0, "Leyendo el estado de Windows"], [2500, "Midiendo la carga en reposo"], [5500, "Midiendo cortes del procesador"], [11800, "Midiendo el procesador"], [15500, "Midiendo la memoria"]];
+const FPS_SECS = 10, FPS_WARM = 3, FPS_MS = (FPS_SECS + FPS_WARM) * 1000;
+const BENCH_STEPS = [[0, "Prueba de render · FPS"], ...[[0, "Leyendo el estado de Windows"], [2500, "Midiendo la carga en reposo"], [5500, "Midiendo cortes del procesador"], [11800, "Midiendo el procesador"], [15500, "Midiendo la memoria"]].map(([t, n]) => [t + FPS_MS, n])];
+
+const FPS_VS = "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
+// Escena propia: un campo de esferas y anillos con sombras suaves, por raymarching. Exige a la GPU como un juego.
+const FPS_FS = `precision highp float;uniform vec2 R;uniform float T;
+float obj(vec3 p){vec2 id=floor((p.xz+2.)/4.);vec3 q=p;q.xz=mod(q.xz+2.,4.)-2.;float h=.7+.4*sin(T*1.7+id.x*1.3+id.y*2.1);
+float s=length(q-vec3(0.,h,0.))-.7;float r=length(vec2(length(q.xz)-1.25,q.y-.15))-.12;return min(s,r);}
+float map(vec3 p){return min(obj(p),p.y);}
+vec3 nor(vec3 p){vec2 e=vec2(.001,0.);return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));}
+float march(vec3 o,vec3 d){float t=0.;for(int i=0;i<140;i++){float h=map(o+d*t);if(h<.0005*t||t>50.)break;t+=h;}return t;}
+float sha(vec3 o,vec3 d){float r=1.,t=.05;for(int i=0;i<48;i++){float h=map(o+d*t);r=min(r,8.*h/t);t+=clamp(h,.02,.4);if(h<.001||t>12.)break;}return clamp(r,0.,1.);}
+float ao(vec3 p,vec3 n){float o=0.,k=1.;for(int i=1;i<6;i++){float d=.08*float(i);o+=k*(d-map(p+n*d));k*=.6;}return clamp(1.-2.*o,0.,1.);}
+vec3 sky(vec3 d){return vec3(.02,.03,.07)+.07*max(d.y,0.);}
+vec3 lit(vec3 p,vec3 n,vec3 rd){vec3 l=normalize(vec3(.6,.8,.3)),l2=normalize(vec3(-.7,.5,-.4));
+float dif=max(dot(n,l),0.)*sha(p+n*.01,l),dif2=max(dot(n,l2),0.)*sha(p+n*.01,l2)*.35;float sp=pow(max(dot(reflect(rd,n),l),0.),32.);
+vec3 b=p.y<.01?vec3(.07,.09,.15)*(.6+.4*mod(floor(p.x)+floor(p.z),2.)):vec3(.18,.56,1.);return b*(.12+dif+dif2)*ao(p,n)+sp*.6;}
+void main(){vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;float a=T*.25;vec3 ta=vec3(T*.8,.6,0.);vec3 ro=ta+vec3(6.*sin(a),2.8,6.*cos(a));
+vec3 f=normalize(ta-ro),r=normalize(cross(vec3(0.,1.,0.),f)),u=cross(f,r);vec3 rd=normalize(uv.x*r+uv.y*u+1.6*f);
+float t=march(ro,rd);vec3 c=sky(rd);
+if(t<50.){vec3 p=ro+rd*t,n=nor(p);c=lit(p,n,rd);vec3 rr=reflect(rd,n);float t2=march(p+n*.02,rr);vec3 c2=sky(rr);
+if(t2<50.){vec3 p2=p+n*.02+rr*t2;c2=lit(p2,nor(p2),rr);}c=mix(c,c2,p.y<.01?.22:.4);c=mix(c,sky(rd),1.-exp(-.003*t*t));}
+gl_FragColor=vec4(pow(c,vec3(.4545)),1.);}`;
+
+/** Prueba de render: dibuja la escena a 1920×1080 sin límite de Hz. Cada fotograma espera a que la GPU termine
+ *  (readPixels), así se mide lo que tarda de verdad. Devuelve FPS medios y del 1% de fotogramas más lentos. */
+async function fpsTest(canvas, onTick) {
+  canvas.width = 1920; canvas.height = 1080;
+  const gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, powerPreference: "high-performance" });
+  if (!gl) return null;
+  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, FPS_VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FPS_FS)); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+  gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, "p");
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.viewport(0, 0, 1920, 1080);
+  gl.uniform2f(gl.getUniformLocation(pr, "R"), 1920, 1080);
+  const uT = gl.getUniformLocation(pr, "T"), px = new Uint8Array(4), times = [];
+  const t0 = performance.now();
+  let hudAt = t0, hudFrames = 0;
+  for (;;) {
+    // Bloques de ~40 ms: entre bloque y bloque la ventana se pinta y se ve la escena.
+    let last = performance.now();
+    const end = last + 40;
+    while (last < end) {
+      gl.uniform1f(uT, (last - t0) / 1000); // la escena avanza con el reloj: misma ruta para todos los PCs
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const now = performance.now();
+      if (now - t0 > FPS_WARM * 1000) times.push(now - last);
+      last = now; hudFrames++;
+    }
+    if (gl.isContextLost()) return null;
+    if (last - hudAt > 400) { onTick?.(hudFrames * 1000 / (last - hudAt)); hudAt = last; hudFrames = 0; }
+    if (last - t0 > FPS_MS) break;
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  if (times.length < 20) return null;
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  const sorted = [...times].sort((a, b) => a - b);
+  const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+  return { avg: Math.round(10000 / mean) / 10, low: Math.round(10000 / p99) / 10 };
+}
 
 /** Mide el antes o el después con una ventana de progreso; al terminar envía el resultado si hay permiso. */
 async function runBench(kind) {
@@ -1195,11 +1276,12 @@ async function runBench(kind) {
   const bg = document.createElement("div");
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="card glow modal bench-run"><h3>Midiendo tu PC · ${kind === "before" ? "antes" : "después"}</h3>
-    <div class="body">No uses el PC mientras tanto: el ratón, juegos o descargas cambian el resultado.</div>
+    <div class="body">No uses el PC mientras tanto: el ratón, juegos o descargas cambian el resultado. Tarda unos 30 segundos.</div>
+    <div class="fps-view"><canvas></canvas><div class="fps-hud"><b>—</b> FPS</div></div>
     <div class="meter"><div style="width:0%"></div></div>
     <ul class="steps">${BENCH_STEPS.map(([, t]) => `<li>${t}</li>`).join("")}</ul></div>`;
   document.body.appendChild(bg);
-  const t0 = performance.now(), total = 19000;
+  const t0 = performance.now(), total = FPS_MS + 19000;
   const tick = setInterval(() => {
     const t = performance.now() - t0;
     bg.querySelector(".meter div").style.width = Math.min(96, (t / total) * 100) + "%";
@@ -1207,17 +1289,24 @@ async function runBench(kind) {
     bg.querySelectorAll(".steps li").forEach((li, i) => { li.className = i < cur ? "done" : i === cur ? "now" : ""; });
   }, 200);
   try {
-    state.bench = await invoke("bench_run", { kind });
+    const hud = bg.querySelector(".fps-hud");
+    let fps = null;
+    try { fps = await fpsTest(bg.querySelector("canvas"), (f) => { hud.innerHTML = `<b>${fmtNum(f, 0)}</b> FPS`; }); } catch { fps = null; }
+    hud.innerHTML = fps ? `Media <b>${fmtNum(fps.avg, 0)}</b> FPS · 1% más bajos <b>${fmtNum(fps.low, 0)}</b>` : "Prueba de render no disponible en este PC";
+    hud.classList.add("done");
+    state.bench = await invoke("bench_run", { kind, fpsAvg: fps?.avg ?? null, fpsLow: fps?.low ?? null });
     renderBench();
     if (state.bench.consent === true) invoke("bench_send", { kind, sys: state.sys }).catch(() => {});
     if (kind === "after" && state.bench.before && state.bench.after) {
       const idx = benchIndex(state.bench.before, state.bench.after);
       const B = state.bench.before, A = state.bench.after;
-      const best = BENCH_ROWS.map(([k, name, , dir]) => [name, benchGain(k, dir, B[k], A[k]), benchDelta(B[k], A[k]), dir])
-        .filter(([, g, dl]) => g != null && dl != null && g > 0.02).sort((x, y) => y[1] - x[1]).slice(0, 4);
+      const best = BENCH_ROWS.map(([k, name, , dir]) => [name, benchGain(k, dir, B[k], A[k]), benchDelta(B[k], A[k]), dir, k])
+        .filter(([, g, dl, , k]) => g != null && dl != null && g > noiseOf(k)).sort((x, y) => y[1] - x[1]).slice(0, 4);
+      const fpsDl = benchDelta(B.fps_avg, A.fps_avg);
+      const fpsTxt = fpsDl == null ? "" : `FPS: ${fmtNum(B.fps_avg, 0)} → ${fmtNum(A.fps_avg, 0)} (${Math.abs(fpsDl) <= noiseOf("fps_avg") ? "sin cambio apreciable" : (fpsDl >= 0 ? "+" : "−") + fmtNum(Math.abs(fpsDl) * 100, 1) + "%"}). `;
       showResult("Antes y después", {
         level: idx >= 100 ? "ok" : "warn",
-        summary: `Índice Optimaizer: 100 → ${fmtNum(idx, 0)} (${idx >= 100 ? "+" : ""}${fmtNum(idx - 100, 1)}%).`,
+        summary: `${fpsTxt}Índice Optimaizer: 100 → ${fmtNum(idx, 0)} (${idx >= 100 ? "+" : ""}${fmtNum(idx - 100, 1)}%).`,
         rows: best.map(([n, , dl, dir]) => [n, `${fmtNum(Math.abs(dl) * 100, 0)}% ${dir === "low" ? "menos" : "más"}`]),
         note: "Tienes el detalle completo en el Panel, en Antes y después.",
       });
@@ -1238,7 +1327,7 @@ async function benchOnStart() {
   const st = state.bench;
   if (!st || state.gameActive || document.querySelector(".modal-bg")) return;
   if (st.consent == null) return benchWelcome();
-  if (st.after_due && st.before && !st.after) runBench("after");
+  if (st.after_due && st.before) runBench("after");
 }
 
 function benchWelcome() {
@@ -1248,7 +1337,7 @@ function benchWelcome() {
     <div class="body">Antes de cambiar nada, medimos cómo está tu PC ahora. Cuando lo optimices lo volveremos a medir para que veas la diferencia real, con números.</div>
     <label class="consent"><input type="checkbox" id="consent-share" /><div><b>Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports</b>
       <span>Solo se envía tu hardware (CPU, GPU, RAM, Windows) y las mediciones, para demostrar que los ajustes funcionan. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.</span></div></label>
-    <div class="acts"><button class="btn ghost" data-a="0">Más tarde</button><button class="btn primary" data-a="1">${icon("gauge")} Medir ahora (~20 s)</button></div></div>`;
+    <div class="acts"><button class="btn ghost" data-a="0">Más tarde</button><button class="btn primary" data-a="1">${icon("gauge")} Medir ahora (~30 s)</button></div></div>`;
   document.body.appendChild(bg);
   bg.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]");
@@ -1326,13 +1415,16 @@ async function mockInvoke(cmd, args) {
     bench_status: () => (MOCK_BENCH.consent === undefined ? { consent: null } : MOCK_BENCH),
     bench_consent: () => { MOCK_BENCH.consent = args.allow; },
     bench_run: async () => {
-      await new Promise((r) => setTimeout(r, 4000));
+      await new Promise((r) => setTimeout(r, 3000));
       const r = { at: Date.now() / 1000, version: "0.2.5", applied: 0, cpu_single: 881, cpu_multi: 8720, mem_bw: 49.8, mem_lat: 72, stall_p99: 38, stall_max: 410, stalls_s: 6.2, idle_cpu: 4.1, ram_used: 7.9, processes: 236, services: 141, startup: 11, boot_s: 31.4, power_plan: "Equilibrado" };
-      if (args.kind === "before") { MOCK_BENCH.before = r; MOCK_BENCH.after = null; MOCK_BENCH.after_due = true; }
+      r.fps_avg = args.fpsAvg; r.fps_low = args.fpsLow;
+      MOCK_BENCH.after_due = false; MOCK_BENCH.waiting_reboot = false;
+      if (args.kind === "before") { MOCK_BENCH.before = r; MOCK_BENCH.after = null; }
       else MOCK_BENCH.after = { ...r, applied: 24, stall_p99: 17, stalls_s: 1.1, idle_cpu: 1.3, ram_used: 6.4, processes: 188, services: 118, startup: 4, boot_s: 19.8, cpu_single: 889, cpu_multi: 8870, power_plan: "Alto rendimiento" };
       return { ...MOCK_BENCH, consent: MOCK_BENCH.consent ?? false };
     },
-    bench_mark: () => { MOCK_BENCH.after_due = true; },
+    bench_mark: () => { if (MOCK_BENCH.before) MOCK_BENCH.waiting_reboot = true; },
+    bench_reboot_and_measure: () => { throw "Vista previa: no se reinicia."; },
     bench_send: () => null,
     check_update: () => null,
     get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()),

@@ -7,6 +7,8 @@ const MAX_BODY = 12_000;
 const hits = new Map(); // límite de envíos por IP (mejor esfuerzo: cada instancia lleva su cuenta)
 
 const METRICS = {
+  fps_avg: ["FPS · media (prueba de render)", "FPS", "high", 0, 100000],
+  fps_low: ["FPS · 1% más bajos", "FPS", "high", 0, 100000],
   boot_s: ["Arranque de Windows", "s", "low", 0, 600],
   stall_p99: ["Cortes del procesador (p99)", "µs", "low", 0, 100000],
   stalls_s: ["Cortes > 0,1 ms", "/s", "low", 0, 100000],
@@ -27,7 +29,7 @@ function validResult(r) {
   if (!r || typeof r !== "object") return false;
   for (const [k, [, , , lo, hi]] of Object.entries(METRICS)) {
     const v = r[k];
-    if (v == null && k === "boot_s") continue;
+    if (v == null && (k === "boot_s" || k === "fps_avg" || k === "fps_low")) continue; // opcionales
     if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) return false;
   }
   return true;
@@ -43,9 +45,10 @@ function rows(after, before) {
     let change = "";
     if (a != null && b) {
       const d = (a - b) / b;
-      const better = dir === "low" ? d < -0.02 : d > 0.02;
-      const worse = dir === "low" ? d > 0.02 : d < -0.02;
-      change = Math.abs(d) <= 0.02 ? " ≈" : ` ${better ? "🟢" : worse ? "🟠" : ""} ${d > 0 ? "+" : "−"}${Math.abs(d * 100).toFixed(0)}%`;
+      const nz = { fps_avg: 0.04, fps_low: 0.08 }[k] ?? 0.02; // margen de ruido
+      const better = dir === "low" ? d < -nz : d > nz;
+      const worse = dir === "low" ? d > nz : d < -nz;
+      change = Math.abs(d) <= nz ? " ≈" : ` ${better ? "🟢" : worse ? "🟠" : ""} ${d > 0 ? "+" : "−"}${Math.abs(d * 100).toFixed(0)}%`;
     }
     return `**${name}:** ${fmt(b, unit)} → ${fmt(a, unit)}${change}`;
   }).filter(Boolean).join("\n");

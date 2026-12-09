@@ -45,6 +45,9 @@ pub struct Medicion {
     /// Duración del último arranque de Windows (s), si Windows la registró.
     pub boot_s: Option<f64>,
     pub power_plan: String,
+    /// Prueba de render (WebGL en segundo plano, sin límite de Hz): FPS medios y del 1% más lento.
+    pub fps_avg: Option<f64>,
+    pub fps_low: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -59,6 +62,9 @@ pub struct Store {
     /// Si el perfil pidió reinicio, momento (unix) desde el que hay que haber reiniciado.
     pub pending_since: Option<u64>,
     pub profile: Option<String>,
+    /// Hay una tarea de Windows que abrirá Optimaizer al iniciar sesión para medir el después.
+    #[serde(default)]
+    pub task: bool,
 }
 
 fn file() -> PathBuf {
@@ -230,7 +236,7 @@ fn round(v: f64, d: i32) -> f64 {
     (v * m).round() / m
 }
 
-fn measure(version: &str) -> Medicion {
+fn measure(version: &str, fps: (Option<f64>, Option<f64>)) -> Medicion {
     let state: Value = ps::run(STATE_PS).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     // Reposo: sin nuestra propia carga, cuánto CPU consume el resto del PC.
     win::cpu_usage();
@@ -264,6 +270,8 @@ fn measure(version: &str) -> Medicion {
         startup: startup::list().iter().filter(|s| s.enabled).count() as u32,
         boot_s: state["boot_ms"].as_f64().filter(|b| *b > 0.0).map(|b| round(b / 1000.0, 1)),
         power_plan: state["power_plan"].as_str().unwrap_or("").to_string(),
+        fps_avg: fps.0.filter(|v| v.is_finite() && *v > 0.0).map(|v| round(v, 1)),
+        fps_low: fps.1.filter(|v| v.is_finite() && *v > 0.0).map(|v| round(v, 1)),
     }
 }
 
@@ -281,6 +289,7 @@ pub fn status() -> Value {
         "after_due": due,
         "waiting_reboot": s.pending_after && !due,
         "profile": s.profile,
+        "uptime_s": uptime_s(),
     })
 }
 
@@ -290,15 +299,40 @@ pub fn set_consent(allow: bool) -> Result<(), String> {
     save(&s)
 }
 
-/// Mide y guarda. `kind` = "before" o "after". Devuelve el estado actualizado.
-pub fn run(kind: &str, version: &str) -> Result<Value, String> {
+/// Bloqueo entre procesos: si Optimaizer se abrió dos veces (a mano y solo tras reiniciar), mide solo uno.
+struct RunLock(PathBuf);
+impl RunLock {
+    fn take() -> Result<Self, String> {
+        let p = tweaks::data_dir().join("bench.lock");
+        let stale = std::fs::metadata(&p)
+            .and_then(|m| m.modified())
+            .map(|t| t.elapsed().map_or(true, |e| e > Duration::from_secs(180)))
+            .unwrap_or(false);
+        if stale {
+            let _ = std::fs::remove_file(&p);
+        }
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|_| "Ya se está midiendo.".to_string())?;
+        Ok(RunLock(p))
+    }
+}
+impl Drop for RunLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Mide y guarda. `kind` = "before" o "after". `fps` = resultado de la prueba de render de la interfaz.
+pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>)) -> Result<Value, String> {
     let _g = BUSY.try_lock().map_err(|_| "Ya se está midiendo.".to_string())?;
-    let r = measure(version);
+    let _lock = RunLock::take()?;
+    let r = measure(version, fps);
     let mut s = load();
     match kind {
         "before" => {
             s.before = Some(r);
             s.after = None;
+            s.pending_after = false;
+            s.pending_since = None;
         }
         _ => {
             if s.before.is_none() {
@@ -310,19 +344,66 @@ pub fn run(kind: &str, version: &str) -> Result<Value, String> {
         }
     }
     save(&s)?;
+    unschedule_after();
     Ok(status())
 }
 
-/// Tras aplicar un perfil: el "después" se medirá al volver a abrir (y tras reiniciar si hace falta).
-pub fn mark_applied(profile: &str, needs_reboot: bool) -> Result<(), String> {
+/// Tras aplicar cualquier ajuste: el "después" se mide en el siguiente arranque de Windows
+/// (así cuentan también los cambios que solo surten efecto al reiniciar). `profile` vacío = ajuste suelto.
+pub fn mark_applied(profile: &str) -> Result<(), String> {
     let mut s = load();
     if s.before.is_none() {
         return Ok(());
     }
     s.pending_after = true;
-    s.profile = Some(profile.to_string());
-    s.pending_since = if needs_reboot { Some(now()) } else { None };
+    if !profile.is_empty() {
+        s.profile = Some(profile.to_string());
+    }
+    s.pending_since = Some(now());
+    let schedule = !s.task;
+    s.task = true;
+    save(&s)?;
+    if schedule {
+        // En segundo plano: registrar la tarea tarda un segundo y no debe frenar el ajuste.
+        std::thread::spawn(|| {
+            if schedule_after().is_err() {
+                let mut s = load();
+                s.task = false;
+                let _ = save(&s);
+            }
+        });
+    }
+    Ok(())
+}
+
+const TASK: &str = "Optimaizer - medir el despues";
+
+/// Abre Optimaizer al iniciar sesión, con permisos de administrador y sin aviso, para medir el después
+/// tras reiniciar. La tarea se borra en cuanto se mide el después (o al empezar de cero).
+pub fn schedule_after() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$u = (Get-CimInstance Win32_ComputerSystem).UserName; if (-not $u) {{ $u = \"$env:USERDOMAIN\\$env:USERNAME\" }}\n\
+         $a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--medir-despues'\n\
+         $t = New-ScheduledTaskTrigger -AtLogOn -User $u; $t.Delay = 'PT1M'\n\
+         $p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest\n\
+         $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)\n\
+         Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null\n'ok'"
+    );
+    ps::run(&script).map_err(|e| format!("No se pudo programar la medición tras reiniciar: {e}"))?;
+    let mut s = load();
+    s.task = true;
     save(&s)
+}
+
+pub fn unschedule_after() {
+    let _ = ps::exec("schtasks.exe", &["/delete", "/tn", TASK, "/f"]);
+    let mut s = load();
+    if s.task {
+        s.task = false;
+        let _ = save(&s);
+    }
 }
 
 /// Envía el resultado al equipo (solo con permiso). Datos anónimos: hardware y métricas.

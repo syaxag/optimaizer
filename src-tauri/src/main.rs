@@ -39,7 +39,11 @@ async fn get_tweak_status() -> Result<Value, String> {
 
 #[tauri::command]
 async fn apply_tweak(id: String) -> Result<tweaks::ApplyResult, String> {
-    bg(move || tweaks::apply(&id)).await
+    let r = bg(move || tweaks::apply(&id)).await?;
+    if r.ok {
+        let _ = bench::mark_applied(""); // el "después" se medirá tras el próximo reinicio
+    }
+    Ok(r)
 }
 
 #[tauri::command]
@@ -285,14 +289,21 @@ fn bench_consent(allow: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn bench_run(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
+async fn bench_run(app: tauri::AppHandle, kind: String, fps_avg: Option<f64>, fps_low: Option<f64>) -> Result<Value, String> {
     let version = app.package_info().version.to_string();
-    bg(move || bench::run(&kind, &version)).await?
+    bg(move || bench::run(&kind, &version, (fps_avg, fps_low))).await?
 }
 
 #[tauri::command]
-fn bench_mark(profile: String, reboot: bool) -> Result<(), String> {
-    bench::mark_applied(&profile, reboot)
+fn bench_mark(profile: String) -> Result<(), String> {
+    bench::mark_applied(&profile)
+}
+
+/// Reinicia el PC y deja programado abrir Optimaizer al volver para medir el después.
+#[tauri::command]
+async fn bench_reboot_and_measure() -> Result<(), String> {
+    bg(bench::schedule_after).await??;
+    ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", "Optimaizer: reiniciando para medir el después"]).map(|_| ())
 }
 
 #[tauri::command]
@@ -388,6 +399,7 @@ fn main() {
             bench_consent,
             bench_run,
             bench_mark,
+            bench_reboot_and_measure,
             bench_send,
             updates::app_version,
             updates::check_update,
