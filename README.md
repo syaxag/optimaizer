@@ -4,14 +4,14 @@
 
 # Optimaizer
 
-**El optimizador gratuito y de código abierto para jugar mejor en Windows 10/11.**
+**El optimizador gratuito para jugar mejor en Windows 10/11.**
 Sin anuncios, sin telemetría, sin versión de pago. Todo se puede deshacer.
 
 Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.instagram.com/rycerz_esports/)**
 
 [![Descargar](https://img.shields.io/github/v/release/syaxag/optimaizer?label=Descargar&style=for-the-badge&color=00e5a0)](https://github.com/syaxag/optimaizer/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Rycerz%20eSports-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/NHBNk6B5Q)
-[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-lightgrey?style=for-the-badge)](LICENSE)
+[![Licencia](https://img.shields.io/badge/licencia-todos%20los%20derechos%20reservados-lightgrey?style=for-the-badge)](LICENSE)
 
 <img src="docs/screenshots/panel.png" width="860" alt="Panel de Optimaizer">
 
@@ -138,7 +138,7 @@ Cada cambio guarda tu valor original. Puedes **revertir ajustes uno a uno o todo
 - **No toca archivos de juegos ni antitrampas**: no hay riesgo para tu cuenta.
 - **No envía datos a ningún sitio.** No hay telemetría ni cuentas. Lo único que consulta es si hay una versión nueva en GitHub.
 - **Actualizaciones firmadas**: la app solo instala actualizaciones firmadas con la clave del proyecto.
-- Código abierto bajo licencia MIT: puedes leer cada línea.
+- Código a la vista en GitHub: puedes leer cada línea de lo que hace.
 
 ---
 
@@ -151,7 +151,7 @@ Optimaizer es de la comunidad y crece con lo que nos contéis. **Cualquier aport
 - 📊 **¿Mediste FPS antes y después?** Compártelo: los datos reales nos ayudan a quitar lo que no sirve y a reforzar lo que sí.
 - 🧠 **¿Sabes dónde está XMP/TPM en tu placa y no la tenemos?** Cuéntanoslo y la añadimos a la guía de BIOS.
 - ⭐ **Dale una estrella al repo** y pásaselo a tu equipo: así llega a más gente.
-- 🛠️ **¿Programas?** Los *pull requests* son bienvenidos (mira la sección de abajo).
+- 🛠️ **¿Programas?** Los *pull requests* son bienvenidos: herramientas nuevas, arreglos, guías de BIOS… Lee antes [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Contacto
 
@@ -207,6 +207,15 @@ El script sube el número de versión, compila, **firma la actualización** con 
 
 ## Licencia
 
-MIT. Algunos ajustes se basan en proyectos MIT (ver [NOTICE.md](NOTICE.md)). De proyectos GPL solo usamos la investigación y los hechos técnicos (rutas de registro, GUIDs), nunca su código. Fuente Chakra Petch bajo licencia OFL.
+**© 2026 Syax ([@syaxag](https://github.com/syaxag)), en colaboración con Rycerz eSports. Todos los derechos reservados.**
+
+Optimaizer es gratis de usar, pero no es de código abierto: el código está aquí para que puedas revisarlo y proponer mejoras, **no para copiarlo, redistribuirlo ni publicarlo con otro nombre**. Ver [LICENSE](LICENSE).
+
+- El nombre **Optimaizer**, su logo y la marca **Rycerz eSports** no se pueden usar en otras apps ni versiones modificadas: [TRADEMARKS.md](TRADEMARKS.md).
+- Para aportar (herramientas, arreglos, guías): [CONTRIBUTING.md](CONTRIBUTING.md). Todos los cambios los aprueba el titular.
+- Solo las versiones publicadas aquí están firmadas: la app instalada rechaza cualquier actualización que no venga de este repositorio.
+- Las versiones 0.1.0 y 0.2.0 se publicaron con licencia MIT.
+
+Algunos ajustes se basan en proyectos MIT (ver [NOTICE.md](NOTICE.md)). De proyectos GPL solo usamos la investigación y los hechos técnicos (rutas de registro, GUIDs), nunca su código. Fuente Chakra Petch bajo licencia OFL.
 
 <div align="center"><sub>Hecho con 💚 para la comunidad · Optimaizer × Rycerz eSports</sub></div>

@@ -43,7 +43,9 @@
         "installMode": "perMachine",
         "installerIcon": "icons/icon.ico"
       }
-    }
+    },
+    "licenseFile": "../LICENSE",
+    "copyright": "© 2026 Syax (github.com/syaxag). Todos los derechos reservados. En colaboración con Rycerz eSports."
   },
   "plugins": {
     "updater": {

@@ -1,21 +1,55 @@
-MIT License
+OPTIMAIZER - LICENCIA DE USO
+Copyright (c) 2026 Syax (github.com/syaxag). Todos los derechos reservados.
+Desarrollado en colaboración con Rycerz eSports.
 
-Copyright (c) 2026 Optimaizer contributors
+Optimaizer es gratuito, pero NO es software libre ni de código abierto. El código
+está publicado para que puedas revisarlo y proponer mejoras, no para copiarlo.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. LO QUE SÍ PUEDES HACER
+   a) Descargar Optimaizer desde sus canales oficiales (github.com/syaxag/optimaizer
+      y los canales de Rycerz eSports) e instalarlo y usarlo gratis en tus equipos,
+      personales, de tu equipo o de tu club.
+   b) Leer y estudiar el código fuente.
+   c) Hacer un fork en GitHub y modificar el código con el único fin de proponer
+      cambios (pull requests) a este repositorio, siguiendo CONTRIBUTING.md.
+   d) Compartir el enlace oficial de descarga.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. LO QUE NO PUEDES HACER sin permiso por escrito del titular
+   a) Redistribuir Optimaizer o sus ejecutables, modificados o no, fuera de los
+      canales oficiales.
+   b) Publicar, distribuir o vender versiones modificadas o derivadas, ni la app
+      con otro nombre.
+   c) Usar el código, o partes importantes de él, en otro programa o producto.
+   d) Cobrar por Optimaizer, por acceder a él o por instalarlo.
+   e) Quitar o cambiar los avisos de autoría y de copyright, esta licencia o las
+      menciones a la colaboración con Rycerz eSports.
+   f) Usar los nombres "Optimaizer" o "Rycerz eSports", sus logotipos o el icono
+      de la app de una forma que haga pensar que algo es oficial o que cuenta con
+      su apoyo (ver TRADEMARKS.md).
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. APORTES
+   Al enviar un aporte (pull request, parche o código en un issue) confirmas que
+   es obra tuya o que tienes derecho a enviarlo, y concedes al titular una licencia
+   mundial, gratuita, perpetua, irrevocable y transferible para usarlo, modificarlo,
+   distribuirlo y sublicenciarlo como parte de Optimaizer. Tu nombre puede aparecer
+   en los créditos. Aportar no te da derechos sobre el resto del proyecto.
+
+4. COMPONENTES DE TERCEROS
+   Algunas partes tienen su propia licencia (ver NOTICE.md, ui/fonts/OFL.txt y las
+   licencias de las dependencias). Esas licencias se siguen aplicando a esas partes.
+
+5. VERSIONES ANTERIORES
+   Las versiones 0.1.0 y 0.2.0 se publicaron con licencia MIT y las copias de esas
+   versiones la conservan. Todo lo publicado desde la versión 0.2.1 se rige por esta
+   licencia.
+
+6. SIN GARANTÍA
+   Optimaizer se entrega "tal cual", sin garantías de ningún tipo. El titular no
+   responde de daños derivados de su uso. Todos los cambios se pueden deshacer
+   desde la sección Respaldo de la app.
+
+7. FIN DEL PERMISO
+   Si incumples esta licencia, pierdes automáticamente el permiso para usar el
+   código fuente y distribuir la app.
+
+Permisos y contacto: Discord syax.ag o https://github.com/syaxag/optimaizer/issues

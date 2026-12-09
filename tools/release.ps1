@@ -26,6 +26,8 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "La versión debe tener el for
 if (-not (Test-Path $key)) { throw "No encuentro la clave de firma en $key" }
 $current = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
 if ([version]$Version -le [version]$current) { throw "La versión $Version debe ser mayor que la actual ($current)" }
+& (Join-Path $PSScriptRoot "comprobar-marca.ps1")
+if ($LASTEXITCODE -ne 0) { throw "No se publica: la identidad de Optimaizer ha cambiado" }
 if (-not $NoPublish -and (git status --porcelain)) {
   Write-Host "Hay cambios sin guardar; se incluirán en el commit de la versión $Version." -ForegroundColor Yellow
 }

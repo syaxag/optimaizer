@@ -1,0 +1,15 @@
+# Ningún cambio entra en main sin la aprobación de @syaxag.
+*                           @syaxag
+
+# Identidad del proyecto (ver CONTRIBUTING.md): solo la cambia el titular.
+/LICENSE                    @syaxag
+/TRADEMARKS.md              @syaxag
+/NOTICE.md                  @syaxag
+/CONTRIBUTING.md            @syaxag
+/app-icon.*                 @syaxag
+/ui/logo.svg                @syaxag
+/ui/index.html              @syaxag
+/src-tauri/icons/           @syaxag
+/src-tauri/tauri.conf.json  @syaxag
+/tools/                     @syaxag
+/.github/                   @syaxag

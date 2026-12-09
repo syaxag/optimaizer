@@ -1,8 +1,9 @@
 {
   "name": "optimaizer",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "version": "0.2.0",
-  "description": "Optimizador gratuito y open source para Windows 10/11 y juegos",
+  "description": "Optimizador gratuito para Windows 10/11 y juegos",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
