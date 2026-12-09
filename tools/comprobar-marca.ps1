@@ -71,3 +71,4 @@ if ($fallos.Count) {
   exit 1
 }
 Write-Host "Marca intacta: nombre, logo, licencia, colaboración con Rycerz eSports y actualizaciones firmadas." -ForegroundColor Green
+exit 0
