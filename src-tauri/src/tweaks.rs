@@ -189,6 +189,23 @@ fn to_regvalue(kind: &str, value: &Value) -> Result<RegValue, String> {
     }
 }
 
+/// `true` si todos los valores de registro de un ajuste están puestos. Rápido (sin PowerShell): se usa al abrir,
+/// antes de pintar la ventana, para saber si las animaciones de Windows las apagó Optimaizer.
+pub fn reg_tweak_on(id: &str) -> bool {
+    let cat = catalog();
+    let Some(t) = cat.tweaks.iter().find(|t| t.id == id) else { return false };
+    let mut any = false;
+    for a in &t.actions {
+        if let Action::Reg { path, name, kind, value } = a {
+            if !reg_matches(path, name, kind, value) {
+                return false;
+            }
+            any = true;
+        }
+    }
+    any
+}
+
 fn reg_matches(path: &str, name: &str, kind: &str, value: &Value) -> bool {
     let current = read_raw(path, name);
     if value.is_null() {

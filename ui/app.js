@@ -18,7 +18,9 @@ function motionPref() {
   try {
     const v = localStorage.getItem(MOTION_KEY);
     if (v) return v === "reduce";
-    return matchMedia("(prefers-reduced-motion: reduce)").matches && localStorage.getItem(FX_OWN_KEY) !== "1";
+    // La app lo sabe desde antes de pintar (main.rs la avisa); la copia guardada sirve en la vista previa.
+    const fxOwn = typeof window.__OPTIMAIZER_FX__ === "boolean" ? window.__OPTIMAIZER_FX__ : localStorage.getItem(FX_OWN_KEY) === "1";
+    return matchMedia("(prefers-reduced-motion: reduce)").matches && !fxOwn;
   } catch { return false; }
 }
 document.documentElement.classList.toggle("reduce", motionPref());
@@ -27,7 +29,9 @@ function motionOK() {
 }
 /** Recuerda si el ajuste de efectos visuales de Optimaizer está puesto, para decidir el movimiento desde el arranque. */
 function syncMotion(status) {
-  try { localStorage.setItem(FX_OWN_KEY, status?.visual_fx?.state === "on" ? "1" : "0"); } catch {}
+  const on = status?.visual_fx?.state === "on";
+  window.__OPTIMAIZER_FX__ = on; // al aplicar o revertir el ajuste cambia en el momento
+  try { localStorage.setItem(FX_OWN_KEY, on ? "1" : "0"); } catch {}
   document.documentElement.classList.toggle("reduce", motionPref());
   if ($("#reduce-motion")) $("#reduce-motion").checked = !motionOK();
 }
@@ -136,7 +140,8 @@ function go(view) {
     sn.classList.toggle("hidden", !sub);
     sn.innerHTML = sub ? sub.map(([v, name, ic]) => `<button class="tab ${v === view ? "active" : ""}" role="tab" aria-selected="${v === view}" data-go="${v}">${icon(ic)} ${name}</button>`).join("") : "";
     $(".content").scrollTop = 0;
-    const top = ($(`.nav[data-group="${grp}"]`) || $(`.foot-link[data-go="${view}"]`))?.textContent.trim() || "";
+    const tb = $(`.nav[data-group="${grp}"]`) || $(`.foot-link[data-go="${view}"]`);
+    const top = tb?.textContent.trim() || tb?.getAttribute("aria-label") || "";
     $("#crumb").textContent = top; // la sub-pestaña ya se ve marcada justo debajo
     document.body.classList.toggle("team", view === "rycerz"); // colores de Rycerz eSports en su sección
     moveGlider();

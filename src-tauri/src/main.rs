@@ -535,6 +535,13 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        // Antes de pintar nada: si las animaciones de Windows las apagó Optimaizer («Efectos visuales en modo
+        // rendimiento»), la interfaz sigue animada desde el primer cuadro (ui/app.js: motionPref).
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("optimaizer-fx")
+                .js_init_script(format!("window.__OPTIMAIZER_FX__={};", tweaks::reg_tweak_on("visual_fx")))
+                .build(),
+        )
         .manage(updates::Pending(std::sync::Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             set_lang,

@@ -35,7 +35,7 @@ const HELP = {
   rycerz: { sel: "#view-rycerz .partner-hero", title: "Rycerz eSports",
     text: T("La colaboración con Rycerz eSports: el PC a punto para competir, sin nada que ponga en riesgo tu cuenta.") },
 };
-const TOUR_END = { sel: ".foot-links", title: T("Eso es todo"), text: T("Abajo a la izquierda están Rycerz eSports y «Acerca de», donde cambias el idioma y puedes repetir este recorrido. El botón «?» de cada sección explica esa parte.") };
+const TOUR_END = { sel: ".foot-links", title: T("Eso es todo"), text: T("Abajo a la izquierda están Rycerz eSports y el engranaje de «Acerca de», donde cambias el idioma y puedes repetir este recorrido. El botón «?» de cada sección explica esa parte.") };
 
 function tourSeen() {
   try { return !!localStorage.getItem(TOUR_KEY); } catch { return true; }
