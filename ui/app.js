@@ -88,6 +88,7 @@ function ask(title, body, okLabel = "Continuar", danger = false, cancelLabel = "
 
 // ───────────────────────── navegación ─────────────────────────
 const LOADERS = {
+  mediciones: () => { renderBench(); loadFpsGame(); },
   limpieza: () => state.scan.length ? renderClean() : scan(),
   inicio: loadStartup, juego: loadGame, respaldo: loadApplied, ajustes: renderTweaks,
   apps: loadBloat, herramientas: loadTools, rycerz: loadRycerz, drivers: loadDrivers, bios: loadBios,
@@ -522,7 +523,7 @@ function showNext({ done, failed, freed, auto }) {
     steps.push("Pulsa <b>Reiniciar y medir</b>: el PC se reinicia a los 10 segundos. Guarda antes lo que tengas abierto. Si prefieres reiniciar más tarde, pasará lo mismo en tu próximo reinicio.");
     steps.push("Entra en Windows como siempre. Al minuto, <b>Optimaizer se abre solo y sin pedirte permiso</b>: ya quedó programado al aplicar el perfil.");
     steps.push("Mide tu PC unos 35 segundos. <b>No abras nada ni muevas el ratón</b> mientras tanto, para que la comparación sea justa.");
-    steps.push("Al terminar verás el antes y el después en el Panel.");
+    steps.push("Al terminar verás el antes y el después en Mediciones.");
   } else if (needsReboot.length) {
     steps.push("Reinicia cuando te venga bien.");
   }
@@ -1363,6 +1364,82 @@ function benchIndex(b, a) {
   return rs.length ? 100 * Math.exp(rs.reduce((s, r) => s + Math.log(r), 0) / rs.length) : null;
 }
 
+// ───────────────────────── Mediciones: pasos guiados ─────────────────────────
+/** Cada paso: [hecho, título, explicación, botón opcional]. El primero sin hacer es el que toca ahora. */
+function benchGuide() {
+  const st = state.bench || {};
+  const b = !!st.before, a = !!st.after;
+  const optimized = a || !!st.pending_after;
+  const rebooted = a || !!st.after_due;
+  return [
+    [b, "Mide el antes", "Con tu PC como está ahora. Unos 35 segundos: no lo uses mientras."],
+    [optimized, "Optimiza", "Aplica un perfil en Optimizar.", `<button class="btn sm" data-go="perfiles">Ir a Optimizar</button>`],
+    [rebooted, "Reinicia", "Algunos ajustes solo se completan al reiniciar. Al minuto de entrar, Optimaizer se abre solo."],
+    [a, "Mide el después", "Se mide solo al abrirse tras reiniciar. Si no, pulsa «Medir el después». Verás qué mejoró y cuánto."],
+  ];
+}
+
+function fpsgGuide() {
+  const st = state.fpsg || {};
+  const hist = st.history || [];
+  const per = {};
+  hist.forEach((r) => (per[r.exe] = (per[r.exe] || 0) + 1));
+  const measured = hist.length > 0, compared = Object.values(per).some((n) => n > 1);
+  const busy = st.state === "waiting" || st.state === "recording";
+  const inGame = st.state === "recording" || (st.state === "waiting" && !!st.seen);
+  return [
+    [busy || measured, "Elige tu juego", "Pulsa «Medir en mi juego». Si no sale en la lista, escribe su .exe."],
+    [busy ? inGame : measured, "Entra en partida", "Abre el juego y empieza a jugar. Optimaizer te avisa cuando lo ve."],
+    [!busy && measured, "Pulsa Ctrl+Mayús+F10", "Se miden 60 segundos mientras juegas: un pitido al empezar y dos al acabar."],
+    [!busy && compared, "Optimiza y repite", "Tras optimizar y reiniciar, mide otra vez en la misma escena y compara."],
+  ];
+}
+
+function guideHtml(steps) {
+  const now = steps.findIndex((x) => !x[0]);
+  return steps.map(([done, t, d, act], i) =>
+    `<li class="${done ? "done" : i === now ? "now" : ""}"${i === now ? ' aria-current="step"' : ""}><b>${t}</b>${d}${i === now && act ? `<div>${act}</div>` : ""}</li>`).join("");
+}
+
+/** Resumen en el Panel: el último resultado de cada prueba y el siguiente paso. */
+function renderMeasSum() {
+  const el = $("#meas-sum");
+  if (!el) return;
+  const st = state.bench || {};
+  let bench = "Aún no has medido tu PC.";
+  if (st.before && st.after) {
+    const [B, A] = benchPair(st.before, st.after);
+    const idx = benchIndex(B, A);
+    const fpsDl = benchDelta(B.fps_avg, A.fps_avg);
+    bench = (idx == null ? "Comparación lista."
+      : `Índice <b>${fmtNum(idx, 0)}</b> <span class="${idx >= 100 ? "up" : "down"}">(${idx >= 100 ? "+" : ""}${fmtNum(idx - 100, 1)}%)</span>`)
+      + (fpsDl != null ? ` · FPS ${fmtNum(B.fps_avg, 0)} → <b>${fmtNum(A.fps_avg, 0)}</b>` : "");
+  } else if (st.before) bench = "Ya tienes el antes. Falta el después.";
+
+  const fg = state.fpsg || {};
+  const hist = fg.history || [];
+  const last = hist[hist.length - 1];
+  let fps = "Aún no has medido ningún juego.";
+  if (fg.state === "waiting" || fg.state === "recording") fps = `Midiendo ${esc(fg.exe || "tu juego")}…`;
+  else if (last) {
+    const first = hist.find((r) => r.exe === last.exe);
+    fps = `${esc(last.exe)}: <b>${fmtNum(last.avg_fps, 0)}</b> FPS de media` + (first !== last ? ` (la primera vez, ${fmtNum(first.avg_fps, 0)})` : "");
+  }
+
+  const nb = benchGuide().find((x) => !x[0]), nf = fpsgGuide().find((x) => !x[0]);
+  const next = nb ? `Antes y después: <b>${nb[1]}</b>` : nf ? `FPS en tus juegos: <b>${nf[1]}</b>` : "Lo tienes todo medido. Vuelve a medir cuando cambies algo.";
+  el.innerHTML = `<div><div class="k">Antes y después</div><div class="v">${bench}</div></div>
+    <div><div class="k">FPS en tus juegos</div><div class="v">${fps}</div></div>
+    <div class="next-step"><span>Siguiente paso · ${next}</span><button class="btn sm primary" data-go="mediciones">Ir a Mediciones</button></div>`;
+}
+
+function renderGuides() {
+  const bg = $("#bench-guide"), fg = $("#fpsg-guide");
+  if (bg) bg.innerHTML = guideHtml(benchGuide());
+  if (fg) fg.innerHTML = guideHtml(fpsgGuide());
+  renderMeasSum();
+}
+
 // ───────────────────────── FPS en tus juegos (PresentMon) ─────────────────────────
 /** Mide el juego real: se empieza a escuchar antes de abrirlo, en partida se pulsa Ctrl+Mayús+F10 y se miden 60 s. */
 const FPSG_NOISE = 0.05; // entre partidas los FPS varían algo: por debajo de un 5% no se marca como cambio
@@ -1393,6 +1470,7 @@ async function fpsGameCandidates() {
 
 async function renderFpsGame() {
   const el = $("#fpsgame"), st = state.fpsg;
+  renderGuides();
   if (st.state === "waiting" || st.state === "recording") {
     const rec = st.state === "recording";
     el.innerHTML = `<div class="bench-top"><div class="txt">${rec
@@ -1457,6 +1535,7 @@ async function loadBench() {
 function renderBench() {
   const el = $("#bench");
   if (!el) return;
+  renderGuides();
   const st = state.bench;
   if (!st) { el.innerHTML = `<div class="muted">No se pudo leer la prueba de rendimiento.</div>`; return; }
   const [b, a] = benchPair(st.before, st.after);
@@ -1624,7 +1703,7 @@ async function runBench(kind) {
   const bg = document.createElement("div");
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="card glow modal bench-run"><h3>Midiendo tu PC · ${kind === "before" ? "antes" : "después"}</h3>
-    <div class="body">No uses el PC mientras tanto: el ratón, juegos o descargas cambian el resultado. Tarda unos 35 segundos.</div>
+    <div class="body">Tarda unos 35 segundos. Para que valga: cierra juegos, navegador y descargas; si es un portátil, enchúfalo. <b>Mientras mide, no toques el ratón ni el teclado.</b></div>
     <div class="bench-wait" hidden>Esperando a que el PC esté en reposo (CPU al <b>—</b>)… <button class="btn sm">Medir ya</button></div>
     <div class="fps-view"><canvas></canvas><div class="fps-hud"><b>—</b> FPS</div></div>
     <div class="meter"><div style="width:0%"></div></div>
@@ -1663,9 +1742,9 @@ async function runBench(kind) {
         summary: `${fpsTxt}Índice Optimaizer: 100 → ${fmtNum(idx, 0)} (${idx >= 100 ? "+" : ""}${fmtNum(idx - 100, 1)}%).`,
         rows: best.map(([n, , dl, dir]) => [n, `${fmtNum(Math.abs(dl) * 100, 0)}% ${dir === "low" ? "menos" : "más"}`]),
         note: fpsDl != null && fpsDl < -noiseOf("fps_avg")
-          ? "Los FPS bajaron: suele pasar si al medir había programas cargando o descargando. Vuelve a medir el después desde el Panel con el PC en reposo; si siguen bajando, revierte los ajustes desde Respaldo."
-          : B.fps_avg == null && state.bench.before.fps_avg != null ? "La prueba de FPS mejoró en esta versión: pulsa Empezar de cero en el Panel para comparar los FPS."
-          : "Tienes el detalle completo en el Panel, en Antes y después.",
+          ? "Los FPS bajaron: suele pasar si al medir había programas cargando o descargando. Vuelve a medir el después desde Mediciones con el PC en reposo; si siguen bajando, revierte los ajustes desde Respaldo."
+          : B.fps_avg == null && state.bench.before.fps_avg != null ? "La prueba de FPS mejoró en esta versión: pulsa Empezar de cero en Mediciones para comparar los FPS."
+          : "Tienes el detalle completo en Mediciones.",
       });
     } else {
       toast(kind === "before" ? "Listo: ya tenemos tu antes. Optimiza y luego mide el después." : "Medición guardada.");

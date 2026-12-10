@@ -105,6 +105,7 @@
       <div class="nav-glider" id="nav-glider"></div>
       <div class="nav-label">Principal</div>
       <button class="nav active" data-view="panel"><svg class="i"><use href="#i-home" /></svg>Panel</button>
+      <button class="nav" data-view="mediciones"><svg class="i"><use href="#i-pulse" /></svg>Mediciones</button>
       <button class="nav" data-view="perfiles"><svg class="i"><use href="#i-gauge" /></svg>Optimizar</button>
       <button class="nav" data-view="juego"><svg class="i"><use href="#i-pad" /></svg>Modo Partida</button>
       <div class="nav-label">Ajustar</div>
@@ -160,17 +161,39 @@
           </div>
         </div>
 
-        <h2>Antes y después</h2>
-        <div id="bench" class="card bench"><div class="muted">Cargando…</div></div>
-
-        <h2>FPS en tus juegos</h2>
-        <div id="fpsgame" class="card bench"><div class="muted">Cargando…</div></div>
+        <h2>Tus mediciones</h2>
+        <div id="meas-sum" class="card meas-sum"><div class="muted">Cargando…</div></div>
 
         <h2>Tu equipo</h2>
         <div id="hw" class="grid cols4"><div class="card skeleton">Detectando hardware…</div></div>
 
         <h2>Qué te está quitando rendimiento</h2>
         <div id="diag" class="stack"></div>
+      </section>
+
+      <!-- MEDICIONES -->
+      <section id="view-mediciones" class="view">
+        <div class="view-head"><div>
+          <h1>Tus <em>mediciones</em></h1>
+          <p class="lead">Dos pruebas para ver con números si Optimaizer le sirve a tu PC. Sigue los pasos: el que toca ahora está resaltado.</p>
+        </div></div>
+
+        <h2>Antes y después</h2>
+        <p class="sect-sub">Una prueba de Optimaizer de unos 35 segundos: FPS en una escena 3D, procesador, memoria y cortes. Compara tu Windows antes y después de optimizar.</p>
+        <ol id="bench-guide" class="guide"></ol>
+        <div id="bench" class="card bench"><div class="muted">Cargando…</div></div>
+
+        <h2>FPS en tus juegos</h2>
+        <p class="sect-sub">Los FPS de tu juego de verdad, en tu partida. Es la prueba que más se parece a lo que vas a notar.</p>
+        <ol id="fpsg-guide" class="guide"></ol>
+        <div id="fpsgame" class="card bench"><div class="muted">Cargando…</div></div>
+
+        <h2>Para que la comparación sea justa</h2>
+        <div class="howto tips">
+          <div><span class="n">1</span><span><b>Lo mismo las dos veces</b>Mismo mapa o modo, misma calidad gráfica y misma resolución. Si cambias algo, ya no comparas Optimaizer.</span></div>
+          <div><span class="n">2</span><span><b>Nada de fondo</b>Cierra descargas, navegador y grabaciones. Si es un portátil, enchúfalo: con batería rinde menos.</span></div>
+          <div><span class="n">3</span><span><b>Menos de un 5% es ruido</b>Entre partidas los FPS varían un poco. Optimaizer solo marca en verde lo que supera esa variación.</span></div>
+        </div>
       </section>
 
       <!-- PERFILES -->
@@ -393,15 +416,10 @@
           </div>
         </div>
         <div id="applied-list" class="stack"></div>
-        <h2>¿Cómo medir si ganaste FPS?</h2>
-        <div class="howto">
-          <div><span class="n">1</span><span><b>Mide antes</b>Juega 2–3 min en la misma escena con CapFrameX o PresentMon. Anota FPS medio y 1% lows.</span></div>
-          <div><span class="n">2</span><span><b>Optimiza y reinicia</b>Aplica tu perfil y reinicia el equipo.</span></div>
-          <div><span class="n">3</span><span><b>Mide después</b>Misma escena. Los 1% lows (tirones) suelen mejorar más que el FPS medio.</span></div>
-        </div>
-        <div class="row gap">
-          <button class="btn sm" data-url="https://github.com/CXWorld/CapFrameX">Descargar CapFrameX</button>
-          <button class="btn sm" data-url="https://github.com/GameTechDev/PresentMon">Descargar PresentMon</button>
+        <h2>¿Cómo saber si ganaste FPS?</h2>
+        <div class="card row gap between">
+          <span class="muted">Optimaizer lo mide por ti, sin descargar nada: en <b>Mediciones</b> tienes la prueba de antes y después y la de FPS en tus juegos, paso a paso.</span>
+          <button class="btn sm" data-go="mediciones">Ir a Mediciones</button>
         </div>
       </section>
 

@@ -172,6 +172,8 @@ Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. P
 4. **Dónde viven las mediciones.** El Panel tiene hoy cinco bloques. Propongo una sección nueva «Mediciones» con las dos pruebas y su guía, y dejar en el Panel solo el resumen y el siguiente paso.
    - Dónde: `renderBench` y `renderFpsGame` en `ui/app.js`, `ui/index.html`.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** Elegiste la sección «Mediciones» (debajo de Panel en el menú). Cada prueba tiene cuatro pasos que se marcan solos según su estado real (hecho, el que toca ahora resaltado, pendiente), y el paso «Optimiza» lleva su botón. Debajo, «Para que la comparación sea justa». La ventana de medición pide cerrar juegos y navegador, enchufar el portátil y no tocar el ratón. En el Panel queda «Tus mediciones»: último resultado de cada prueba y el siguiente paso. Respaldo ya no manda a descargar CapFrameX ni PresentMon. Probado en la vista previa con estados simulados.
+
 ### 6.4 · Tutorial de bienvenida, opcional
 
 1. **Aparece una sola vez, al terminar la primera medición:** «¿Te enseño Optimaizer en un minuto?», con «Sí, enséñame» y «Ahora no».
