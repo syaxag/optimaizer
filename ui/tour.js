@@ -34,10 +34,12 @@ const HELP = {
     text: T("Optimaizer no hace overclock: te explica cómo hacerlo con las herramientas oficiales de tu marca, paso a paso, con el riesgo de cada cosa y cómo volver atrás.") },
   herramientas: { sel: "#view-herramientas .view-head", title: T("Herramientas"),
     text: T("Utilidades oficiales de Windows para comprobar y reparar el equipo, cada una con lo que hace y cuándo usarla.") },
+  apoyo: { sel: "#view-apoyo .view-head", title: T("Apoya Optimaizer"),
+    text: T("Optimaizer es gratis y lo seguirá siendo. Aquí puedes apoyarlo con un café si quieres, o ayudar sin gastar nada.") },
   rycerz: { sel: "#view-rycerz .partner-hero", title: "Rycerz eSports",
     text: T("La colaboración con Rycerz eSports: el PC a punto para competir, sin nada que ponga en riesgo tu cuenta.") },
 };
-const TOUR_END = { sel: ".foot-links", title: T("Eso es todo"), text: T("Abajo a la izquierda están Rycerz eSports y el engranaje de «Acerca de», donde cambias el idioma y puedes repetir este recorrido. El botón «?» de cada sección explica esa parte.") };
+const TOUR_END = { sel: ".foot-links", title: T("Eso es todo"), text: T("Abajo a la izquierda están Rycerz eSports, el corazón para apoyar Optimaizer y el engranaje de «Acerca de», donde cambias el idioma y puedes repetir este recorrido. El botón «?» de cada sección explica esa parte.") };
 
 function tourSeen() {
   try { return !!localStorage.getItem(TOUR_KEY); } catch { return true; }

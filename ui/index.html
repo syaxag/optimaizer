@@ -120,6 +120,7 @@
     </nav>
     <div class="foot-links">
       <button class="foot-link" data-view="rycerz" data-go="rycerz"><span class="i-team" aria-hidden="true"></span>Rycerz eSports</button>
+      <button class="foot-link icon support" data-go="apoyo" title="Apoya Optimaizer" aria-label="Apoya Optimaizer"><svg class="i"><use href="#i-heart" /></svg></button>
       <button class="foot-link icon" data-go="acerca" title="Acerca de" aria-label="Acerca de"><svg class="i"><use href="#i-cog" /></svg></button>
     </div>
     <div class="sidebar-foot" id="admin-state">…</div>
@@ -302,6 +303,7 @@
           <input id="tw-search" class="search" placeholder="Buscar ajuste…" />
         </div>
         <div class="tabs" id="tw-tabs"></div>
+        <div id="tw-filter" class="filters" role="radiogroup" aria-label="Filtrar por estado"></div>
         <div id="tw-intro" class="cat-intro"></div>
         <div id="tw-bulk" class="tw-bulk"></div>
         <div id="tw-list" class="stack"></div>
@@ -333,6 +335,7 @@
           </div>
           <button class="btn" id="startup-refresh">Actualizar</button>
         </div>
+        <div id="st-filter" class="filters" role="radiogroup" aria-label="Filtrar por estado"></div>
         <div id="startup-list" class="stack"></div>
       </section>
 
@@ -345,6 +348,7 @@
           </div>
           <button class="btn primary" id="bloat-remove" disabled>Quitar seleccionadas</button>
         </div>
+        <div id="bl-filter" class="filters" role="radiogroup" aria-label="Filtrar por estado"></div>
         <div id="bloat-list" class="stack"></div>
       </section>
 
@@ -452,6 +456,28 @@
       </section>
 
       <!-- ACERCA -->
+      <!-- APOYO -->
+      <section id="view-apoyo" class="view">
+        <div class="view-head"><div>
+          <h1>Apoya <em>Optimaizer</em></h1>
+          <p class="lead">Optimaizer es gratis y sin anuncios, y lo seguirá siendo. Si te ayudó, puedes apoyar su desarrollo: es voluntario y no desbloquea nada.</p>
+        </div></div>
+        <div class="card glow support-card" id="support-card" hidden>
+          <svg class="i"><use href="#i-coffee" /></svg>
+          <div>
+            <h3>Invítame un café</h3>
+            <p class="muted">Cada aporte, por pequeño que sea, ayuda a pagar el tiempo de probar cada ajuste en equipos reales y a sacar versiones nuevas.</p>
+          </div>
+          <div class="row gap wrap" id="support-links"></div>
+        </div>
+        <h2>Otras formas de ayudar, sin gastar nada</h2>
+        <div class="grid cols3 support-ways">
+          <div class="card"><svg class="i"><use href="#i-users" /></svg><h3>Compártelo</h3><p class="muted">Pásale Optimaizer a tus amigos o a tu equipo. Es lo que más ayuda a que crezca.</p></div>
+          <div class="card"><svg class="i"><use href="#i-pulse" /></svg><h3>Comparte tus mediciones</h3><p class="muted">Activa «Compartir mis resultados» en Acerca de: nos dice qué ajustes funcionan de verdad.</p><button class="btn sm" data-go="acerca">Ir a Acerca de</button></div>
+          <div class="card"><svg class="i"><use href="#i-warn" /></svg><h3>Avisa de fallos</h3><p class="muted">Si algo no va bien, cuéntanoslo en GitHub o en el Discord de Rycerz eSports.</p><button class="btn sm" data-url="https://github.com/syaxag/optimaizer/issues/new">Abrir un aviso</button></div>
+        </div>
+      </section>
+
       <section id="view-acerca" class="view">
         <div class="view-head"><div><h1>Acerca de <em>Optimaizer</em></h1></div></div>
         <div class="card glow community" style="margin-bottom:16px">
@@ -461,14 +487,6 @@
             <div class="ver-row"><span id="app-ver" class="muted">Versión</span><button class="btn sm" id="upd-check"><svg class="i"><use href="#i-refresh" /></svg>Buscar actualizaciones</button></div>
             <p class="muted" style="margin:0">El logo son tres personas unidas formando un círculo: cada una aporta una parte y juntas generan la energía del centro. Así se construye Optimaizer: jugadores que prueban, miden y comparten qué funciona de verdad, sin anuncios ni versiones de pago.</p>
           </div>
-        </div>
-        <div class="card support-card" id="support-card" hidden style="margin-bottom:16px">
-          <svg class="i"><use href="#i-heart" /></svg>
-          <div>
-            <h3>Apoya Optimaizer</h3>
-            <p class="muted">Optimaizer es gratis y sin anuncios, y lo seguirá siendo. Si te ayudó, puedes apoyar su desarrollo con lo que quieras: es voluntario y no desbloquea nada.</p>
-          </div>
-          <div class="row gap wrap" id="support-links"></div>
         </div>
         <div class="card row gap between" style="margin-bottom:16px">
           <span class="muted"><b>¿Primera vez?</b> Un recorrido de un minuto por cada parte de Optimaizer: qué hace y cuándo usarla.</span>

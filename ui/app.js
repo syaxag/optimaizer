@@ -64,12 +64,19 @@ const SUPPORT = {
 };
 function renderSupport() {
   const links = [];
-  if (SUPPORT.coffee) links.push(`<button class="btn primary sm" data-url="${esc(SUPPORT.coffee)}">${icon("coffee")} ${T("Invítame un café")}</button>`);
-  if (SUPPORT.paypal) links.push(`<button class="btn sm" data-url="${esc(SUPPORT.paypal)}">${icon("heart")} PayPal</button>`);
+  if (SUPPORT.coffee) links.push(`<button class="btn primary" data-url="${esc(SUPPORT.coffee)}">${icon("coffee")} Buy Me a Coffee</button>`);
+  if (SUPPORT.paypal) links.push(`<button class="btn" data-url="${esc(SUPPORT.paypal)}">${icon("heart")} PayPal</button>`);
   $("#support-links").innerHTML = links.join("");
   $("#support-card").hidden = !links.length;
 }
 renderSupport();
+/** Botones de filtro por estado: [valor, texto, cuántos]. Los vacíos se ocultan (menos «Todos» y el elegido). */
+const filters = { tw: "all", st: "all", bl: "all" };
+function filterBar(box, key, opts, redraw) {
+  box.innerHTML = opts.filter(([v, , n]) => n || v === "all" || v === filters[key]).map(([v, label, n]) =>
+    `<button class="fchip ${v === filters[key] ? "active" : ""}" role="radio" aria-checked="${v === filters[key]}" data-f="${v}">${label} <span class="cnt">${n}</span></button>`).join("");
+  box.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { filters[key] = b.dataset.f; redraw(); }));
+}
 const warnIcon = icon("warn");
 const fmtBytes = (b) => {
   if (!b) return "0 MB";
@@ -465,7 +472,8 @@ $("#pp-apply").addEventListener("click", async () => {
 
 // ───────────────────────── ajustes individuales ─────────────────────────
 function renderTabs() {
-  $("#tw-tabs").innerHTML = state.catalog.categories.map((c) => {
+  const all = state.catalog.tweaks, allOn = all.filter((t) => state.status[t.id]?.state === "on").length;
+  $("#tw-tabs").innerHTML = `<button class="tab ${state.tab === "all" ? "active" : ""}" data-tab="all">${icon("layers")} ${T("Todas")} <span class="cnt">${allOn}/${all.length}</span></button>` + state.catalog.categories.map((c) => {
     const items = state.catalog.tweaks.filter((t) => t.category === c.id);
     const on = items.filter((t) => state.status[t.id]?.state === "on").length;
     return `<button class="tab ${state.tab === c.id ? "active" : ""}" data-tab="${c.id}">${icon(CAT_ICON[c.id] || "sliders")} ${esc(c.name)} <span class="cnt">${on}/${items.length}</span></button>`;
@@ -477,10 +485,22 @@ function renderTweaks() {
   if (!state.catalog) return;
   renderTabs();
   const q = $("#tw-search").value.trim().toLowerCase();
-  const items = state.catalog.tweaks.filter((t) => (q ? (t.name + t.description).toLowerCase().includes(q) : t.category === state.tab));
-  $("#tw-intro").textContent = q ? T("Resultados para \"{q}\" en todas las categorías.", { q }) : CAT_HELP[state.tab] || "";
-  const safe = q ? [] : safePending(state.tab);
-  const total = q ? 0 : state.catalog.tweaks.filter((t) => t.category === state.tab && t.risk === "bajo" && t.level >= 1 && !tweakSupported(t)).length;
+  const scope = state.catalog.tweaks.filter((t) => (q ? (t.name + t.description).toLowerCase().includes(q) : state.tab === "all" || t.category === state.tab));
+  // Estado de cada ajuste para el filtro: activado, desactivado, recomendado sin activar o no disponible en este PC.
+  const kind = (t) => {
+    const st = state.status[t.id]?.state || "off";
+    if (st === "on" || st === "partial") return "on";
+    return tweakSupported(t) ? "na" : "off";
+  };
+  const rec = (t) => kind(t) === "off" && t.level >= 1 && fit(t).v !== "bad";
+  const count = (k) => scope.filter((t) => (k === "rec" ? rec(t) : kind(t) === k)).length;
+  filterBar($("#tw-filter"), "tw", [["all", T("Todos"), scope.length], ["on", T("Activados"), count("on")], ["off", T("Desactivados"), count("off")],
+    ["rec", T("Recomendados sin activar"), count("rec")], ["na", T("No disponibles en tu PC"), count("na")]], renderTweaks);
+  const f = filters.tw;
+  const items = f === "all" ? scope : scope.filter((t) => (f === "rec" ? rec(t) : kind(t) === f));
+  $("#tw-intro").textContent = q ? T("Resultados para \"{q}\" en todas las categorías.", { q }) : state.tab === "all" ? T("Todos los ajustes de todas las categorías. Usa el filtro para ver de un vistazo cuáles tienes activados.") : CAT_HELP[state.tab] || "";
+  const safe = q || state.tab === "all" ? [] : safePending(state.tab);
+  const total = q || state.tab === "all" ? 0 : state.catalog.tweaks.filter((t) => t.category === state.tab && t.risk === "bajo" && t.level >= 1 && !tweakSupported(t)).length;
   $("#tw-bulk").innerHTML = q || !total ? "" : safe.length
     ? `<span class="muted">${T("{n} de {total} ajustes seguros de esta sección activados.", { n: total - safe.length, total })}</span><button class="btn primary sm" id="tw-apply-safe">${icon("check")} ${T("Activar los {n} seguros", { n: safe.length })}</button>`
     : `<span class="muted">${icon("check")} ${T("Todos los ajustes seguros de esta sección están activados.")}</span>`;
@@ -501,7 +521,7 @@ function renderTweaks() {
       </div>
       ${impactMeter(t)}
     </div>`;
-  }).join("") || `<p class="muted">${T("Sin resultados.")}</p>`;
+  }).join("") || `<p class="muted">${f === "all" ? T("Sin resultados.") : T("No hay ajustes con este filtro aquí.")}</p>`;
   stagger($("#tw-list"));
   $$("[data-tw]").forEach((inp) => inp.addEventListener("change", () => toggleTweak(inp)));
 }
@@ -819,26 +839,34 @@ $("#clean-btn").addEventListener("click", async () => {
 });
 
 // ───────────────────────── inicio de Windows ─────────────────────────
-async function loadStartup() {
-  $("#startup-list").innerHTML = loading(T("Leyendo programas de inicio…"));
-  const items = await invoke("list_startup");
+let startupItems = null;
+async function loadStartup(quiet = false) {
+  if (!quiet || !startupItems) $("#startup-list").innerHTML = loading(T("Leyendo programas de inicio…"));
+  startupItems = await invoke("list_startup");
+  renderStartup();
+}
+function renderStartup() {
+  const all = startupItems || [], on = all.filter((i) => i.enabled).length;
+  filterBar($("#st-filter"), "st", [["all", T("Todos"), all.length], ["on", T("Arrancan con Windows"), on], ["off", T("Desactivados"), all.length - on]], renderStartup);
+  const items = all.filter((i) => filters.st === "all" || (filters.st === "on") === !!i.enabled);
   $("#startup-list").innerHTML = items.length ? items.map((i) => `
     <div class="tw ${i.enabled ? "on" : ""}">
       <label class="switch"><input type="checkbox" data-st="${esc(i.id)}" ${i.enabled ? "checked" : ""} /><span></span></label>
       <div><div class="name">${esc(i.name)}</div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
         <div class="meta"><span class="badge">${esc(i.source)}</span><span class="badge">${esc(i.scope)}</span></div></div>
       <div class="muted small">${i.enabled ? T("Arranca con Windows") : T("Desactivado")}</div>
-    </div>`).join("") : `<p class="muted">${T("No hay programas de inicio.")}</p>`;
+    </div>`).join("") : `<p class="muted">${all.length ? T("No hay programas con este filtro.") : T("No hay programas de inicio.")}</p>`;
   stagger($("#startup-list"));
   $$("[data-st]").forEach((inp) => inp.addEventListener("change", async () => {
+    inp.disabled = true;
     try {
       await invoke("set_startup", { id: inp.dataset.st, enabled: inp.checked });
       toast(inp.checked ? T("Se iniciará con Windows") : T("Ya no se iniciará con Windows"));
-      loadStartup();
-    } catch (e) { inp.checked = !inp.checked; toast(String(e), true); }
+      loadStartup(true);
+    } catch (e) { inp.checked = !inp.checked; inp.disabled = false; toast(String(e), true); }
   }));
 }
-$("#startup-refresh").addEventListener("click", loadStartup);
+$("#startup-refresh").addEventListener("click", () => loadStartup());
 
 // ───────────────────────── modo partida ─────────────────────────
 async function loadGame() {
@@ -1085,22 +1113,34 @@ window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
 });
 
 // ───────────────────────── apps preinstaladas ─────────────────────────
+let bloatApps = null, bloatPicked = new Set();
 async function loadBloat() {
   $("#bloat-list").innerHTML = loading(T("Buscando apps instaladas…"));
-  const apps = await invoke("list_bloat");
+  bloatApps = await invoke("list_bloat");
+  bloatPicked = new Set(bloatApps.filter((a) => a.recommended).map((a) => a.pattern));
+  renderBloat();
+}
+function renderBloat() {
+  const all = bloatApps || [], rec = all.filter((a) => a.recommended).length;
+  filterBar($("#bl-filter"), "bl", all.length ? [["all", T("Todas"), all.length], ["rec", T("Se pueden quitar"), rec], ["opt", T("Solo si no la usas"), all.length - rec]] : [], renderBloat);
+  const apps = all.filter((a) => filters.bl === "all" || (filters.bl === "rec") === !!a.recommended);
   $("#bloat-list").innerHTML = apps.length ? apps.map((a) => `
     <label class="tw">
-      <input type="checkbox" class="bl-item" value="${esc(a.pattern)}" ${a.recommended ? "checked" : ""} style="margin-top:3px" />
+      <input type="checkbox" class="bl-item" value="${esc(a.pattern)}" ${bloatPicked.has(a.pattern) ? "checked" : ""} style="margin-top:3px" />
       <div><div class="name">${esc(a.name)}</div><div class="desc">${esc(a.what)}</div></div>
       <span class="badge ${a.recommended ? "safe" : ""}">${a.recommended ? T("Se puede quitar") : T("Quítala si no la usas")}</span>
-    </label>`).join("") : '<div class="card result ok" style="font-size:14px">' + icon("check") + T("No queda ninguna app preinstalada de nuestra lista. ¡Limpio!") + "</div>";
+    </label>`).join("") : all.length ? `<p class="muted">${T("No hay apps con este filtro.")}</p>` : '<div class="card result ok" style="font-size:14px">' + icon("check") + T("No queda ninguna app preinstalada de nuestra lista. ¡Limpio!") + "</div>";
   stagger($("#bloat-list"));
-  const upd = () => { $("#bloat-remove").disabled = !$$(".bl-item:checked").length; };
-  $$(".bl-item").forEach((i) => i.addEventListener("change", upd));
+  // Lo marcado se recuerda aunque cambies de filtro; el botón dice cuántas se quitarán en total.
+  const upd = () => {
+    $("#bloat-remove").disabled = !bloatPicked.size;
+    $("#bloat-remove").textContent = bloatPicked.size ? T("Quitar seleccionadas ({n})", { n: bloatPicked.size }) : T("Quitar seleccionadas");
+  };
+  $$(".bl-item").forEach((i) => i.addEventListener("change", () => { i.checked ? bloatPicked.add(i.value) : bloatPicked.delete(i.value); upd(); }));
   upd();
 }
 $("#bloat-remove").addEventListener("click", async () => {
-  const pats = $$(".bl-item:checked").map((i) => i.value);
+  const pats = [...bloatPicked];
   if (!(await ask(T("Quitar apps"), T("Se desinstalarán {n} apps para tu usuario. Puedes reinstalarlas desde Microsoft Store cuando quieras.", { n: pats.length }), T("Quitar")))) return;
   $("#bloat-remove").disabled = true;
   const res = await invoke("remove_bloat", { patterns: pats });
