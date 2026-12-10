@@ -2,7 +2,7 @@
   "name": "optimaizer",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Optimizador gratuito para Windows 10/11 y juegos",
   "scripts": {
     "tauri": "tauri",
