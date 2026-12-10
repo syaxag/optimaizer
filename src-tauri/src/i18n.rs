@@ -49,6 +49,9 @@ pub fn en() -> bool {
 pub fn set(lang: &str) -> Result<(), String> {
     let v = if lang == "en" { EN } else { ES };
     LANG.store(v, Ordering::Relaxed);
+    if std::fs::read_to_string(file()).is_ok_and(|s| s.trim() == if v == EN { "en" } else { "es" }) {
+        return Ok(()); // ya guardado: nada que escribir
+    }
     let _ = std::fs::create_dir_all(crate::tweaks::data_dir());
     std::fs::write(file(), if v == EN { "en" } else { "es" }).map_err(|e| e.to_string())
 }

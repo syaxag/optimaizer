@@ -31,14 +31,19 @@ async fn bg<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result
 /// Idioma de los mensajes del backend (lo elige la interfaz). El menú y el texto del icono junto al reloj
 /// cambian al momento.
 #[tauri::command]
-fn set_lang(app: tauri::AppHandle, lang: String) -> Result<(), String> {
+async fn set_lang(app: tauri::AppHandle, lang: String) -> Result<(), String> {
+    let before = i18n::en();
     let r = i18n::set(&lang);
-    if let Some(t) = app.tray_by_id(TRAY_ID) {
-        if let Ok(m) = tray_menu(&app) {
-            let _ = t.set_menu(Some(m));
+    // La interfaz lo llama en cada arranque. El icono junto al reloj solo se toca si el idioma cambia de verdad:
+    // hablar con la barra de tareas justo al abrir (por ejemplo, recién actualizada) dejaba la app en el logo.
+    if i18n::en() != before {
+        if let Some(t) = app.tray_by_id(TRAY_ID) {
+            if let Ok(m) = tray_menu(&app) {
+                let _ = t.set_menu(Some(m));
+            }
         }
+        refresh_tray(&app);
     }
-    refresh_tray(&app);
     r
 }
 

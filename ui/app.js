@@ -1861,7 +1861,8 @@ $("#share-bench")?.addEventListener("change", async (e) => {
 
 // ───────────────────────── arranque ─────────────────────────
 (async function init() {
-  await invoke("set_lang", { lang: LANG }).catch(() => {}); // textos del backend y catálogo en el idioma elegido
+  // Textos del backend y catálogo en el idioma elegido. Nunca debe bloquear el arranque: como mucho 2 s.
+  await Promise.race([invoke("set_lang", { lang: LANG }).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   state.catalog = await invoke("get_catalog");
   const [sys, status] = await Promise.all([invoke("get_system_info"), invoke("get_tweak_status")]);
   state.sys = sys;
