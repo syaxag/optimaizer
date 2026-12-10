@@ -371,6 +371,8 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .guide { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; counter-reset: g; }
 .guide li { position: relative; padding: 10px 12px 10px 42px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; color: var(--dim); line-height: 1.45; transition: border-color var(--t) var(--ease), background var(--t) var(--ease); }
 .guide li::before { counter-increment: g; content: counter(g); position: absolute; left: 12px; top: 10px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 11px var(--display); border: 1px solid var(--line2); color: var(--muted); }
+/* El número y su anillo miden lo mismo (los pseudo-elementos no heredan el border-box global): el anillo crece centrado */
+.guide li::before, .guide li::after { box-sizing: border-box; }
 .guide li b { display: block; color: var(--muted); font-size: 13px; margin-bottom: 2px; }
 .guide li.done { color: var(--muted); }
 .guide li.done::before { content: "✓"; background: var(--good); border-color: var(--good); color: var(--bg); }
@@ -592,6 +594,21 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .steps-list > div + div { border-top: 1px solid var(--line); }
 .steps-list .n { width: 22px; height: 22px; display: grid; place-items: center; font: 700 12px var(--display); color: var(--bg); background: var(--acc); clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
 .steps-list b { font: 600 12px var(--display); letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+.oc-rules { margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+.oc-rules h3, .oc-card h3 { margin: 0; }
+.oc-card { display: flex; flex-direction: column; gap: 10px; border-left: 2px solid var(--acc); }
+.oc-card .eyebrow { font: 600 10.5px var(--display); letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); }
+.oc-card svg.i { color: var(--acc); }
+.oc-card p { margin: 0; font-size: 13px; line-height: 1.5; }
+.oc-card .tag { padding: 3px 8px; font: 600 10.5px var(--display); letter-spacing: 1.6px; text-transform: uppercase; border: 1px solid rgba(var(--acc-rgb), .35); color: var(--good); border-radius: 2px; white-space: nowrap; }
+.oc-card .tag.warn { color: var(--warn); border-color: #ffb54755; }
+.oc-card .tag.off { color: var(--muted); border-color: var(--line2); }
+.oc-steps { margin: 0; padding: 0; list-style: none; counter-reset: oc; display: flex; flex-direction: column; gap: 7px; }
+.oc-steps li { counter-increment: oc; position: relative; padding-left: 30px; font-size: 13px; line-height: 1.5; color: var(--soft); }
+.oc-steps li::before { content: counter(oc); position: absolute; left: 0; top: 1px; width: 20px; height: 20px; box-sizing: border-box; display: grid; place-items: center; font: 700 11px var(--display); color: var(--bg); background: var(--acc); clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
+.oc-tools { margin-top: 2px; }
+.oc-undo svg.i { width: 13px; height: 13px; vertical-align: -2px; color: var(--muted); }
+.oc-card .note-warn { margin-top: 0; }
 .note-warn { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--warn); background: #ffb5470c; color: #ffd9a0; font-size: 12.5px; }
 .note-warn svg.i { width: 14px; height: 14px; vertical-align: -2px; color: var(--warn); }
 

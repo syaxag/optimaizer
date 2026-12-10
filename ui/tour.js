@@ -30,6 +30,8 @@ const HELP = {
     text: T("Apps que trae Windows y casi nadie usa. Quitarlas libera espacio y procesos; todas se reinstalan gratis desde Microsoft Store.") },
   bios: { sel: "#view-bios .view-head", title: T("BIOS y RAM"),
     text: T("XMP o EXPO, TPM y Secure Boot se activan en la BIOS: Windows solo puede leerlos. Aquí ves cómo los tienes y dónde cambiarlos en tu placa.") },
+  overclock: { sel: "#view-overclock .view-head", title: T("Overclock"),
+    text: T("Optimaizer no hace overclock: te explica cómo hacerlo con las herramientas oficiales de tu marca, paso a paso, con el riesgo de cada cosa y cómo volver atrás.") },
   herramientas: { sel: "#view-herramientas .view-head", title: T("Herramientas"),
     text: T("Utilidades oficiales de Windows para comprobar y reparar el equipo, cada una con lo que hace y cuándo usarla.") },
   rycerz: { sel: "#view-rycerz .partner-hero", title: "Rycerz eSports",

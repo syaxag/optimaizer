@@ -121,13 +121,13 @@ const LOADERS = {
   mediciones: () => { renderBench(); loadFpsGame(); },
   limpieza: () => state.scan.length ? renderClean() : scan(),
   inicio: loadStartup, juego: loadGame, respaldo: loadApplied, ajustes: renderTweaks, ram: loadRam,
-  apps: loadBloat, herramientas: loadTools, rycerz: loadRycerz, drivers: loadDrivers, bios: loadBios,
+  apps: loadBloat, herramientas: loadTools, rycerz: loadRycerz, drivers: loadDrivers, bios: loadBios, overclock: loadOverclock,
 };
 /** Pestañas del menú que juntan varias partes: se ven como sub-pestañas arriba de la vista. */
 const SUBNAV = {
   optimizar: [["perfiles", T("Perfiles"), "gauge"], ["ajustes", T("Uno por uno"), "sliders"]],
   limpieza: [["limpieza", T("Basura"), "trash"], ["inicio", T("Inicio de Windows"), "power"], ["apps", T("Apps preinstaladas"), "box"]],
-  hardware: [["drivers", T("Drivers"), "chip"], ["bios", T("BIOS"), "board"], ["herramientas", T("Herramientas"), "wrench"]],
+  hardware: [["drivers", T("Drivers"), "chip"], ["bios", T("BIOS"), "board"], ["overclock", T("Overclock"), "bolt"], ["herramientas", T("Herramientas"), "wrench"]],
 };
 const groupOf = (view) => Object.keys(SUBNAV).find((g) => SUBNAV[g].some(([v]) => v === view)) || view;
 function go(view) {
@@ -148,7 +148,8 @@ function go(view) {
     LOADERS[view]?.();
   };
   // Transición nativa del motor (fundido suave entre vistas) si está disponible.
-  if (document.startViewTransition && motionOK()) document.startViewTransition(swap);
+  // Durante el recorrido, sin transición: la vista en transición se pinta por encima de todo y tapaba la tarjeta del recorrido.
+  if (document.startViewTransition && motionOK() && !document.querySelector(".tour")) document.startViewTransition(swap);
   else swap();
 }
 /** Barra luminosa que se desliza hasta el botón activo del menú. */
@@ -1291,6 +1292,111 @@ $("#bios-reboot").addEventListener("click", async () => {
   if (!(await ask(T("Reiniciar en la BIOS"), T("El equipo se reiniciará en 5 segundos y entrará directamente en la configuración de la placa base (BIOS/UEFI).\n\nGuarda y cierra lo que tengas abierto antes de continuar."), T("Reiniciar"), true))) return;
   try { toast(await invoke("reboot_to_firmware")); } catch (e) { showResult(T("Reiniciar en la BIOS"), { level: "warn", summary: String(e), rows: [], note: "" }); }
 });
+
+// ───────────────────────── Overclock guiado ─────────────────────────
+// Solo explica y enlaza a las herramientas oficiales: Optimaizer no cambia frecuencias ni voltajes.
+const OC_TOOLS = {
+  ryzen: ["Ryzen Master", "https://www.amd.com/en/products/software/ryzen-master.html"],
+  xtu: ["Intel XTU", "https://www.intel.com/content/www/us/en/download/17881/intel-extreme-tuning-utility-intel-xtu.html"],
+  afterburner: ["MSI Afterburner", "https://www.msi.com/Landing/afterburner/graphics-cards"],
+  nvapp: ["NVIDIA App", "https://www.nvidia.com/en-us/software/nvidia-app/"],
+  adrenalin: ["AMD Software (Adrenalin)", "https://www.amd.com/en/products/software/adrenalin.html"],
+  fancontrol: ["FanControl", "https://getfancontrol.com/"],
+  occt: ["OCCT", "https://www.ocbase.com/"],
+  hwinfo: ["HWiNFO", "https://www.hwinfo.com/"],
+};
+async function loadOverclock() {
+  if (!state.bios) { try { state.bios = await invoke("bios_info"); } catch { state.bios = {}; } }
+  const s = state.sys || {}, b = state.bios || {}, laptop = isLaptop();
+  const cpu = s.cpu || b.cpu || "", ram = b.ram || [];
+  const gpu = (s.gpus || []).find((g) => /nvidia|geforce|rtx|gtx/i.test(g)) || (s.gpus || []).find((g) => /radeon\s+rx|radeon\s+pro/i.test(g)) || "";
+  const amdCpu = /amd|ryzen/i.test(cpu), intelK = /\d{4,5}KS?F?\b|\d{3}KF?\b/i.test(cpu);
+  const ddr5 = ram[0]?.ddr === "DDR5", profile = amdCpu && ddr5 ? "EXPO" : "XMP";
+  const conf = ram.length ? Math.min(...ram.map((m) => m.configured || m.jedec)) : 0;
+  const rated = Math.min(...ram.map((m) => m.rated).filter(Boolean), Infinity);
+  const xmpOn = isFinite(rated) && conf ? conf >= rated - 100 : conf > (ddr5 ? 5600 : 3200) ? true : null;
+  const tool = (k) => `<button class="btn sm" data-url="${OC_TOOLS[k][1]}">${icon("link")} ${OC_TOOLS[k][0]}</button>`;
+  const card = (ic, area, title, risk, gain, steps, tools, undo, note) => `
+    <div class="card oc-card">
+      <div class="row between"><div class="row gap">${icon(ic)}<div><div class="eyebrow">${area}</div><h3>${title}</h3></div></div>
+        <span class="tag ${risk === 2 ? "warn" : risk === 0 ? "off" : ""}">${risk === 2 ? T("Riesgo medio") : risk === 0 ? T("No disponible") : T("Riesgo bajo")}</span></div>
+      <p class="muted"><b>${T("Qué ganas")}:</b> ${gain}</p>
+      ${steps.length ? `<ol class="oc-steps">${steps.map((x) => `<li>${x}</li>`).join("")}</ol>` : ""}
+      ${note ? `<div class="note-warn">${icon("warn")} ${note}</div>` : ""}
+      ${tools.length ? `<div class="row gap wrap oc-tools">${tools.join("")}</div>` : ""}
+      ${undo ? `<div class="small muted oc-undo">${icon("undo")} <b>${T("Cómo volver atrás")}:</b> ${undo}</div>` : ""}
+    </div>`;
+  const out = [];
+  // Procesador
+  if (laptop) out.push(card("cpu", T("Procesador"), T("Modo rendimiento del fabricante"), 1, T("Lo que permita tu portátil: los fabricantes ya ajustan el límite de energía según la refrigeración."),
+    [T("En un portátil, el procesador casi siempre viene bloqueado. Usa el modo Rendimiento de la app de tu marca (Armoury Crate, Legion, Omen, Dragon Center…) enchufado a la corriente.")], [], T("Vuelve al modo Equilibrado en la app de tu marca.")));
+  else if (amdCpu) out.push(card("cpu", T("Procesador"), T("Precision Boost Overdrive (PBO) y Curve Optimizer"), 1,
+    T("Entre un 2 y un 5% más en multinúcleo y a menudo menos temperatura. En juegos suele notarse poco: lo que más sube los FPS con un Ryzen es la RAM (abajo)."),
+    [T("En la BIOS, busca <b>Precision Boost Overdrive</b> (suele estar en AMD Overclocking o en Tweaker) y ponlo en <b>Enabled</b>."),
+     T("En <b>Curve Optimizer</b> elige All Cores, signo <b>Negative</b> y magnitud <b>10</b>."),
+     T("Guarda, arranca Windows y pasa el test de CPU de OCCT 30 minutos."),
+     T("Si es estable, sube de 5 en 5 (15, 20…). Si se cuelga o reinicia, vuelve al último valor estable. Pocos procesadores pasan de 30.")],
+    [tool("ryzen"), tool("occt")], T("En la BIOS, pon Precision Boost Overdrive en Auto o carga los valores por defecto (Load Optimized Defaults).")));
+  else if (intelK) out.push(card("cpu", T("Procesador"), T("Multiplicador del procesador (modelos K)"), 2,
+    T("Entre un 3 y un 8% más subiendo el multiplicador de los núcleos de rendimiento, si tu refrigeración aguanta."),
+    [T("Primero actualiza la BIOS de tu placa: en Intel Core de 13.ª y 14.ª generación es imprescindible para evitar el problema de inestabilidad que Intel corrigió con microcódigo."),
+     T("Abre Intel XTU (o la BIOS) y sube el multiplicador de los P-cores de 1 en 1 (100 MHz cada vez)."),
+     T("Tras cada subida, pasa el test de CPU de OCCT 30 minutos y vigila que no pase de 90 °C."),
+     T("Cuando se cuelgue o se caliente de más, vuelve al último paso estable. No subas el voltaje si no sabes lo que haces.")],
+    [tool("xtu"), tool("occt")], T("En XTU pulsa Reset o, en la BIOS, carga los valores por defecto.")));
+  else out.push(card("cpu", T("Procesador"), T("Tu procesador no permite subir el multiplicador"), 0,
+    T("Solo los Intel terminados en K, KF o KS se pueden subir. En el tuyo lo que más rinde es activar el perfil de la RAM (abajo) y tenerlo fresco para que mantenga su turbo."), [], [], ""));
+  // Gráfica
+  if (/nvidia|geforce|rtx|gtx/i.test(gpu)) out.push(card("gpu", T("Gráfica"), T("Overclock y undervolt de la gráfica"), 1,
+    T("Entre un 3 y un 8% más de FPS. El undervolt (mismo rendimiento con menos voltaje) baja la temperatura y el ruido."),
+    [T("La forma más fácil: en la NVIDIA App, Rendimiento → <b>Ajuste automático</b>. Prueba tu gráfica y aplica un overclock seguro sola."),
+     T("A mano, con MSI Afterburner: sube Power Limit al máximo y Core Clock de +15 en +15 MHz."),
+     T("Tras cada subida, juega 15 minutos a algo exigente. Si ves fallos gráficos o el juego se cierra, baja 30 MHz."),
+     T("Luego la memoria (Memory Clock) de +100 en +100. Si los FPS bajan en vez de subir, te pasaste: la memoria corrige errores y pierde rendimiento.")],
+    [tool("nvapp"), tool("afterburner")], T("En Afterburner pulsa Reset; en la NVIDIA App, desactiva el ajuste automático."),
+    T("Si un ajuste falla, el driver se reinicia solo y vuelve a los valores de fábrica: no se rompe nada.")));
+  else if (gpu) out.push(card("gpu", T("Gráfica"), T("Overclock y undervolt de la gráfica"), 1,
+    T("Entre un 3 y un 8% más de FPS. El undervolt (mismo rendimiento con menos voltaje) baja la temperatura y el ruido."),
+    [T("La forma más fácil: en AMD Software (Adrenalin), Rendimiento → Ajuste → elige <b>Undervolt GPU</b> u <b>Overclock GPU</b>."),
+     T("A mano, en Ajuste manual: sube el límite de energía al máximo y baja el voltaje de 10 en 10 mV."),
+     T("Tras cada cambio, juega 15 minutos a algo exigente. Si se cierra el juego o el driver se reinicia, vuelve al último valor estable.")],
+    [tool("adrenalin")], T("En Adrenalin, en Ajuste, pulsa Restablecer."),
+    T("Si un ajuste falla, el driver se reinicia solo y vuelve a los valores de fábrica: no se rompe nada.")));
+  else out.push(card("gpu", T("Gráfica"), T("Overclock y undervolt de la gráfica"), 0,
+    T("No detectamos una gráfica dedicada de NVIDIA o AMD. Las gráficas integradas apenas ganan con overclock."), [], [], ""));
+  // RAM
+  const ramSteps = [T("Paso 1, imprescindible: activa <b>{p}</b> en la BIOS. Ahora mismo: {state}.", { p: profile, state: `<b>${xmpOn === true ? T("activado") : xmpOn === false ? T("desactivado") : T("sin datos")}</b>` })];
+  if (amdCpu && ddr5) ramSteps.push(T("Con DDR5 en AM5, activa también <b>Memory Context Restore</b> si tu BIOS lo ofrece: el PC arranca en segundos en vez de entrenar la RAM cada vez."),
+    T("En Ryzen 7000 y 9000, el punto dulce es DDR5-6000 con el controlador a la misma velocidad (UCLK = MEMCLK, 1:1)."));
+  ramSteps.push(T("Avanzado: bajar timings o subir velocidad a mano. Cada cambio necesita al menos 30 minutos de test de memoria (OCCT, modo Memoria). Un error de RAM puede corromper archivos sin avisar."));
+  out.push(card("ram", "RAM", T("Velocidad y timings de la RAM"), 2,
+    T("Activar {p} da entre un 5 y un 15% más en juegos que dependen del procesador. Ajustar timings a mano suma un 3–8% más, pero es lo más lento de probar.", { p: profile }),
+    ramSteps, [`<button class="btn sm" data-go="bios">${icon("board")} ${T("Ir a BIOS y RAM")}</button>`, tool("occt")],
+    T("Desactiva {p} o carga los valores por defecto. Si el PC no arranca, la placa vuelve sola a valores seguros tras varios intentos; si no, usa Clear CMOS.", { p: profile })));
+  // Ventiladores
+  if (laptop) out.push(card("pulse", T("Ventiladores"), T("Curva de ventiladores"), 1,
+    T("No da FPS directamente, pero un equipo fresco mantiene el turbo más tiempo. Y puedes tenerlo en silencio cuando no juegas."),
+    [T("En portátiles, los ventiladores los controla la app de tu marca: elige su modo Rendimiento o Turbo.")], [], ""));
+  else out.push(card("pulse", T("Ventiladores"), T("Curva de ventiladores"), 1,
+    T("No da FPS directamente, pero un equipo fresco mantiene el turbo más tiempo. Y puedes tenerlo en silencio cuando no juegas."),
+    [T("En la BIOS (Q-Fan, Smart Fan o Fan Xpert según la marca) o con FanControl desde Windows."),
+     T("Una curva que funciona bien: suave hasta 50 °C, sube poco a poco y llega al 100% a 85 °C."),
+     T("Los ventiladores de la caja, mejor según la temperatura de la gráfica: es la que más calor mete al jugar."),
+     T("Para el ventilador de la gráfica, usa la curva de MSI Afterburner o de Adrenalin.")],
+    [tool("fancontrol")], T("En la BIOS elige el perfil Standard, o cierra FanControl.")));
+  const hw = [cpu, gpu, ram.length ? `${conf} MT/s ${ram[0]?.ddr || ""}`.trim() : ""].filter(Boolean).map(esc).join(" · ");
+  $("#oc-list").innerHTML = `
+    <div class="card oc-rules">
+      <div class="row between wrap gap"><h3>${T("Antes de empezar")}</h3><button class="btn sm" data-go="mediciones">${icon("pulse")} ${T("Ir a Mediciones")}</button></div>
+      ${hw ? `<div class="small muted">${T("Guía para tu equipo: {hw}.", { hw })}</div>` : ""}
+      <ol class="oc-steps">${[T("Un cambio cada vez. Si cambias tres cosas y falla, no sabrás cuál fue."), T("Mide antes y después en Mediciones: si los FPS no suben, ese cambio no vale la pena."),
+        T("Vigila las temperaturas con HWiNFO mientras pruebas."), T("Tras cada cambio, pasa un test de estabilidad (OCCT) y juega un rato. Un PC que se cuelga una vez por semana no es estable.")].map((x) => `<li>${x}</li>`).join("")}</ol>
+      <div class="row gap wrap oc-tools">${tool("hwinfo")}${tool("occt")}</div>
+      <div class="note-warn">${icon("warn")} ${T("AMD e Intel avisan de que el overclock del procesador puede no estar cubierto por la garantía.")}</div>
+    </div>
+    <div class="grid cols2 oc-grid">${out.join("")}</div>`;
+  stagger($("#oc-list .oc-grid"));
+}
 
 // ───────────────────────── Rycerz eSports ─────────────────────────
 function loadRycerz() {
