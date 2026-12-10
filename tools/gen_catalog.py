@@ -213,17 +213,12 @@ tweaks = [
     T("power_mode_best", "energia", "Modo de energía 'Mejor rendimiento' (portátiles)",
       "Activa el modo 'Mejor rendimiento' del control deslizante de energía de Windows. Es la forma segura de subir rendimiento en portátiles.",
       2, "bajo", "media",
-      # Guarda "AC|DC" (vacío = el valor no existía) para dejar el registro exactamente como estaba.
-      # Copias antiguas guardaban solo el GUID: se siguen revirtiendo como antes.
+      # Si el valor no existe, Windows está en el modo Equilibrado (GUID de ceros): se guarda así.
+      # Borrar ese valor falló en la prueba de GitHub aun siendo administrador: no se intenta.
       [ps("powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238",
-          r"$p='{prev}'; if ($p -notmatch '\|') { powercfg /overlaysetactive $p; return }; "
-          r"$ac,$dc=$p.Split('|'); powercfg /overlaysetactive $(if ($ac) { $ac } else { '00000000-0000-0000-0000-000000000000' }); "
-          r"$k='HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'; "
-          r"foreach ($n in @(@('ActiveOverlayAcPowerScheme',$ac),@('ActiveOverlayDcPowerScheme',$dc))) { "
-          r"if ($n[1]) { Set-ItemProperty $k $n[0] $n[1] } else { Remove-ItemProperty $k $n[0] -EA SilentlyContinue } }",
+          "powercfg /overlaysetactive {prev}",
           "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes').ActiveOverlayAcPowerScheme -eq 'ded574b5-45a0-4f42-8737-46345c09c238'",
-          read=r"$k=Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -EA SilentlyContinue; "
-               '"$($k.ActiveOverlayAcPowerScheme)|$($k.ActiveOverlayDcPowerScheme)"',
+          read="$v=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue).ActiveOverlayAcPowerScheme; if ($v) { $v } else { '00000000-0000-0000-0000-000000000000' }",
           prev_default="00000000-0000-0000-0000-000000000000")],
       laptop="only",
       warning="Con batería, la duración baja. Lo ideal es usarlo enchufado."),
@@ -481,9 +476,9 @@ tweaks = [
     T("dns_cloudflare", "red", "DNS rápido (Cloudflare 1.1.1.1)",
       "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida.",
       0, "bajo", "calidad",
-      [ps("Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
+      [ps("Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and (Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue) } | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
           "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; "
-          "Get-NetAdapter -Physical | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; "
+          "Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue } | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; "
           "if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } "
           "else { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
           "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })",

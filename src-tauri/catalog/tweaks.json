@@ -435,9 +435,9 @@
     {
      "t": "ps",
      "apply": "powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238",
-     "revert": "$p='{prev}'; if ($p -notmatch '\\|') { powercfg /overlaysetactive $p; return }; $ac,$dc=$p.Split('|'); powercfg /overlaysetactive $(if ($ac) { $ac } else { '00000000-0000-0000-0000-000000000000' }); $k='HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes'; foreach ($n in @(@('ActiveOverlayAcPowerScheme',$ac),@('ActiveOverlayDcPowerScheme',$dc))) { if ($n[1]) { Set-ItemProperty $k $n[0] $n[1] } else { Remove-ItemProperty $k $n[0] -EA SilentlyContinue } }",
+     "revert": "powercfg /overlaysetactive {prev}",
      "check": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes').ActiveOverlayAcPowerScheme -eq 'ded574b5-45a0-4f42-8737-46345c09c238'",
-     "read": "$k=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue; \"$($k.ActiveOverlayAcPowerScheme)|$($k.ActiveOverlayDcPowerScheme)\"",
+     "read": "$v=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue).ActiveOverlayAcPowerScheme; if ($v) { $v } else { '00000000-0000-0000-0000-000000000000' }",
      "prev_default": "00000000-0000-0000-0000-000000000000"
     }
    ],
@@ -1585,8 +1585,8 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
-     "revert": "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; Get-NetAdapter -Physical | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } else { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
+     "apply": "Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and (Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue) } | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
+     "revert": "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue } | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } else { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
      "check": "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })",
      "read": "(Get-NetAdapter -Physical | ForEach-Object { [string]$_.InterfaceGuid + '=' + [string](Get-ItemProperty ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\' + $_.InterfaceGuid) -EA SilentlyContinue).NameServer }) -join ';'",
      "prev_default": ""
