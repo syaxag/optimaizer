@@ -22,6 +22,9 @@ pub struct Category {
     pub id: String,
     pub name: String,
     pub icon: String,
+    /// Nombre en inglés (lo usa `catalog()` si el idioma es inglés).
+    #[serde(default, skip_serializing)]
+    pub name_en: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +61,13 @@ pub struct Tweak {
     pub requires: String,
     #[serde(default)]
     pub warning: String,
+    /// Textos en inglés: `catalog()` los pone en lugar de los españoles si el idioma es inglés.
+    #[serde(default, skip_serializing)]
+    pub name_en: String,
+    #[serde(default, skip_serializing)]
+    pub description_en: String,
+    #[serde(default, skip_serializing)]
+    pub warning_en: String,
     #[serde(default)]
     pub sources: Vec<String>,
     /// Grupos que se aplican al momento en la sesión abierta (ver live.rs): "mouse", "keyboard", "menu", "sticky".
@@ -95,8 +105,25 @@ pub struct Catalog {
     pub tweaks: Vec<Tweak>,
 }
 
+/// El catálogo en el idioma elegido. Si a un ajuste le falta un texto en inglés, se queda el español.
 pub fn catalog() -> Catalog {
-    serde_json::from_str(CATALOG_JSON).expect("catalog/tweaks.json inválido")
+    let mut c: Catalog = serde_json::from_str(CATALOG_JSON).expect("catalog/tweaks.json inválido");
+    if crate::i18n::en() {
+        let swap = |es: &mut String, en: &str| {
+            if !en.is_empty() {
+                *es = en.to_string();
+            }
+        };
+        for cat in &mut c.categories {
+            swap(&mut cat.name, &cat.name_en.clone());
+        }
+        for t in &mut c.tweaks {
+            swap(&mut t.name, &t.name_en.clone());
+            swap(&mut t.description, &t.description_en.clone());
+            swap(&mut t.warning, &t.warning_en.clone());
+        }
+    }
+    c
 }
 
 fn find(id: &str) -> Result<Tweak, String> {

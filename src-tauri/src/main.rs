@@ -1,6 +1,9 @@
 // Oculta la consola en release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// Primero: `tr!` (textos en dos idiomas) tiene que existir antes que los módulos que lo usan.
+#[macro_use]
+mod i18n;
 mod auto;
 mod bench;
 mod bios;
@@ -23,6 +26,12 @@ use tauri::async_runtime::spawn_blocking;
 /// Ejecuta trabajo bloqueante fuera del hilo de la interfaz.
 async fn bg<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
+/// Idioma de los mensajes del backend (lo elige la interfaz).
+#[tauri::command]
+fn set_lang(lang: String) -> Result<(), String> {
+    i18n::set(&lang)
 }
 
 #[tauri::command]
@@ -469,6 +478,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(updates::Pending(std::sync::Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
+            set_lang,
             get_system_info,
             get_catalog,
             get_tweak_status,
