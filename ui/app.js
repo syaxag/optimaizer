@@ -717,10 +717,17 @@ async function loadAutoGame() {
 $("#auto-game").addEventListener("change", async (e) => {
   const on = e.target.checked;
   try {
-    await invoke("auto_game_enable", { on });
-    toast(on ? "Listo: al abrir uno de tus juegos se activa solo. Si cierras esta ventana, Optimaizer sigue junto al reloj." : "Modo Partida automático apagado.");
+    const r = await invoke("auto_game_enable", { on });
+    if (on && r && !r.autostart) toast("Activado, pero no se pudo hacer que Optimaizer se abra al encender el PC: " + (r.error || ""), true);
+    else toast(on ? "Listo: al abrir uno de tus juegos se activa solo. Optimaizer se abrirá junto al reloj cada vez que enciendas el PC." : "Modo Partida automático apagado. Optimaizer ya no se abre al encender el PC.");
   } catch (err) { toast(String(err), true); e.target.checked = !on; }
   loadAutoGame();
+});
+window.__TAURI__?.event?.listen("window-hidden", () => { state.hidden = true; });
+window.__TAURI__?.event?.listen("window-shown", () => {
+  state.hidden = false;
+  if (state.deferred) { const f = state.deferred; state.deferred = null; f(); }
+  else if (state.updPending) { state.updPending = false; setTimeout(() => checkForUpdate(false), 3000); }
 });
 window.__TAURI__?.event?.listen("game-mode-auto", (e) => {
   state.selectedPid = null;
@@ -1101,6 +1108,8 @@ const RELEASES = "https://github.com/syaxag/optimaizer/releases/latest";
 /** Busca una versión nueva en GitHub. Al abrir la app se instala sola (con 8 s para posponerla). */
 async function checkForUpdate(manual = false) {
   if (!TAURI || state.updating || document.querySelector(".update-box")) return;
+  // Con la ventana oculta (junto al reloj) no se actualiza sola: espera a que la abras.
+  if (!manual && state.hidden) { state.updPending = true; return; }
   let u;
   try { u = await invoke("check_update"); } catch (e) { if (manual) toast("No se pudo comprobar: " + e, true); return; }
   state.latest = u ? u.version : null;
@@ -1518,10 +1527,15 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   }
   hideSplash();
   await loadBench();
-  setTimeout(benchOnStart, 2600);
-  scan().catch(() => {}); // calcula la basura en segundo plano para el panel
+  // Abierto al iniciar sesión (solo el icono junto al reloj): bienvenida, análisis y actualización esperan a que abras la ventana.
+  const startTasks = () => {
+    setTimeout(benchOnStart, 2600);
+    scan().catch(() => {}); // calcula la basura en segundo plano para el panel
+    setTimeout(() => checkForUpdate(false), 3000);
+  };
+  state.hidden = TAURI ? await invoke("started_in_tray").catch(() => false) : false;
+  if (state.hidden) state.deferred = startTasks; else startTasks();
   invoke("app_version").then((v) => { state.version = v.version; state.portable = v.portable; $("#app-ver").textContent = "Versión " + v.version + (v.portable ? " · portable" : ""); renderFoot(); }).catch(() => {});
-  setTimeout(() => checkForUpdate(false), 3000);
   setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
 })().catch((e) => { hideSplash(); toast("Error al iniciar: " + e, true); });
 
@@ -1583,7 +1597,8 @@ async function mockInvoke(cmd, args) {
     list_persistent_priorities: () => [],
     list_gpu_preferences: () => [],
     auto_game_status: () => (window.__autoMock ||= { enabled: false, games: [{ exe: "cs2.exe", on: true }, { exe: "valorant.exe", on: false }] }),
-    auto_game_enable: (a) => { window.__autoMock.enabled = a.on; },
+    auto_game_enable: (a) => { window.__autoMock.enabled = a.on; return { autostart: true }; },
+    started_in_tray: () => false,
     auto_game_set: (a) => { window.__autoMock.games.find((g) => g.exe === a.exe).on = a.on; },
     applied_tweaks: () => [],
     list_bloat: () => [{ pattern: "Microsoft.BingNews", name: "Noticias (MSN)", what: "App de noticias de Microsoft.", recommended: true }, { pattern: "MSTeams", name: "Microsoft Teams (personal)", what: "Chat de Teams preinstalado.", recommended: false }],

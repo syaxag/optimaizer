@@ -17,7 +17,8 @@
         "minHeight": 640,
         "center": true,
         "theme": "Dark",
-        "backgroundColor": "#08090c"
+        "backgroundColor": "#08090c",
+        "visible": false
       }
     ],
     "security": {
@@ -41,7 +42,8 @@
     "windows": {
       "nsis": {
         "installMode": "perMachine",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "./windows/hooks.nsh"
       }
     },
     "licenseFile": "../LICENSE",

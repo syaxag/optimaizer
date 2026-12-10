@@ -123,18 +123,26 @@ fn todos_los_ajustes_ida_y_vuelta() {
         }
     }
 
-    // Fase 4: el Modo Partida automático, de punta a punta (también cambia el plan de energía).
-    if solo.is_empty() || solo.iter().any(|s| s == "partida_automatica") {
+    // Fase 4: el Modo Partida automático de punta a punta (también cambia el plan de energía) y su inicio con Windows.
+    type Prueba = fn() -> Result<String, String>;
+    let extras: [(&str, Prueba); 2] = [
+        ("partida_automatica", crate::auto::punta_a_punta),
+        ("inicio_con_windows", crate::auto::inicio_con_windows_ida_y_vuelta),
+    ];
+    for (id, prueba) in extras {
+        if !(solo.is_empty() || solo.iter().any(|s| s == id)) {
+            continue;
+        }
         let inicio = std::time::Instant::now();
-        let (icono, texto) = match crate::auto::punta_a_punta() {
+        let (icono, texto) = match prueba() {
             Ok(m) => ("✅", format!("bien: {m}")),
             Err(m) => {
-                fallos.push(format!("partida_automatica: {m}"));
+                fallos.push(format!("{id}: {m}"));
                 ("❌", format!("FALLO: {m}"))
             }
         };
-        println!("{icono} partida_automatica ({:.1} s) — {texto}", inicio.elapsed().as_secs_f32());
-        filas.push(format!("| {icono} | `partida_automatica` | {} |", texto.replace('|', "\\|")));
+        println!("{icono} {id} ({:.1} s) — {texto}", inicio.elapsed().as_secs_f32());
+        filas.push(format!("| {icono} | `{id}` | {} |", texto.replace('|', "\\|")));
     }
 
     if let Ok(resumen) = std::env::var("GITHUB_STEP_SUMMARY") {

@@ -137,6 +137,55 @@ pub fn tick(games: &mut Vec<String>, last_refresh: &mut std::time::Instant) -> O
     Some((pid, exe, r))
 }
 
+/// Tarea programada que abre Optimaizer junto al reloj al iniciar sesión. Hace falta una tarea (y no la clave
+/// Run del registro) porque Optimaizer pide administrador y Windows no abre al inicio programas que lo piden.
+pub const TASK_PATH: &str = r"\Optimaizer\";
+pub const TASK_NAME: &str = "Inicio con Windows";
+/// Argumento con el que la tarea abre Optimaizer: sin ventana, solo el icono junto al reloj.
+pub const TRAY_ARG: &str = "--bandeja";
+
+/// Crea (o borra) la tarea de inicio. Se lanza 15 s después de iniciar sesión, solo para tu usuario,
+/// sin límite de tiempo y también con batería.
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    let script = if on {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().replace('\'', "''");
+        format!(
+            "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; \
+             $a=New-ScheduledTaskAction -Execute '{exe}' -Argument '{TRAY_ARG}'; \
+             $t=New-ScheduledTaskTrigger -AtLogOn -User $u; $t.Delay='PT15S'; \
+             $p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest; \
+             $s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew; \
+             Register-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -Action $a -Trigger $t -Principal $p -Settings $s \
+               -Description 'Abre Optimaizer junto al reloj para el Modo Partida automático. Se quita al apagarlo en Optimaizer.' -Force | Out-Null"
+        )
+    } else {
+        format!("Unregister-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -Confirm:$false -ErrorAction SilentlyContinue")
+    };
+    crate::ps::run(&script).map(|_| ()).map_err(|e| format!("No se pudo preparar el inicio con Windows: {e}"))
+}
+
+/// Ruta del programa que abre la tarea de inicio, si existe.
+pub fn autostart_exe() -> Option<String> {
+    let s = crate::ps::run(&format!(
+        "(Get-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue).Actions.Execute"
+    ))
+    .ok()?;
+    let s = s.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// Al abrir Optimaizer con el modo automático encendido: si la tarea falta o apunta a otra ruta
+/// (versión portable movida de carpeta), se vuelve a crear.
+pub fn sync_autostart() {
+    if !config().enabled {
+        return;
+    }
+    let exe = std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    if autostart_exe().map(|t| !t.eq_ignore_ascii_case(&exe)).unwrap_or(true) {
+        let _ = set_autostart(true);
+    }
+}
+
 /// Prueba de punta a punta, solo en la máquina desechable de GitHub (la llama ida_y_vuelta.rs):
 /// pone el plan Equilibrado, abre un "juego" de prueba marcado como tuyo, comprueba que el vigilante activa el
 /// Modo Partida y que al cerrarlo el plan vuelve a Equilibrado. Al final deja todo como estaba.
@@ -245,6 +294,56 @@ pub(crate) fn punta_a_punta() -> Result<String, String> {
     std::thread::sleep(Duration::from_millis(300));
     let _ = std::fs::remove_dir_all(&dir);
     r
+}
+
+/// Prueba en la máquina desechable de GitHub: la tarea de inicio se crea bien y se borra del todo.
+#[cfg(test)]
+pub(crate) fn inicio_con_windows_ida_y_vuelta() -> Result<String, String> {
+    let q = |campo: &str| {
+        ps::run(&format!(
+            "$t=Get-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; if ($t) {{ {campo} }}"
+        ))
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+    };
+    if !q("'existe'").is_empty() {
+        return Err("ya había una tarea de inicio antes de la prueba".into());
+    }
+    set_autostart(true)?;
+    let r = (|| {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().to_string();
+        let (ruta, arg, nivel, logon, limite, bateria, retraso) = (
+            q("$t.Actions.Execute"),
+            q("$t.Actions.Arguments"),
+            q("[string]$t.Principal.RunLevel"),
+            q("[string]$t.Triggers[0].CimClass.CimClassName"),
+            q("$t.Settings.ExecutionTimeLimit"),
+            q("[string]$t.Settings.DisallowStartIfOnBatteries"),
+            q("$t.Triggers[0].Delay"),
+        );
+        let checks = [
+            (ruta.eq_ignore_ascii_case(&exe), format!("abre {ruta}, no {exe}")),
+            (arg == TRAY_ARG, format!("argumento {arg:?}")),
+            (nivel == "Highest", format!("nivel {nivel}, no administrador")),
+            (logon == "MSFT_TaskLogonTrigger", format!("disparador {logon}, no al iniciar sesión")),
+            (limite == "PT0S", format!("límite de tiempo {limite}: Windows la cerraría a los 3 días")),
+            (bateria == "False", "no arrancaría con batería".to_string()),
+            (retraso == "PT15S", format!("retraso {retraso}")),
+        ];
+        if let Some((_, m)) = checks.iter().find(|(ok, _)| !ok) {
+            return Err(format!("la tarea quedó mal: {m}"));
+        }
+        if autostart_exe().is_none() {
+            return Err("autostart_exe() no la encuentra".into());
+        }
+        Ok(format!("se crea al nivel de administrador, 15 s tras iniciar sesión, sin límite de tiempo, abriendo {TRAY_ARG}"))
+    })();
+    set_autostart(false)?;
+    if !q("'existe'").is_empty() {
+        return Err("la tarea sigue ahí después de apagar el modo automático".into());
+    }
+    r.map(|m| format!("{m}; y al apagarlo se borra"))
 }
 
 #[cfg(test)]
