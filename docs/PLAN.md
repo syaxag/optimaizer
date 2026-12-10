@@ -78,7 +78,7 @@ Hoy las mediciones compartidas solo llegan como mensajes a Discord. Esta fase la
 
 La revisión encontró ajustes que no revertían bien. Eso solo se detecta aplicándolos de verdad, y no se puede hacer en tu PC.
 
-**Estado: preparada el 9 de diciembre de 2026, falta correrla en GitHub.** En vez de un comando oculto en la app, es una prueba de Rust (`src-tauri/src/ida_y_vuelta.rs`) que no viaja en el programa y que fuera de GitHub Actions no toca nada. Ya comprobado en local: distingue un ajuste que revierte bien de uno que no, sobre una clave de prueba. Falta: pegar `.github/workflows/ajustes.yml` en GitHub, subir el código a una rama y ver el resultado.
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** En vez de un comando oculto en la app, es una prueba de Rust (`src-tauri/src/ida_y_vuelta.rs`) que no viaja en el programa y que fuera de GitHub Actions no toca nada. Control pasado: en Windows Server 69 ajustes van y vuelven bien y 2 se saltan (los de la tarjeta de red, que cortarían la conexión); con `show_ext` roto a propósito sale en rojo. Encontró y se corrigieron 3 fallos reales: hibernación en equipos que no la admiten, el modo de energía cuando no había valor, y el DNS con tarjetas sin DNS configurable.
 
 1. **Modo de prueba en la app.** Un comando oculto que aplica cada ajuste, comprueba que quedó activo, lo revierte y comprueba que todo volvió al valor original.
    - Dónde: `src-tauri/src/tweaks.rs` y `main.rs`.
