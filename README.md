@@ -77,7 +77,7 @@ Un **impulso temporal** mientras juegas: plan de máximo rendimiento, RAM en esp
 <img src="docs/screenshots/modo-partida.png" width="860" alt="Modo Partida">
 
 ### 🧩 Ajustes
-61 ajustes individuales con interruptor, en 9 secciones: Juegos, Energía y CPU, Rendimiento, Privacidad, Servicios, Red, **Estabilidad**, Seguridad e Interfaz. Cada uno indica su **impacto en FPS**, su **nivel de riesgo**, la **evidencia real** de que funciona y las fuentes. Nada de "tweaks mágicos". Cada sección tiene un botón para **activar de una vez todos sus ajustes seguros**.
+71 ajustes individuales con interruptor, en 9 secciones: Juegos, Energía y CPU, Rendimiento, Privacidad, Servicios, Red, **Estabilidad**, Seguridad e Interfaz. Cada uno indica su **impacto en FPS**, su **nivel de riesgo**, la **evidencia real** de que funciona y las fuentes. Nada de "tweaks mágicos". Cada sección tiene un botón para **activar de una vez todos sus ajustes seguros**.
 
 - **Privacidad y telemetría:** telemetría de Windows y sus tareas programadas, historial de actividad, ID de publicidad, apps promocionadas, Bing en Inicio, Copilot y Recall, Widgets, lo que escribes y tus opiniones, telemetría de Office, PowerShell y .NET, ubicación, y Edge sin barra lateral, compras, recomendaciones ni procesos en segundo plano.
 - **Servicios:** pasa a *Manual* los servicios que casi nadie necesita (siguen arrancando solos si algo los pide) y, si quieres, desactiva del todo la **impresión** (si no tienes impresora) o los **servicios de Xbox** (si no usas Game Pass). No borramos servicios: se pueden volver a activar con un clic.

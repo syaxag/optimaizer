@@ -35,8 +35,47 @@ TELEMETRY_TASKS = [
     r"\Microsoft\Windows\Feedback\Siuf\DmClient",
     r"\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
 ]
-TASKS_PS = ("$l=@(" + ",".join("'" + t + "'" for t in TELEMETRY_TASKS) + ");"
+def tasks_ps(lst):
+    return ("$l=@(" + ",".join("'" + t + "'" for t in lst) + ");"
             "$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });")
+TASKS_PS = tasks_ps(TELEMETRY_TASKS)
+# Más tareas que se despiertan solas: inventario de apps (CompatTelRunner otra vez), cola de informes de error,
+# mapas, la prueba WinSAT del mantenimiento y el diagnóstico de energía (traza de 60 s).
+MORE_TASKS = [
+    r"\Microsoft\Windows\Application Experience\MareBackup",
+    r"\Microsoft\Windows\Application Experience\PcaPatchDbTask",
+    r"\Microsoft\Windows\Windows Error Reporting\QueueReporting",
+    r"\Microsoft\Windows\Maps\MapsToastTask",
+    r"\Microsoft\Windows\Maps\MapsUpdateTask",
+    r"\Microsoft\Windows\Maintenance\WinSAT",
+    r"\Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem",
+    r"\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting",
+]
+MORE_TASKS_PS = tasks_ps(MORE_TASKS)
+
+def pwr(sub, setting, idx="ac", want=0, default="1"):
+    """Ajuste de powercfg en el plan activo, guardando el valor anterior para revertir."""
+    read = ("$m=[regex]::Matches((powercfg /qh scheme_current " + sub + " " + setting + " | Out-String),'0x[0-9a-fA-F]+');"
+            "[Convert]::ToInt32($m[$m.Count-" + ("2" if idx == "ac" else "1") + "].Value,16)")
+    cmd = "/setacvalueindex" if idx == "ac" else "/setdcvalueindex"
+    return ps(f"powercfg {cmd} scheme_current {sub} {setting} {want}; powercfg /setactive scheme_current",
+              f"powercfg {cmd} scheme_current {sub} {setting} {{prev}}; powercfg /setactive scheme_current",
+              read + f" -eq {want}", read=read, prev_default=default)
+
+# Opciones de ahorro de energía de la tarjeta de red (estándar *EEE y las de Realtek/Intel). 0 = desactivado en todas.
+NIC_SAVE = ["*EEE", "AdvancedEEE", "EnableGreenEthernet", "PowerSavingMode", "GigaLite",
+            "EEELinkAdvertisement", "ReduceSpeedOnPowerDown", "ULPMode"]
+def nic_ps(keys):
+    kl = "@(" + ",".join("'" + k + "'" for k in keys) + ")"
+    props = ("$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | "
+             "Where-Object { " + kl + " -contains $_.RegistryKeyword -and $_.RegistryValue });")
+    apply = (props + "$p | Where-Object { $_.RegistryValue[0] -ne '0' } | ForEach-Object { "
+             "Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword $_.RegistryKeyword -RegistryValue 0 -EA SilentlyContinue }")
+    read = props + "($p | ForEach-Object { $_.Name + '|' + $_.RegistryKeyword + '|' + $_.RegistryValue[0] }) -join ';'"
+    revert = ("$s='{prev}'; foreach($e in ($s -split ';')){ $f=$e -split '\\|'; if($f.Count -eq 3 -and $f[2] -ne '0'){ "
+              "Set-NetAdapterAdvancedProperty -Name $f[0] -RegistryKeyword $f[1] -RegistryValue $f[2] -EA SilentlyContinue } }")
+    check = props + "$p.Count -gt 0 -and -not ($p | Where-Object { $_.RegistryValue[0] -ne '0' })"
+    return ps(apply, revert, check, read=read)
 CPMIN_READ = ("$m=[regex]::Matches((powercfg /qh scheme_current sub_processor CPMINCORES | Out-String),'0x[0-9a-fA-F]+');"
               "[Convert]::ToInt32($m[$m.Count-2].Value,16)")
 
@@ -91,6 +130,17 @@ tweaks = [
       [reg(r"HKCU\Control Panel\Mouse", "MouseSpeed", "0", "string"),
        reg(r"HKCU\Control Panel\Mouse", "MouseThreshold1", "0", "string"),
        reg(r"HKCU\Control Panel\Mouse", "MouseThreshold2", "0", "string")]),
+    T("gamebar_button_off", "juegos", "El botón Xbox del mando no abre la Game Bar",
+      "Evita que la Game Bar salte encima del juego al pulsar el botón central del mando (también con mandos de PlayStation vía Steam). La Game Bar sigue abriéndose con Win+G.",
+      1, "bajo", "calidad",
+      [reg(r"HKCU\Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0)],
+      sources=["https://www.elevenforum.com/t/enable-or-disable-open-game-bar-using-xbox-button-on-controller-in-windows-11.4290/"]),
+    T("keyboard_fast", "juegos", "Repetición de teclas más rápida",
+      "Baja el retardo antes de que una tecla mantenida empiece a repetirse al mínimo de Windows (250 ms en vez de 500 ms) con la velocidad de repetición al máximo. Se nota al escribir y en menús; se aplica al cerrar sesión.",
+      2, "bajo", "calidad",
+      [reg(r"HKCU\Control Panel\Keyboard", "KeyboardDelay", "0", "string"),
+       reg(r"HKCU\Control Panel\Keyboard", "KeyboardSpeed", "31", "string")],
+      sources=["https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfoa"]),
     T("mmcss_games", "juegos", "Prioridad de multimedia (MMCSS) para juegos",
       "Sube la prioridad de GPU y CPU que Windows asigna a las tareas registradas como juego.",
       2, "bajo", "baja",
@@ -151,6 +201,14 @@ tweaks = [
       3, "medio", "baja",
       [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff", 1)],
       laptop="skip", reboot=True),
+    T("pcie_aspm_off", "energia", "Sin ahorro de energía en PCIe ni en discos (enchufado)",
+      "Apaga el reposo del bus PCI Express (ASPM), que duerme la gráfica, el SSD NVMe y la tarjeta de red cuando están inactivos, y evita que Windows apague los discos. Quita la espera al despertarlos y es un arreglo conocido para cuelgues tipo 'la GPU se cayó del bus'. No sube los FPS medios. Solo modo enchufado.",
+      2, "bajo", "calidad",
+      [pwr("sub_pciexpress", "aspm", "ac", 0, "1"),
+       pwr("sub_disk", "diskidle", "ac", 0, "1200")],
+      warning="El PC gasta unos pocos vatios más en reposo.",
+      sources=["https://forums.developer.nvidia.com/t/pcie-errors-after-enabling-aspm-power-saving-gpu-has-fallen-off-the-bus/257440",
+               "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/pci-express-settings-link-state-power-management"]),
     T("hibernation_off", "energia", "Desactivar hibernación e Inicio rápido",
       "Libera varios GB del disco (hiberfil.sys) y hace que 'Apagar' sea un apagado completo (evita problemas de drivers acumulados).",
       2, "bajo", "calidad",
@@ -197,6 +255,13 @@ tweaks = [
       [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisable8dot3NameCreation", 1)],
       warning="Solo afecta a archivos nuevos. Algún instalador muy antiguo (de los 90) podría necesitarlo.",
       sources=["https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-8dot3name"]),
+    T("folder_discovery_off", "rendimiento", "Carpetas grandes abren al instante (sin 'Trabajando en ello…')",
+      "El Explorador analiza el contenido de cada carpeta para decidir cómo mostrarla (fotos, música…). En carpetas grandes como Descargas eso causa la barra verde de 'Trabajando en ello'. Con esto todas se abren como carpeta general. Solo afecta a carpetas que aún no tienen vista guardada.",
+      1, "bajo", "calidad",
+      [reg(r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell", "FolderType", "NotSpecified", "string")],
+      restart_explorer=True,
+      sources=["https://www.winhelponline.com/blog/file-explorer-slow-working-green-progress-bar-foldertype/",
+               "https://www.windowslatest.com/2024/03/04/windows-11-can-open-big-folders-in-file-explorer-faster-if-you-turn-off-folder-discovery/"]),
     T("search_index_off", "rendimiento", "Desactivar indexación de Windows Search",
       "Detiene el indexador que lee el disco en segundo plano.",
       3, "medio", "baja",
@@ -269,6 +334,22 @@ tweaks = [
           TASKS_PS + "$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })")],
       sources=["https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services",
                "https://github.com/ChrisTitusTech/winutil"]),
+    T("more_tasks_off", "privacidad", "Desactivar más tareas en segundo plano",
+      "Apaga tareas que se despiertan solas y gastan CPU o disco: otro inventario de apps (vuelve a lanzar CompatTelRunner), la cola de informes de error, las de Mapas, la prueba WinSAT del mantenimiento y el diagnóstico de energía (una traza de 60 segundos).",
+      2, "bajo", "baja",
+      [ps(MORE_TASKS_PS + "$k | Disable-ScheduledTask -EA SilentlyContinue | Out-Null",
+          MORE_TASKS_PS + "$k | Enable-ScheduledTask -EA SilentlyContinue | Out-Null",
+          MORE_TASKS_PS + "$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })")],
+      warning="Al revertir se reactivan todas, también las que ya estuvieran desactivadas antes."),
+    T("nags_off", "privacidad", "Sin avisos de 'termina de configurar Windows'",
+      "Quita la pantalla de 'Saquemos aún más partido a Windows' tras las actualizaciones, la bienvenida de novedades, los avisos de la cuenta Microsoft y las recomendaciones de apps en el menú Inicio.",
+      1, "bajo", "calidad",
+      [reg(r"HKCU\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement", "ScoobeSystemSettingEnabled", 0),
+       reg(CDM, "SubscribedContent-310093Enabled", 0),
+       reg(ADV, "Start_IrisRecommendations", 0),
+       reg(ADV, "Start_AccountNotifications", 0)],
+      restart_explorer=True,
+      sources=["https://www.elevenforum.com/t/enable-or-disable-suggest-ways-to-get-the-most-out-of-windows-and-finish-setting-up-this-device-in-windows-11.4212/"]),
     T("input_collection_off", "privacidad", "No enviar lo que escribes ni tus opiniones",
       "Windows deja de recoger muestras de lo que tecleas y escribes a mano para 'personalizar' el teclado, y deja de pedirte opiniones.",
       1, "bajo", "calidad",
@@ -348,6 +429,13 @@ tweaks = [
        svc("XboxNetApiSvc", "disabled"), svc("XboxGipSvc", "disabled")],
       warning="Game Pass, la app Xbox, los guardados en la nube de juegos de Microsoft y la configuración de mandos Xbox dejarán de funcionar hasta revertirlo."),
 
+    T("file_sharing_off", "servicios", "Desactivar compartir archivos (si no compartes carpetas)",
+      "Desactiva el servicio Servidor (LanmanServer), que se ejecuta siempre para que otros equipos de tu red entren a tus carpetas e impresoras compartidas. Si no compartes nada, no hace falta. Tú sigues pudiendo entrar a carpetas de otros equipos.",
+      0, "medio", "baja",
+      [svc("LanmanServer", "disabled")],
+      reboot=True,
+      warning="Nadie podrá abrir carpetas ni impresoras compartidas desde este PC hasta revertirlo."),
+
     # ───────── Red ─────────
     T("dns_cloudflare", "red", "DNS rápido (Cloudflare 1.1.1.1)",
       "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida.",
@@ -356,6 +444,20 @@ tweaks = [
           "Get-NetAdapter -Physical | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }",
           "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })")],
       warning="Al revertir, el DNS vuelve a automático (el de tu router)."),
+
+    T("nic_power_off", "red", "Tarjeta de red sin ahorro de energía",
+      "Desactiva Green Ethernet, Energy-Efficient Ethernet, Gigabit Lite y el modo de ahorro de la tarjeta de red. Con ellos la conexión entra en reposo y al despertar da picos de ping, y Gigabit Lite puede limitar la velocidad. Solo cambia lo que tu tarjeta tenga.",
+      2, "bajo", "calidad",
+      [nic_ps(NIC_SAVE)],
+      warning="La conexión se corta 2–3 segundos al aplicarlo y al revertirlo.",
+      sources=["https://www.dell.com/support/kbdoc/en-us/000134483/",
+               "https://stealthoptional.com/article/gigabit-lite-what-should-you-enable-disable-it"]),
+    T("nic_irq_mod_off", "red", "Sin moderación de interrupciones en la tarjeta de red",
+      "La tarjeta avisa al procesador de cada paquete en cuanto llega, en vez de agruparlos. Intel lo recomienda cuando importa la latencia. La mejora es de décimas de milisegundo: no esperes ver menos ping, pero los paquetes del juego se procesan antes.",
+      3, "bajo", "baja",
+      [nic_ps(["*InterruptModeration"])],
+      warning="Usa algo más de CPU con descargas grandes. La conexión se corta 2–3 segundos al aplicarlo.",
+      sources=["https://edc.intel.com/content/www/us/en/design/products/ethernet/adapters-and-devices-user-guide/interrupt-moderation-rate"]),
 
     # ───────── Estabilidad ─────────
     T("trim_on", "estabilidad", "TRIM activado para SSD",
@@ -380,6 +482,11 @@ tweaks = [
       [reg(r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0)],
       warning="Encender el PC desde apagado tarda unos segundos más.",
       sources=["https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail"]),
+    T("wake_timers_off", "estabilidad", "El PC no se enciende solo de madrugada",
+      "Desactiva los temporizadores de reactivación: Windows ya no despierta el PC de la suspensión para mantenimiento o actualizaciones. Las tareas se hacen la próxima vez que lo uses.",
+      1, "bajo", "calidad",
+      [pwr("sub_sleep", "rtcwake", "ac", 0, "1"),
+       pwr("sub_sleep", "rtcwake", "dc", 0, "2")]),
     T("usb_suspend_off", "estabilidad", "No dormir los puertos USB (enchufado)",
       "Windows apaga los USB que cree inactivos para ahorrar energía. Es la causa habitual de ratones, teclados o cascos que se desconectan un segundo. Solo cambia el modo enchufado.",
       2, "bajo", "calidad",

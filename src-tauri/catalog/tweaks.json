@@ -212,6 +212,55 @@
    ]
   },
   {
+   "id": "gamebar_button_off",
+   "category": "juegos",
+   "name": "El botón Xbox del mando no abre la Game Bar",
+   "description": "Evita que la Game Bar salte encima del juego al pulsar el botón central del mando (también con mandos de PlayStation vía Steam). La Game Bar sigue abriéndose con Win+G.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\GameBar",
+     "name": "UseNexusForGameBarEnabled",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "sources": [
+    "https://www.elevenforum.com/t/enable-or-disable-open-game-bar-using-xbox-button-on-controller-in-windows-11.4290/"
+   ]
+  },
+  {
+   "id": "keyboard_fast",
+   "category": "juegos",
+   "name": "Repetición de teclas más rápida",
+   "description": "Baja el retardo antes de que una tecla mantenida empiece a repetirse al mínimo de Windows (250 ms en vez de 500 ms) con la velocidad de repetición al máximo. Se nota al escribir y en menús; se aplica al cerrar sesión.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Keyboard",
+     "name": "KeyboardDelay",
+     "kind": "string",
+     "value": "0"
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Control Panel\\Keyboard",
+     "name": "KeyboardSpeed",
+     "kind": "string",
+     "value": "31"
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfoa"
+   ]
+  },
+  {
    "id": "mmcss_games",
    "category": "juegos",
    "name": "Prioridad de multimedia (MMCSS) para juegos",
@@ -426,6 +475,38 @@
    "reboot": true
   },
   {
+   "id": "pcie_aspm_off",
+   "category": "energia",
+   "name": "Sin ahorro de energía en PCIe ni en discos (enchufado)",
+   "description": "Apaga el reposo del bus PCI Express (ASPM), que duerme la gráfica, el SSD NVMe y la tarjeta de red cuando están inactivos, y evita que Windows apague los discos. Quita la espera al despertarlos y es un arreglo conocido para cuelgues tipo 'la GPU se cayó del bus'. No sube los FPS medios. Solo modo enchufado.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "powercfg /setacvalueindex scheme_current sub_pciexpress aspm 0; powercfg /setactive scheme_current",
+     "revert": "powercfg /setacvalueindex scheme_current sub_pciexpress aspm {prev}; powercfg /setactive scheme_current",
+     "check": "$m=[regex]::Matches((powercfg /qh scheme_current sub_pciexpress aspm | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16) -eq 0",
+     "read": "$m=[regex]::Matches((powercfg /qh scheme_current sub_pciexpress aspm | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16)",
+     "prev_default": "1"
+    },
+    {
+     "t": "ps",
+     "apply": "powercfg /setacvalueindex scheme_current sub_disk diskidle 0; powercfg /setactive scheme_current",
+     "revert": "powercfg /setacvalueindex scheme_current sub_disk diskidle {prev}; powercfg /setactive scheme_current",
+     "check": "$m=[regex]::Matches((powercfg /qh scheme_current sub_disk diskidle | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16) -eq 0",
+     "read": "$m=[regex]::Matches((powercfg /qh scheme_current sub_disk diskidle | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16)",
+     "prev_default": "1200"
+    }
+   ],
+   "warning": "El PC gasta unos pocos vatios más en reposo.",
+   "sources": [
+    "https://forums.developer.nvidia.com/t/pcie-errors-after-enabling-aspm-power-saving-gpu-has-fallen-off-the-bus/257440",
+    "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/pci-express-settings-link-state-power-management"
+   ]
+  },
+  {
    "id": "hibernation_off",
    "category": "energia",
    "name": "Desactivar hibernación e Inicio rápido",
@@ -631,6 +712,29 @@
    "warning": "Solo afecta a archivos nuevos. Algún instalador muy antiguo (de los 90) podría necesitarlo.",
    "sources": [
     "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-8dot3name"
+   ]
+  },
+  {
+   "id": "folder_discovery_off",
+   "category": "rendimiento",
+   "name": "Carpetas grandes abren al instante (sin 'Trabajando en ello…')",
+   "description": "El Explorador analiza el contenido de cada carpeta para decidir cómo mostrarla (fotos, música…). En carpetas grandes como Descargas eso causa la barra verde de 'Trabajando en ello'. Con esto todas se abren como carpeta general. Solo afecta a carpetas que aún no tienen vista guardada.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell",
+     "name": "FolderType",
+     "kind": "string",
+     "value": "NotSpecified"
+    }
+   ],
+   "restart_explorer": true,
+   "sources": [
+    "https://www.winhelponline.com/blog/file-explorer-slow-working-green-progress-bar-foldertype/",
+    "https://www.windowslatest.com/2024/03/04/windows-11-can-open-big-folders-in-file-explorer-faster-if-you-turn-off-folder-discovery/"
    ]
   },
   {
@@ -959,6 +1063,69 @@
    "sources": [
     "https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services",
     "https://github.com/ChrisTitusTech/winutil"
+   ]
+  },
+  {
+   "id": "more_tasks_off",
+   "category": "privacidad",
+   "name": "Desactivar más tareas en segundo plano",
+   "description": "Apaga tareas que se despiertan solas y gastan CPU o disco: otro inventario de apps (vuelve a lanzar CompatTelRunner), la cola de informes de error, las de Mapas, la prueba WinSAT del mantenimiento y el diagnóstico de energía (una traza de 60 segundos).",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k | Disable-ScheduledTask -EA SilentlyContinue | Out-Null",
+     "revert": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k | Enable-ScheduledTask -EA SilentlyContinue | Out-Null",
+     "check": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })",
+     "read": "",
+     "prev_default": ""
+    }
+   ],
+   "warning": "Al revertir se reactivan todas, también las que ya estuvieran desactivadas antes."
+  },
+  {
+   "id": "nags_off",
+   "category": "privacidad",
+   "name": "Sin avisos de 'termina de configurar Windows'",
+   "description": "Quita la pantalla de 'Saquemos aún más partido a Windows' tras las actualizaciones, la bienvenida de novedades, los avisos de la cuenta Microsoft y las recomendaciones de apps en el menú Inicio.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+     "name": "ScoobeSystemSettingEnabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "name": "SubscribedContent-310093Enabled",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "Start_IrisRecommendations",
+     "kind": "dword",
+     "value": 0
+    },
+    {
+     "t": "reg",
+     "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "name": "Start_AccountNotifications",
+     "kind": "dword",
+     "value": 0
+    }
+   ],
+   "restart_explorer": true,
+   "sources": [
+    "https://www.elevenforum.com/t/enable-or-disable-suggest-ways-to-get-the-most-out-of-windows-and-finish-setting-up-this-device-in-windows-11.4212/"
    ]
   },
   {
@@ -1367,6 +1534,24 @@
    "warning": "Game Pass, la app Xbox, los guardados en la nube de juegos de Microsoft y la configuración de mandos Xbox dejarán de funcionar hasta revertirlo."
   },
   {
+   "id": "file_sharing_off",
+   "category": "servicios",
+   "name": "Desactivar compartir archivos (si no compartes carpetas)",
+   "description": "Desactiva el servicio Servidor (LanmanServer), que se ejecuta siempre para que otros equipos de tu red entren a tus carpetas e impresoras compartidas. Si no compartes nada, no hace falta. Tú sigues pudiendo entrar a carpetas de otros equipos.",
+   "level": 0,
+   "risk": "medio",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "svc",
+     "name": "LanmanServer",
+     "start": "disabled"
+    }
+   ],
+   "reboot": true,
+   "warning": "Nadie podrá abrir carpetas ni impresoras compartidas desde este PC hasta revertirlo."
+  },
+  {
    "id": "dns_cloudflare",
    "category": "red",
    "name": "DNS rápido (Cloudflare 1.1.1.1)",
@@ -1385,6 +1570,53 @@
     }
    ],
    "warning": "Al revertir, el DNS vuelve a automático (el de tu router)."
+  },
+  {
+   "id": "nic_power_off",
+   "category": "red",
+   "name": "Tarjeta de red sin ahorro de energía",
+   "description": "Desactiva Green Ethernet, Energy-Efficient Ethernet, Gigabit Lite y el modo de ahorro de la tarjeta de red. Con ellos la conexión entra en reposo y al despertar da picos de ping, y Gigabit Lite puede limitar la velocidad. Solo cambia lo que tu tarjeta tenga.",
+   "level": 2,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });$p | Where-Object { $_.RegistryValue[0] -ne '0' } | ForEach-Object { Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword $_.RegistryKeyword -RegistryValue 0 -EA SilentlyContinue }",
+     "revert": "$s='{prev}'; foreach($e in ($s -split ';')){ $f=$e -split '\\|'; if($f.Count -eq 3 -and $f[2] -ne '0'){ Set-NetAdapterAdvancedProperty -Name $f[0] -RegistryKeyword $f[1] -RegistryValue $f[2] -EA SilentlyContinue } }",
+     "check": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });$p.Count -gt 0 -and -not ($p | Where-Object { $_.RegistryValue[0] -ne '0' })",
+     "read": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });($p | ForEach-Object { $_.Name + '|' + $_.RegistryKeyword + '|' + $_.RegistryValue[0] }) -join ';'",
+     "prev_default": ""
+    }
+   ],
+   "warning": "La conexión se corta 2–3 segundos al aplicarlo y al revertirlo.",
+   "sources": [
+    "https://www.dell.com/support/kbdoc/en-us/000134483/",
+    "https://stealthoptional.com/article/gigabit-lite-what-should-you-enable-disable-it"
+   ]
+  },
+  {
+   "id": "nic_irq_mod_off",
+   "category": "red",
+   "name": "Sin moderación de interrupciones en la tarjeta de red",
+   "description": "La tarjeta avisa al procesador de cada paquete en cuanto llega, en vez de agruparlos. Intel lo recomienda cuando importa la latencia. La mejora es de décimas de milisegundo: no esperes ver menos ping, pero los paquetes del juego se procesan antes.",
+   "level": 3,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });$p | Where-Object { $_.RegistryValue[0] -ne '0' } | ForEach-Object { Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword $_.RegistryKeyword -RegistryValue 0 -EA SilentlyContinue }",
+     "revert": "$s='{prev}'; foreach($e in ($s -split ';')){ $f=$e -split '\\|'; if($f.Count -eq 3 -and $f[2] -ne '0'){ Set-NetAdapterAdvancedProperty -Name $f[0] -RegistryKeyword $f[1] -RegistryValue $f[2] -EA SilentlyContinue } }",
+     "check": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });$p.Count -gt 0 -and -not ($p | Where-Object { $_.RegistryValue[0] -ne '0' })",
+     "read": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });($p | ForEach-Object { $_.Name + '|' + $_.RegistryKeyword + '|' + $_.RegistryValue[0] }) -join ';'",
+     "prev_default": ""
+    }
+   ],
+   "warning": "Usa algo más de CPU con descargas grandes. La conexión se corta 2–3 segundos al aplicarlo.",
+   "sources": [
+    "https://edc.intel.com/content/www/us/en/design/products/ethernet/adapters-and-devices-user-guide/interrupt-moderation-rate"
+   ]
   },
   {
    "id": "trim_on",
@@ -1470,6 +1702,33 @@
    "warning": "Encender el PC desde apagado tarda unos segundos más.",
    "sources": [
     "https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail"
+   ]
+  },
+  {
+   "id": "wake_timers_off",
+   "category": "estabilidad",
+   "name": "El PC no se enciende solo de madrugada",
+   "description": "Desactiva los temporizadores de reactivación: Windows ya no despierta el PC de la suspensión para mantenimiento o actualizaciones. Las tareas se hacen la próxima vez que lo uses.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "ps",
+     "apply": "powercfg /setacvalueindex scheme_current sub_sleep rtcwake 0; powercfg /setactive scheme_current",
+     "revert": "powercfg /setacvalueindex scheme_current sub_sleep rtcwake {prev}; powercfg /setactive scheme_current",
+     "check": "$m=[regex]::Matches((powercfg /qh scheme_current sub_sleep rtcwake | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16) -eq 0",
+     "read": "$m=[regex]::Matches((powercfg /qh scheme_current sub_sleep rtcwake | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-2].Value,16)",
+     "prev_default": "1"
+    },
+    {
+     "t": "ps",
+     "apply": "powercfg /setdcvalueindex scheme_current sub_sleep rtcwake 0; powercfg /setactive scheme_current",
+     "revert": "powercfg /setdcvalueindex scheme_current sub_sleep rtcwake {prev}; powercfg /setactive scheme_current",
+     "check": "$m=[regex]::Matches((powercfg /qh scheme_current sub_sleep rtcwake | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-1].Value,16) -eq 0",
+     "read": "$m=[regex]::Matches((powercfg /qh scheme_current sub_sleep rtcwake | Out-String),'0x[0-9a-fA-F]+');[Convert]::ToInt32($m[$m.Count-1].Value,16)",
+     "prev_default": "2"
+    }
    ]
   },
   {
