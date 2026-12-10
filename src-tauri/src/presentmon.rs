@@ -13,7 +13,8 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PM_BYTES: &[u8] = include_bytes!("../vendor/presentmon/PresentMon-2.6.1-x64.exe");
@@ -71,18 +72,75 @@ pub struct FpsResult {
 enum Phase {
     /// Escuchando; el juego aún no ha dibujado nada o no pulsaste la tecla.
     Waiting,
-    /// Midiendo desde este instante (ms del contador de Windows, igual que la columna CPUStartQPCTime).
+    /// Midiendo desde este instante (ms del contador de Windows, igual que la columna CPUStartQPCTimeInMs).
     Recording { from_ms: f64, since: Instant },
+}
+
+/// Lo que llega de PresentMon mientras mide. PresentMon solo escribe su archivo CSV al terminar, así que
+/// Optimaizer lee su salida en directo: sabe al momento si el juego ya dibuja y guarda solo los fotogramas
+/// de la medición (no los de los minutos de espera).
+#[derive(Default)]
+struct Feed {
+    header: Mutex<String>,
+    rows: Mutex<Vec<String>>,
+    /// Ya se vio algún fotograma del juego.
+    seen: AtomicBool,
+    /// Desde cuándo guardar fotogramas (bits de un f64 en ms; 0 = aún no se pulsó la tecla).
+    from_bits: AtomicU64,
+}
+
+/// Lee la salida de PresentMon línea a línea (y así la tubería nunca se llena).
+fn read_feed(out: impl std::io::Read, feed: Arc<Feed>) {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(out);
+    let mut time_col: Option<Option<usize>> = None; // None: aún sin cabecera
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        // Sin cortar nunca la lectura por un carácter raro: si se dejara de leer, la tubería se llenaría.
+        let line = String::from_utf8_lossy(&buf).trim_start_matches('\u{feff}').trim_end().to_string();
+        let Some(tc) = time_col else {
+            if line.starts_with("Application,") {
+                time_col = Some(time_column(&line.split(',').map(str::trim).collect::<Vec<_>>()));
+                *feed.header.lock().unwrap() = line;
+            }
+            continue;
+        };
+        if line.is_empty() {
+            continue;
+        }
+        feed.seen.store(true, Ordering::SeqCst);
+        let from = f64::from_bits(feed.from_bits.load(Ordering::SeqCst));
+        if from > 0.0 {
+            let t = tc.and_then(|i| line.split(',').nth(i)).and_then(|v| v.trim().parse::<f64>().ok());
+            if t.map(|t| t >= from).unwrap_or(false) {
+                feed.rows.lock().unwrap().push(line);
+            }
+        }
+    }
+}
+
+/// Columna del instante de cada fotograma en ms del contador de Windows (opción --qpc_time_ms).
+/// PresentMon 2.x la llama CPUStartQPCTimeInMs; versiones anteriores, CPUStartQPCTime.
+fn time_column(header: &[&str]) -> Option<usize> {
+    ["CPUStartQPCTimeInMs", "CPUStartQPCTime"]
+        .iter()
+        .find_map(|n| header.iter().position(|h| h.eq_ignore_ascii_case(n)))
 }
 
 struct Capture {
     exe: String,
     child: Child,
+    feed: Arc<Feed>,
+    reader: Option<std::thread::JoinHandle<()>>,
     /// Mientras se mide, el .exe de PresentMon queda abierto sin permiso de escritura ni borrado: nadie puede
     /// cambiarlo entre la comprobación y el arranque (Optimaizer lo ejecuta como administrador).
     _lock: File,
     pm: PathBuf,
-    csv: PathBuf,
     started: Instant,
     phase: Phase,
     hotkey_thread: u32,
@@ -160,11 +218,10 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
     cancel();
     *LAST.lock().unwrap() = None;
     let (pm, lock) = extract()?;
-    let csv = dir().join("medicion.csv");
-    let _ = std::fs::remove_file(&csv);
-    let child = Command::new(&pm)
-        .args(["--process_name", &exe, "--output_file"])
-        .arg(&csv)
+    // Sus mensajes van a un archivo; los fotogramas, por la salida estándar (ver Feed).
+    let log = File::create(dir().join("presentmon.log")).map_err(|e| e.to_string())?;
+    let mut child = Command::new(&pm)
+        .args(["--process_name", &exe, "--output_stdout"])
         .args([
             "--no_console_stats",
             "--qpc_time_ms",
@@ -176,18 +233,23 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
             "--stop_existing_session",
         ])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(log))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("No se pudo abrir PresentMon: {e}"))?;
+    let feed = Arc::new(Feed::default());
+    let out = child.stdout.take().ok_or("PresentMon no dio salida")?;
+    let f2 = feed.clone();
+    let reader = Some(std::thread::spawn(move || read_feed(out, f2)));
     let hotkey_thread = spawn_hotkey();
     *CAP.lock().unwrap() = Some(Capture {
         exe,
         child,
+        feed,
+        reader,
         _lock: lock,
         pm,
-        csv,
         started: Instant::now(),
         phase: Phase::Waiting,
         hotkey_thread,
@@ -226,7 +288,9 @@ pub fn mark() -> Result<(), String> {
     let mut g = CAP.lock().unwrap();
     let c = g.as_mut().ok_or("No hay ninguna medición preparada")?;
     if let Phase::Waiting = c.phase {
-        c.phase = Phase::Recording { from_ms: qpc_ms(), since: Instant::now() };
+        let from_ms = qpc_ms();
+        c.feed.from_bits.store(from_ms.to_bits(), Ordering::SeqCst);
+        c.phase = Phase::Recording { from_ms, since: Instant::now() };
         beep(1);
     }
     Ok(())
@@ -239,12 +303,10 @@ fn supervise() {
         let mut g = CAP.lock().unwrap();
         let Some(c) = g.as_mut() else { return };
         if let Ok(Some(status)) = c.child.try_wait() {
-            let mut err = String::new();
-            if let Some(mut e) = c.child.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut e, &mut err);
-            }
+            let err = std::fs::read_to_string(dir().join("presentmon.log")).unwrap_or_default();
+            let err = err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").to_string();
             let msg = if crate::win::is_admin() {
-                format!("PresentMon se cerró ({status}). {}", err.lines().next().unwrap_or("").trim())
+                format!("PresentMon se cerró ({status}). {}", err.trim())
             } else {
                 "Medir los FPS de un juego necesita Optimaizer abierto como administrador.".into()
             };
@@ -296,6 +358,9 @@ fn close(mut c: Capture, beep_end: bool) {
     }
     let _ = c.child.kill();
     let _ = c.child.wait();
+    if let Some(r) = c.reader.take() {
+        let _ = r.join(); // PresentMon cerrado: su salida termina y el hilo lector también
+    }
     if beep_end {
         beep(2);
     }
@@ -306,19 +371,22 @@ fn finish(c: Capture) {
         Phase::Recording { from_ms, .. } => from_ms,
         Phase::Waiting => 0.0,
     };
-    let (exe, csv, secs) = (c.exe.clone(), c.csv.clone(), c.seconds);
+    let (exe, secs, feed) = (c.exe.clone(), c.seconds, c.feed.clone());
     close(c, true);
-    let r = std::fs::read_to_string(&csv)
-        .map_err(|_| format!("PresentMon no vio ningún fotograma de {exe}. ¿Estaba abierto el juego?"))
-        .and_then(|text| analyze(&text, &exe, from, from + secs as f64 * 1000.0))
-        .map(|mut r| {
+    let header = feed.header.lock().unwrap().clone();
+    let rows = std::mem::take(&mut *feed.rows.lock().unwrap());
+    let r = if header.is_empty() || !feed.seen.load(Ordering::SeqCst) {
+        Err(format!("PresentMon no vio ningún fotograma de {exe}. ¿Estaba abierto el juego?"))
+    } else {
+        analyze(&format!("{header}\n{}", rows.join("\n")), &exe, from, from + secs as f64 * 1000.0)
+    }
+    .map(|mut r| {
             r.applied = crate::tweaks::applied_ids().len();
             r
         });
     if let Ok(r) = &r {
         save(r.clone());
     }
-    let _ = std::fs::remove_file(&csv);
     *LAST.lock().unwrap() = Some(r);
 }
 
@@ -326,13 +394,13 @@ fn finish(c: Capture) {
 /// con más fotogramas en la ventana [from_ms, to_ms): la del juego, no la de un menú o un overlay.
 pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResult, String> {
     let mut lines = csv.lines();
-    let header: Vec<&str> = lines.next().unwrap_or("").split(',').map(str::trim).collect();
+    let header: Vec<&str> = lines.next().unwrap_or("").trim_start_matches('\u{feff}').split(',').map(str::trim).collect();
     let col = |name: &str| header.iter().position(|h| h.eq_ignore_ascii_case(name));
     let (Some(app), Some(pid), Some(sc), Some(t), Some(ft)) = (
         col("Application"),
         col("ProcessID"),
         col("SwapChainAddress"),
-        col("CPUStartQPCTime"),
+        time_column(&header),
         col("MsBetweenPresents"),
     ) else {
         return Err("PresentMon no escribió las columnas esperadas".into());
@@ -377,9 +445,7 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
 pub fn cancel() {
     let c = CAP.lock().unwrap().take();
     if let Some(c) = c {
-        let csv = c.csv.clone();
         close(c, false);
-        let _ = std::fs::remove_file(csv);
     }
 }
 
@@ -389,8 +455,7 @@ pub fn status() -> Value {
     let (state, exe, seen, left) = match g.as_ref() {
         None => ("idle", String::new(), false, 0),
         Some(c) => {
-            // ¿El juego ya dibuja? En cuanto PresentMon ve un fotograma suyo, el CSV tiene una segunda línea.
-            let seen = has_frames(&c.csv);
+            let seen = c.feed.seen.load(Ordering::SeqCst);
             match c.phase {
                 Phase::Waiting => ("waiting", c.exe.clone(), seen, 0),
                 Phase::Recording { since, .. } => {
@@ -404,12 +469,6 @@ pub fn status() -> Value {
         "last": match last { Some(Ok(r)) => serde_json::json!({ "ok": r }), Some(Err(e)) => serde_json::json!({ "error": e }), None => Value::Null },
         "history": history(),
     })
-}
-
-fn has_frames(csv: &std::path::Path) -> bool {
-    let mut buf = [0u8; 4096];
-    let n = File::open(csv).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)).unwrap_or(0);
-    buf[..n].iter().filter(|&&b| b == b'\n').count() >= 2
 }
 
 pub fn history() -> Vec<FpsResult> {
@@ -445,6 +504,10 @@ pub fn forget(exe: &str) {
 /// título, y compara los dos números. Solo lee: no cambia nada. Usa un perfil de Edge aparte y solo cierra
 /// esa ventana; tu historial de mediciones queda como estaba.
 #[cfg(test)]
+const EDGE_PRUEBA: &str =
+    "(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*optimaizer-fps-prueba*' })";
+
+#[cfg(test)]
 pub(crate) fn prueba_con_app_3d() -> Result<String, String> {
     let d = std::env::temp_dir().join("optimaizer-fps-prueba");
     let _ = std::fs::remove_dir_all(&d);
@@ -466,9 +529,17 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
     let secs = 20;
     let historial = std::fs::read(results_file()).ok();
     start("msedge.exe", secs)?; // como en el uso real: primero se escucha, luego se abre la "partida"
+    // Se espera a que PresentMon esté escuchando (escribe su cabecera), como cuando abres el juego después.
+    let t = Instant::now();
+    while CAP.lock().unwrap().as_ref().map(|c| c.feed.header.lock().unwrap().is_empty()).unwrap_or(false)
+        && t.elapsed() < Duration::from_secs(10)
+    {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(1));
     let url = format!("file:///{}", html.to_string_lossy().replace('\\', "/"));
     let profile = d.join("perfil");
-    let mut edge_proc = Command::new(edge)
+    let edge_proc = Command::new(edge)
         .arg(format!("--user-data-dir={}", profile.to_string_lossy()))
         .args(["--no-first-run", "--no-default-browser-check", "--disable-features=msEdgeFirstRunExperience", "--window-size=820,660"])
         .arg(format!("--app={url}"))
@@ -489,9 +560,8 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         while CAP.lock().unwrap().is_some() {
             std::thread::sleep(Duration::from_secs(1));
             if let Ok(s) = crate::ps::run(&format!(
-                "$p={}; (Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object {{ $_.ProcessId -eq $p -or $_.ParentProcessId -eq $p }} | \
-                 ForEach-Object {{ Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }} | Where-Object {{ $_.MainWindowTitle -like 'FPS *' }} | Select-Object -First 1).MainWindowTitle",
-                edge_proc.id()
+                "{EDGE_PRUEBA} | ForEach-Object {{ Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }} | \
+                 Where-Object {{ $_.MainWindowTitle -like 'FPS *' }} | Select-Object -First 1 -ExpandProperty MainWindowTitle"
             )) {
                 if let Some(v) = s.trim().strip_prefix("FPS ").and_then(|v| v.parse::<f64>().ok()) {
                     propios.push(v);
@@ -517,13 +587,25 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         }
         Ok(txt)
     })();
+    // Segundo caso, solo informativo: empezar a escuchar con la "partida" ya abierta.
+    let ya_abierto = if r.is_ok() && start("msedge.exe", 5).is_ok() {
+        let t = Instant::now();
+        while !status()["seen"].as_bool().unwrap_or(false) && t.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        format!("con el juego ya abierto: {}", if status()["seen"].as_bool().unwrap_or(false) {
+            format!("visto en {:.1} s", t.elapsed().as_secs_f64())
+        } else {
+            "NO se vio en 15 s".into()
+        })
+    } else {
+        String::new()
+    };
+    let r = r.map(|t| format!("{t}. {ya_abierto}"));
     cancel();
-    // Solo la ventana de la prueba (su proceso y los que cuelgan de él), no otros Edge que tengas abiertos.
-    let _ = Command::new("taskkill.exe")
-        .args(["/F", "/T", "/PID", &edge_proc.id().to_string()])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
-    let _ = edge_proc.wait();
+    // Solo los procesos de Edge con el perfil de la prueba, no otros Edge que tengas abiertos.
+    drop(edge_proc);
+    let _ = crate::ps::run(&format!("{EDGE_PRUEBA} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"));
     match historial {
         Some(h) => {
             let _ = std::fs::write(results_file(), h);
@@ -584,11 +666,14 @@ pub(crate) fn prueba_arranque_y_parada() -> Result<String, String> {
 /// Qué ve PresentMon sin filtro durante 6 s, y qué procesos de Edge hay: para entender un fallo de la prueba.
 #[cfg(test)]
 fn diagnostico() -> String {
-    let csv = CAP.lock().unwrap().as_ref().map(|c| c.csv.clone());
-    let propio = csv
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|t| format!("CSV propio: {} líneas", t.lines().count()))
-        .unwrap_or_else(|| "CSV propio: no existe".into());
+    let propio = CAP
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|c| format!("cabecera recibida: {}", !c.feed.header.lock().unwrap().is_empty()))
+        .unwrap_or_else(|| "sin medición".into());
+    let consola = std::fs::read_to_string(dir().join("presentmon.log")).unwrap_or_default();
+    let propio = format!("{propio}; consola de PresentMon: {:?}", consola.chars().take(400).collect::<String>());
     cancel();
     let Ok((pm, _lock)) = extract() else { return propio };
     let out = dir().join("diagnostico.csv");
@@ -643,9 +728,11 @@ mod tests {
     }
 
     fn csv(rows: &[(&str, u32, &str, f64, f64)]) -> String {
-        let mut s = String::from("Application,ProcessID,SwapChainAddress,PresentRuntime,CPUStartQPCTime,MsBetweenPresents\n");
+        // Cabecera tal cual la escribe PresentMon 2.6.1 con las opciones de Optimaizer (con su BOM).
+        let mut s = String::from("\u{feff}Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,TimeInSeconds,MsBetweenSimulationStart,MsBetweenPresents,MsInPresentAPI,MsRenderPresentLatency,CPUStartQPCTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait\n");
         for (a, p, sc, t, ms) in rows {
-            s.push_str(&format!("{a},{p},{sc},DXGI,{t},{ms}\n"));
+            // Mismo orden de columnas: MsBetweenPresents es la 9.ª y CPUStartQPCTimeInMs la 12.ª.
+            s.push_str(&format!("{a},{p},{sc},DXGI,0,0,1.0,NA,{ms},0.2,0.0,{t},1.7,1.5,0.2\n"));
         }
         s
     }
@@ -677,6 +764,23 @@ mod tests {
         assert_eq!(r.frames, 100);
         assert!(analyze(&csv(&rows), "juego.exe", 500.0, 600.0).is_err(), "10 fotogramas no bastan");
         assert!(analyze("cabecera,rara\n", "juego.exe", 0.0, 1.0).is_err());
+    }
+
+    /// La salida en directo: se ignora lo previo a la cabecera, se nota el primer fotograma y solo se
+    /// guardan los fotogramas desde que se pulsa la tecla.
+    #[test]
+    fn feed_keeps_only_frames_after_the_key() {
+        let feed = Arc::new(Feed::default());
+        feed.from_bits.store(1500f64.to_bits(), Ordering::SeqCst);
+        let out = "Started recording.\nApplication,ProcessID,SwapChainAddress,CPUStartQPCTimeInMs,MsBetweenPresents\n\
+                   j.exe,1,0xA,1000.0,5\nj.exe,1,0xA,1500.0,5\nj.exe,1,0xA,2000.0,5\n";
+        read_feed(out.as_bytes(), feed.clone());
+        assert!(feed.seen.load(Ordering::SeqCst));
+        assert!(feed.header.lock().unwrap().starts_with("Application,"));
+        assert_eq!(feed.rows.lock().unwrap().len(), 2);
+        let nada = Arc::new(Feed::default());
+        read_feed("Started recording.\n".as_bytes(), nada.clone());
+        assert!(!nada.seen.load(Ordering::SeqCst), "sin cabecera ni fotogramas no hay nada visto");
     }
 
     #[test]

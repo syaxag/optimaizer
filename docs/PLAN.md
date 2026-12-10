@@ -125,6 +125,8 @@ La prueba de FPS actual usa una escena propia. Esta fase mide el juego real.
 
 **Prueba de la fase:** medir una aplicación 3D de prueba y comparar el resultado con el contador de la propia aplicación.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** PresentMon 2.6.1 va dentro de Optimaizer (firmado por Intel, huella comprobada) y se abre bloqueado contra escritura mientras mide. Tú eliges el juego, lo abres, pulsas Ctrl+Mayús+F10 ya en partida y mide 60 s. Guarda los FPS medios y el 1% más bajo de cada juego y compara la primera medición con la última. Prueba en tu PC (RTX 5060 Ti) con una escena WebGL en Edge: PresentMon midió 180,0 FPS (1% bajo 171,9, 3.599 fotogramas en 20 s) y la escena contó 180,0, sin diferencia. También ve el juego si ya estaba abierto al empezar a escuchar (a los 2,5 s). La prueba encontró un fallo real antes de publicar: Optimaizer buscaba una columna de tiempo con otro nombre y descartaba todos los fotogramas. En la máquina de GitHub no hay gráfica y PresentMon no ve fotogramas, así que allí solo se prueba que arranca, se bloquea y no deja restos.
+
 ---
 
 ## Fase 6 · Versión en inglés (versión 0.7.0)
