@@ -148,6 +148,8 @@ Las partes van en este orden. El tutorial va casi al final porque describe la in
 3. **Sin inventar.** Si no hay evidencia de que un ajuste dependa del hardware, la app dice «Efecto parecido en cualquier PC». No se prometen FPS por componente.
 4. **El perfil recomendado explica por qué es ese** para tu equipo, y el Panel ordena «Qué te está quitando rendimiento» por lo que más pesa en tu PC. Un monitor a 60 Hz que admite 144 va antes que cualquier ajuste.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar** (salvo ordenar el Panel por peso, que pasa a 6.2). Reglas aprobadas en `docs/REGLAS-EN-TU-PC.md`, programadas en `ui/fit.js` con 10 pruebas de PCs inventados (`node tools/test_fit.js`). Cada ajuste muestra su veredicto en Ajustes y en Optimizar. Los perfiles y «Activar los seguros» se saltan lo que no te conviene y lo dicen; activarlo a mano avisa con el motivo y pide confirmación, sin bloquear. Los datos nuevos del PC se leen en el mismo tiempo que antes (1,4 s) y no se comparten. En tu PC: no te conviene la Integridad de memoria (Vanguard), ni los servicios de Xbox (app Xbox), ni la Plataforma de máquina virtual (WSL); te conviene HAGS (RTX 5060 Ti).
+
 ### 6.2 · «Qué va a pasar ahora», después de optimizar
 
 Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. Pasa a ser una pantalla de resumen con tres bloques:

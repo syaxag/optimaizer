@@ -322,6 +322,14 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .tw .name { font-weight: 600; font-size: 14px; }
 .tw .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
 .tw .warning { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
+/* «En tu PC»: veredicto de cada ajuste para este equipo */
+.tw .fit { font-size: 12.5px; margin-top: 6px; padding-left: 9px; border-left: 2px solid var(--line); color: var(--muted); }
+.tw .fit b { font-family: var(--display); font-weight: 600; letter-spacing: .3px; margin-right: 4px; }
+.tw .fit.good { border-color: var(--good); } .tw .fit.good b { color: var(--good); }
+.tw .fit.low b, .tw .fit.na b { color: var(--text); }
+.tw .fit.bad { border-color: var(--bad); } .tw .fit.bad b { color: var(--bad); }
+.p-why { font-size: 12.5px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
+.p-why b { color: var(--text); }
 .tw .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; align-items: center; }
 .tw .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 110px; }
 .size { font: 600 18px var(--display); }

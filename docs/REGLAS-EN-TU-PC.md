@@ -1,6 +1,8 @@
-# Reglas de «En tu PC» (Fase 6.1) · borrador para revisar
+# Reglas de «En tu PC» (Fase 6.1)
 
-Escrito el 10 de diciembre de 2026. Nada de esto está programado todavía.
+Escrito y aprobado el 10 de diciembre de 2026. Programado en `ui/fit.js`; pruebas en `tools/test_fit.js`.
+
+Decisiones: los cinco veredictos se quedan como están; «No te conviene» avisa y pide confirmación, sin bloquear; lo pendiente (efectos visuales con gráfica integrada) queda fuera hasta tener una fuente.
 
 ## Cómo funciona
 
@@ -74,9 +76,3 @@ Todo es lectura; no cambia nada en el PC.
 - **Tarjeta de red por cable presente.**
 - **Impresoras reales, app Xbox, Vanguard, WSL/Hyper-V/Docker/BlueStacks, carpetas compartidas y número de monitores.**
 - **Tamaño real del archivo de hibernación,** y la RAM que ocupan Widgets, Edge y las apps de la Tienda.
-
-## Lo que necesito que decidas
-
-1. **¿Te parecen bien los cinco veredictos y sus nombres?**
-2. **¿«No te conviene» bloquea o solo avisa?** Propongo que avise y pida confirmación. Tú conoces tu PC mejor que la regla.
-3. **¿Lo pendiente** (efectos visuales con gráfica integrada) se queda fuera hasta tener una fuente?

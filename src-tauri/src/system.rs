@@ -36,12 +36,28 @@ if (-not $o.user.Trim()) { $o.user=$env:USERNAME }
 $d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1)
 $o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)
 try { $n=(Get-Partition -DriveLetter $env:SystemDrive.Substring(0,1)).DiskNumber; $o.disk_type=[string](Get-PhysicalDisk | Where-Object DeviceId -eq "$n").MediaType } catch { $o.disk_type='' }
-try { $dg=Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -EA Stop; $o.hvci_running=[bool]($dg.SecurityServicesRunning -contains 2); $o.vbs_status=[int]$dg.VirtualizationBasedSecurityStatus } catch { $o.hvci_running=$null; $o.vbs_status=$null }
+try { $dg=Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -EA Stop; $o.hvci_running=[bool]($dg.SecurityServicesRunning -contains 2); $o.vbs_status=[int]$dg.VirtualizationBasedSecurityStatus; $o.mbec=[bool]($dg.AvailableSecurityProperties -contains 7) } catch { $o.hvci_running=$null; $o.vbs_status=$null; $o.mbec=$null }
 $o.hags=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -EA SilentlyContinue).HwSchMode
 $gm=(Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -EA SilentlyContinue).AutoGameModeEnabled
 $o.game_mode= if ($null -eq $gm) { 1 } else { [int]$gm }
 $dvr=(Get-ItemProperty 'HKCU:\System\GameConfigStore' -EA SilentlyContinue).GameDVR_Enabled
 $o.game_dvr= if ($null -eq $dvr) { 1 } else { [int]$dvr }
+# Para las reglas de «En tu PC»: solo lectura, y nada de esto se comparte (bench.rs elige sus campos uno a uno).
+$o.wired_nic=[bool](Get-NetAdapter -Physical -EA SilentlyContinue | Where-Object { $_.PhysicalMediaType -eq '802.3' })
+$o.printers=@(Get-CimInstance Win32_Printer -EA SilentlyContinue | Where-Object { $_.Name -notmatch 'Microsoft|OneNote|Fax|PDF|XPS|AnyDesk|Send To' } | ForEach-Object { $_.Name })
+$o.xbox_app=Test-Path "$env:LOCALAPPDATA\Packages\Microsoft.GamingApp_8wekyb3d8bbwe"
+$o.vanguard=[bool](Get-Service vgc -EA SilentlyContinue)
+$vm=@()
+if (Get-Service LxssManager,WslService -EA SilentlyContinue) { $vm+='WSL' }
+if (Get-Service vmms -EA SilentlyContinue) { $vm+='Hyper-V' }
+$un=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue
+if ($un | Where-Object { $_.DisplayName -like 'Docker Desktop*' }) { $vm+='Docker' }
+if ($un | Where-Object { $_.DisplayName -like 'BlueStacks*' }) { $vm+='BlueStacks' }
+$o.virt=$vm
+$o.shares=@(Get-CimInstance Win32_Share -EA SilentlyContinue | Where-Object { $_.Type -eq 0 -and $_.Name -notmatch '\$$' } | ForEach-Object { $_.Name })
+$hf=Get-Item -Force "$env:SystemDrive\hiberfil.sys" -EA SilentlyContinue
+$o.hiberfil= if ($hf) { [int64]$hf.Length } else { [int64]0 }
+$o.ram_widgets=[int64](Get-Process Widgets,WidgetService -EA SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum
 $p=powercfg /getactivescheme
 if ($p -match '([0-9a-fA-F-]{36})\s+\((.+)\)') { $o.power_guid=$Matches[1]; $o.power_name=$Matches[2] }
 $o | ConvertTo-Json -Compress -Depth 3
@@ -77,5 +93,6 @@ pub fn info() -> Value {
         obj.insert("refresh_max".into(), Value::from(max));
         obj.insert("resolution".into(), Value::from(format!("{w}x{h}")));
     }
+    obj.insert("monitors".into(), Value::from(win::monitor_count()));
     v
 }

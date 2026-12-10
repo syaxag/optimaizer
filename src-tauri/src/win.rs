@@ -288,6 +288,12 @@ pub fn is_admin() -> bool {
 #[link(name = "user32")]
 extern "system" {
     fn EnumDisplaySettingsW(device: *const u16, mode: u32, devmode: *mut u32) -> BOOL;
+    fn GetSystemMetrics(index: i32) -> i32;
+}
+
+/// Pantallas conectadas al escritorio (SM_CMONITORS).
+pub fn monitor_count() -> u32 {
+    unsafe { GetSystemMetrics(80) }.max(0) as u32
 }
 
 /// DEVMODEW como bloque de 220 bytes: ancho (offset 172), alto (176) y frecuencia (184).

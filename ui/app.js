@@ -204,6 +204,13 @@ function impactMeter(t) {
   const [n, label] = IMPACT[t.evidence] || [0, "—"];
   return `<div class="impact"><span class="lbl">Impacto FPS</span><div class="bars">${[1, 2, 3].map((i) => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div><span class="txt">${label}</span></div>`;
 }
+/** «En tu PC»: veredicto y motivo del ajuste para este equipo (reglas en fit.js). */
+const fit = (t) => tweakFit(t, state.sys);
+function fitLine(t) {
+  const f = fit(t);
+  if (f.v === "same") return `<div class="fit same"><b>En tu PC:</b> ${FIT_LABEL.same}.</div>`;
+  return `<div class="fit ${f.v}"><b>${FIT_LABEL[f.v]}:</b> ${esc(f.why)}</div>`;
+}
 function badges(t) {
   const [cls, word] = RISK[t.risk] || ["", t.risk];
   return `<span class="badge ${cls}">${word}</span><span class="badge lvl">${LEVEL[t.level]}</span>${t.reboot ? '<span class="badge">requiere reinicio</span>' : ""}`;
@@ -231,7 +238,23 @@ function tweakSupported(t) {
   return null;
 }
 function profileTweaks(lvl) {
-  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && !tweakSupported(t));
+  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && !tweakSupported(t) && fit(t).v !== "bad");
+}
+/** Ajustes del perfil que se quedan fuera porque en este PC rompen algo que usas. */
+function profileSkipped(lvl) {
+  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && !tweakSupported(t) && fit(t).v === "bad");
+}
+/** Por qué un perfil es (o no es) el indicado para este PC, en una o dos frases. */
+function profileWhy(p) {
+  const rec = recommendedLevel();
+  const parts = [];
+  if (p.lvl === rec)
+    parts.push(isLaptop()
+      ? "<b>Tu PC es portátil:</b> mejora sin tocar la energía ni la batería."
+      : "<b>Tu PC es de sobremesa:</b> sube el rendimiento sin quitar seguridad.");
+  const skip = profileSkipped(p.lvl);
+  if (skip.length) parts.push(`En tu PC se omite${skip.length > 1 ? "n" : ""} ${skip.map((t) => `«${esc(t.name)}»`).join(", ")}: no te conviene${skip.length > 1 ? "n" : ""}.`);
+  return parts.length ? `<div class="p-why">${parts.join(" ")}</div>` : "";
 }
 
 function renderProfiles() {
@@ -245,6 +268,7 @@ function renderProfiles() {
       <div class="p-gain"><span>Ganancia esperada</span><b>${p.gain}</b></div>
       <ul>${p.points.map((x) => `<li>${x}</li>`).join("")}</ul>
       <div class="p-for">${p.for}</div>
+      ${state.catalog ? profileWhy(p) : ""}
     </div>`).join("");
   if (!$("#profiles").dataset.shown) { stagger($("#profiles")); $("#profiles").dataset.shown = 1; }
   $$(".profile").forEach((c) => c.addEventListener("click", () => selectProfile(+c.dataset.lvl)));
@@ -267,11 +291,16 @@ function selectProfile(lvl) {
         <div class="desc">${esc(t.description)}</div>
         ${t.warning ? `<div class="warning">${warnIcon}${esc(t.warning)}</div>` : ""}
         ${t.confirm ? `<div class="warning">No se marca solo: márcalo tú si aceptas el riesgo.</div>` : ""}
+        ${fitLine(t)}
         <div class="meta">${badges(t)}</div>
       </div>
       ${impactMeter(t)}
     </label>`;
   }).join("");
+  const skipped = profileSkipped(lvl);
+  if (skipped.length)
+    $("#pp-list").insertAdjacentHTML("beforeend", `<p class="muted small">Se omite${skipped.length > 1 ? "n" : ""} porque en tu PC no te conviene${skipped.length > 1 ? "n" : ""} (puedes activar${skipped.length > 1 ? "los" : "lo"} a mano en Ajustes):</p>` +
+      skipped.map((t) => `<div class="tw"><span></span><div><div class="name">${esc(t.name)}</div>${fitLine(t)}</div></div>`).join(""));
   $("#pp-clean").innerHTML = cleanTargetsFor(lvl).map((c) => `<span class="chip">${icon("broom")} ${esc(c.name)}</span>`).join("") || '<span class="muted">—</span>';
   stagger($("#pp-list"));
   $("#profile-preview").classList.remove("hidden");
@@ -388,7 +417,7 @@ function renderTweaks() {
       <div>
         <div class="name">${esc(t.name)} ${st === "partial" ? '<span class="badge care">parcial</span>' : ""}</div>
         <div class="desc">${esc(t.description)}</div>
-        ${unsupported ? `<div class="warning">${esc(unsupported)}</div>` : ""}
+        ${unsupported ? `<div class="warning">${esc(unsupported)}</div>` : fitLine(t)}
         ${t.warning ? `<div class="warning">${warnIcon}${esc(t.warning)}</div>` : ""}
         <div class="meta">${badges(t)}${(t.sources || []).map((s, i) => `<button class="btn link" data-url="${esc(s)}">fuente ${i + 1}</button>`).join("")}</div>
       </div>
@@ -402,7 +431,7 @@ $("#tw-search").addEventListener("input", renderTweaks);
 
 /** Ajustes de riesgo bajo, incluidos en algún perfil y compatibles con este PC, que aún no están activados. */
 function safePending(cat) {
-  return state.catalog.tweaks.filter((t) => t.category === cat && t.risk === "bajo" && t.level >= 1 && !tweakSupported(t) && state.status[t.id]?.state !== "on");
+  return state.catalog.tweaks.filter((t) => t.category === cat && t.risk === "bajo" && t.level >= 1 && !tweakSupported(t) && fit(t).v !== "bad" && state.status[t.id]?.state !== "on");
 }
 
 async function applySafe(cat) {
@@ -427,7 +456,9 @@ async function applySafe(cat) {
 
 async function toggleTweak(inp) {
   const t = state.catalog.tweaks.find((x) => x.id === inp.dataset.tw);
-  if (inp.checked && t.confirm && !(await ask(t.name, t.warning, "Aplicar", true))) { inp.checked = false; return; }
+  const f = fit(t);
+  if (inp.checked && f.v === "bad" && !(await ask(`${t.name}: no te conviene`, `${f.why}\n\n¿Aplicarlo igualmente? Se puede desactivar aquí mismo y vuelve tu valor original exacto.`, "Aplicar igualmente", true))) { inp.checked = false; return; }
+  if (inp.checked && t.confirm && f.v !== "bad" && !(await ask(t.name, t.warning, "Aplicar", true))) { inp.checked = false; return; }
   inp.disabled = true;
   const r = await invoke(inp.checked ? "apply_tweak" : "revert_tweak", { id: t.id });
   if (r.ok && r.restart_explorer) await invoke("restart_explorer");
@@ -1667,7 +1698,8 @@ async function mockInvoke(cmd, args) {
     bench_send: () => null,
     check_update: () => null,
     get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()),
-    get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC", user: "Syax" }),
+    get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC", user: "Syax",
+      mbec: true, wired_nic: true, printers: [], xbox_app: true, vanguard: true, virt: ["WSL"], shares: [], hiberfil: 0, ram_widgets: 0, monitors: 2 }),
     get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),
     scan_junk: () => CLEAN_FALLBACK.map((c, i) => ({ ...c, description: "Ejemplo de vista previa", bytes: (i + 1) * 323456789, files: 1200 * (i + 1), admin: c.id === "win_temp", running: c.id === "browsers" ? ["Chrome"] : [] })),
     clean_junk: (a) => a.ids.map((id) => ({ id, freed: 300e6, remaining: id === "browsers" ? 120e6 : 0, note: id === "browsers" ? "Chrome está abierto y usa estos archivos. Ciérralo y vuelve a limpiar." : "" })),
