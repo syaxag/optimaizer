@@ -534,12 +534,18 @@ fn diagnostico() -> String {
     cancel();
     let Ok((pm, _lock)) = extract() else { return propio };
     let out = dir().join("diagnostico.csv");
-    let _ = Command::new(&pm)
+    let salida = Command::new(&pm)
         .args(["--output_file"])
         .arg(&out)
-        .args(["--no_console_stats", "--timed", "6", "--terminate_after_timed", "--session_name", "OptimaizerDiag", "--stop_existing_session"])
+        .args(["--timed", "6", "--terminate_after_timed", "--session_name", "OptimaizerDiag", "--stop_existing_session"])
         .creation_flags(CREATE_NO_WINDOW)
-        .status();
+        .output()
+        .map(|o| {
+            let t = format!("código {:?} · {} {}", o.status.code(), String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(700).collect::<String>()
+        })
+        .unwrap_or_else(|e| e.to_string());
+    let gpu = crate::ps::run("(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join ', '").unwrap_or_default();
     let mut cuenta: std::collections::BTreeMap<String, usize> = Default::default();
     if let Ok(t) = std::fs::read_to_string(&out) {
         let mut l = t.lines();
@@ -557,7 +563,7 @@ fn diagnostico() -> String {
     }
     let edge = crate::ps::run("(Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id):$($_.MainWindowTitle)\" }) -join ' | '")
         .unwrap_or_default();
-    format!("{propio}. Sin filtro, en 6 s: {cuenta:?}. Procesos de Edge: {}", edge.trim())
+    format!("{propio}. Sin filtro, en 6 s: {cuenta:?}. Procesos de Edge: {}. Gráfica: {}. PresentMon dijo: {salida}", edge.trim(), gpu.trim())
 }
 
 #[cfg(test)]
