@@ -74,7 +74,7 @@ Un **impulso temporal** mientras juegas: plan de máximo rendimiento, RAM en esp
 
 **Sigue funcionando en segundo plano:** con el Modo Partida activo puedes cerrar la ventana y Optimaizer se queda junto al reloj. Desde ese icono lo abres, lo desactivas o sales restaurando todo. Y si elegiste un juego, **se desactiva solo al cerrarlo**.
 
-**Modo automático (opcional, apagado de fábrica):** enciéndelo y Optimaizer se queda junto al reloj; cuando abres uno de tus juegos (los que marcaste con ⭐ Siempre alta o GPU dedicada) activa el Modo Partida y, al cerrarlo, lo restaura todo. Te avisa con una notificación de Windows que no salta encima del juego. Puedes excluir cualquier juego. El vigilante solo mira qué ventana tienes delante cada 3 segundos: gasta menos del 0,01 % de CPU.
+**Modo automático (opcional, apagado de fábrica):** enciéndelo y Optimaizer se abre junto al reloj cada vez que enciendas el PC (sin ventana; al apagarlo deja de abrirse); cuando abres uno de tus juegos (los que marcaste con ⭐ Siempre alta o GPU dedicada) activa el Modo Partida y, al cerrarlo, lo restaura todo. Te avisa con una notificación de Windows que no salta encima del juego. Puedes excluir cualquier juego. El vigilante solo mira qué ventana tienes delante cada 3 segundos: gasta menos del 0,01 % de CPU.
 
 <img src="docs/screenshots/modo-partida.png" width="860" alt="Modo Partida">
 

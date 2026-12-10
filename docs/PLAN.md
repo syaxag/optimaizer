@@ -104,7 +104,7 @@ La revisión encontró ajustes que no revertían bien. Eso solo se detecta aplic
 
 **Riesgo:** el vigilante no puede gastar recursos mientras juegas. Objetivo: menos del 0,1% de CPU, medido antes de publicar.
 
-**Estado: hecha el 10 de diciembre de 2026, sin publicar.** En vez de recorrer la lista de procesos (0,28 % de CPU), el vigilante mira cada 3 s qué programa tiene la ventana en primer plano: 0,0014 % de CPU medido. "Tus juegos" son los de ⭐ Siempre alta y GPU dedicada. Prueba de punta a punta en la máquina desechable de GitHub, no en tu PC: se activó a los 3,6 s de abrir un juego de prueba y el plan volvió a Equilibrado al cerrarlo. Pendiente de decidir: que Optimaizer se abra solo al encender el PC (hoy el vigilante funciona mientras la app está abierta o junto al reloj).
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** En vez de recorrer la lista de procesos (0,28 % de CPU), el vigilante mira cada 3 s qué programa tiene la ventana en primer plano: 0,0014 % de CPU medido. "Tus juegos" son los de ⭐ Siempre alta y GPU dedicada. Prueba de punta a punta en la máquina desechable de GitHub, no en tu PC: se activó a los 3,6 s de abrir un juego de prueba y el plan volvió a Equilibrado al cerrarlo. Con el modo automático encendido, Optimaizer se abre junto al reloj al iniciar sesión, mediante una tarea programada (la app pide administrador, así que la clave Run del registro no sirve). La tarea se borra al apagar el modo o al desinstalar, y la prueba de GitHub comprueba que se crea bien y se borra del todo. Una sola copia abierta a la vez.
 
 ---
 
