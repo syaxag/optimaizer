@@ -13,11 +13,11 @@ use crate::{game, ps, win};
 
 const MB: u64 = 1024 * 1024;
 /// Se vacía solo si quedan menos de esto libre de verdad…
-const AUTO_FREE_BELOW: u64 = 1024 * MB;
+const AUTO_FREE_BELOW: u64 = 300 * MB;
 /// …y hay al menos esto en espera (si no, no hay nada que ganar).
-const AUTO_STANDBY_ABOVE: u64 = 1024 * MB;
-/// Como mucho una vez por minuto: vaciarla seguido también cuesta.
-const AUTO_COOLDOWN_S: u64 = 60;
+const AUTO_STANDBY_ABOVE: u64 = 2048 * MB;
+/// Como mucho una vez cada 5 minutos: vaciarla tira la caché de archivos del juego y, si se repite, da tirones.
+const AUTO_COOLDOWN_S: u64 = 300;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Config {

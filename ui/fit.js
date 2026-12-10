@@ -20,7 +20,8 @@ const GB = 1024 ** 3;
 /** Gráficas del equipo: cuáles son dedicadas y la serie de las NVIDIA (10 = GTX 10xx, 40 = RTX 40xx…). */
 function gpuInfo(sys) {
   const names = (sys?.gpus || []).map(String);
-  const dedicated = names.filter((n) => /nvidia|geforce|quadro|radeon\s*(rx|pro)|\barc\b.*\b[ab]\d{3}\b/i.test(n));
+  // «Radeon(TM) RX 6600M», «Radeon (TM) RX 480», «Radeon R9 200», «Radeon VII» también son dedicadas.
+  const dedicated = names.filter((n) => /nvidia|geforce|quadro|radeon.*\b(rx|pro|r[579]|vii)\b|\barc\b.*\b[ab]\d{3}/i.test(n));
   let nvidia = null;
   for (const n of names) {
     const m = n.match(/\b(?:RTX|GTX|GT)\s*(\d{3,4})/i);
@@ -69,6 +70,10 @@ function tweakFit(t, sys) {
         return r("low", T("En gráficas como tu {gpu} HAGS no ayuda y a veces rinde un poco peor.", { gpu: g.name }));
       return same;
     }
+    case "power_ultimate":
+      if (isDualCcdX3d(sys))
+        return r("bad", T("Tu procesador necesita el plan Equilibrado para aparcar la mitad de sus núcleos al jugar y usar la caché 3D: con este plan pierdes FPS."));
+      return same;
     case "core_parking_off":
       if (isDualCcdX3d(sys))
         return r("bad", T("Tu procesador aparca a propósito la mitad de sus núcleos al jugar para usar la caché 3D: desactivarlo te quita FPS."));

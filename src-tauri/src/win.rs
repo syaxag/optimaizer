@@ -67,6 +67,7 @@ extern "system" {
     fn GetCurrentProcess() -> HANDLE;
     fn OpenProcess(access: u32, inherit: BOOL, pid: u32) -> HANDLE;
     fn SetPriorityClass(process: HANDLE, class: u32) -> BOOL;
+    fn GetPriorityClass(process: HANDLE) -> u32;
     fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
     fn CloseHandle(h: HANDLE) -> BOOL;
     fn GetLastError() -> u32;
@@ -266,14 +267,37 @@ pub fn purge_standby_list() -> Result<u64, String> {
     })
 }
 
+pub const PRIORITY_NORMAL: u32 = 0x20;
+pub const PRIORITY_HIGH: u32 = 0x80;
+pub const PRIORITY_REALTIME: u32 = 0x100;
+pub const PRIORITY_ABOVE: u32 = 0x8000;
+
+/// Clase de prioridad actual de un proceso (None si Windows no deja leerla).
+pub fn get_priority(pid: u32) -> Option<u32> {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let c = GetPriorityClass(h);
+        CloseHandle(h);
+        (c != 0).then_some(c)
+    }
+}
+
 /// Cambia la prioridad de CPU de un proceso. `level`: "high" | "above" | "normal".
 pub fn set_priority(pid: u32, level: &str) -> Result<(), String> {
+    set_priority_class(pid, match level {
+        "high" => PRIORITY_HIGH,
+        "above" => PRIORITY_ABOVE,
+        _ => PRIORITY_NORMAL,
+    })
+}
+
+/// Pone una clase de prioridad concreta (las constantes PRIORITY_* de arriba u otra leída con `get_priority`).
+pub fn set_priority_class(pid: u32, class: u32) -> Result<(), String> {
     const PROCESS_SET_INFORMATION: u32 = 0x0200;
-    let class = match level {
-        "high" => 0x80,
-        "above" => 0x8000,
-        _ => 0x20,
-    };
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
         if h.is_null() {

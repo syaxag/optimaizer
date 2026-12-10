@@ -64,6 +64,7 @@ if ($p -match '([0-9a-fA-F-]{36})\s+\((.+)\)') { $o.power_guid=$Matches[1]; $o.p
 $o | ConvertTo-Json -Compress -Depth 3
 "#;
 
+const DESKTOP_CHASSIS: &[i64] = &[3, 4, 5, 6, 7, 13, 15, 16, 35, 36];
 const LAPTOP_CHASSIS: &[i64] = &[8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32];
 
 pub fn info() -> Value {
@@ -77,7 +78,11 @@ pub fn info() -> Value {
         .unwrap_or(false);
     let (total, avail, load) = win::memory();
     let obj = v.as_object_mut().unwrap();
-    obj.insert("is_laptop".into(), Value::from(chassis_laptop || win::has_battery()));
+    // Una torre con un SAI (UPS) por USB también «tiene batería»: si la caja dice sobremesa, es sobremesa.
+    let chassis_desktop = obj.get("chassis").and_then(|c| c.as_array())
+        .map(|a| a.iter().any(|c| c.as_i64().map(|n| DESKTOP_CHASSIS.contains(&n)).unwrap_or(false)))
+        .unwrap_or(false);
+    obj.insert("is_laptop".into(), Value::from(chassis_laptop || (win::has_battery() && !chassis_desktop)));
     obj.insert("on_ac".into(), Value::from(win::on_ac_power()));
     obj.insert("ram_total".into(), Value::from(total));
     obj.insert("ram_avail".into(), Value::from(avail));

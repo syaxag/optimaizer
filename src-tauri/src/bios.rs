@@ -80,6 +80,12 @@ pub fn rated_speed(part: &str) -> Option<u32> {
         d.iter().all(u8::is_ascii_digit).then(|| p[from..from + n].parse().ok()).flatten()
     };
     // Kingston FURY (KF) y HyperX (HX): generación + 2 cifras de velocidad (KF560… = 6000, HX426… = 2666)
+    // …o la velocidad entera con 4 cifras (KF3200C16D4/8GX → 3200, KF3600C17D4 → 3600), habitual en DDR4.
+    if p.starts_with("KF") || p.starts_with("HX") {
+        if let Some(n) = digits(2, 4).filter(|n| valid_speed(*n)) {
+            return Some(n);
+        }
+    }
     if (p.starts_with("KF") || p.starts_with("HX")) && digits(2, 3).is_some() {
         return Some(speed_from_code(digits(3, 2)?));
     }

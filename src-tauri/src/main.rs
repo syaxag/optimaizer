@@ -192,6 +192,12 @@ async fn game_mode_start(app: tauri::AppHandle, pid: Option<u32>) -> Result<Valu
     Ok(r)
 }
 
+/// ¿Está activo el Modo Partida? La interfaz lo pregunta al abrirse (p. ej. si se activó solo desde la bandeja).
+#[tauri::command]
+fn game_mode_status() -> Value {
+    serde_json::json!({ "active": game::is_active(), "auto": auto::is_auto_session() })
+}
+
 #[tauri::command]
 async fn game_mode_stop(app: tauri::AppHandle) -> Result<Value, String> {
     let r = bg(game::stop).await?;
@@ -581,6 +587,7 @@ fn main() {
             ram_auto_set,
             game_mode_start,
             game_mode_stop,
+            game_mode_status,
             auto_game_status,
             started_in_tray,
             auto_game_enable,
@@ -692,13 +699,29 @@ fn main() {
                     let _ = window.hide();
                 }
             }
+            // WebView2 no se entera de que la ventana está minimizada o sin foco: se lo decimos, para que la
+            // interfaz pare sus animaciones (medido: de ~6 % de un núcleo a ~0 % mientras juegas).
+            match event {
+                tauri::WindowEvent::Resized(_) => {
+                    use tauri::Emitter;
+                    let _ = window.emit("window-minimized", window.is_minimized().unwrap_or(false));
+                }
+                tauri::WindowEvent::Focused(f) => {
+                    use tauri::Emitter;
+                    let _ = window.emit("window-focus", *f);
+                }
+                _ => {}
+            }
         })
         .build(tauri::generate_context!())
         .expect("error al iniciar Optimaizer")
         .run(|_, e| {
-            // Al salir no queda PresentMon escuchando.
+            // Al salir no queda PresentMon escuchando, y el Modo Partida devuelve el plan de energía y la prioridad.
             if let tauri::RunEvent::Exit = e {
                 presentmon::cancel();
+                if game::is_active() {
+                    game::stop();
+                }
             }
         });
 }

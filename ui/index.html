@@ -227,12 +227,12 @@
       <section id="view-juego" class="view">
         <div class="view-head"><div>
           <h1>Modo <em>Partida</em></h1>
-          <p class="lead">Un impulso temporal mientras juegas. Al pulsar BOOST otra vez, o al cerrar el juego si es automático, todo vuelve a como estaba.</p>
+          <p class="lead">Da preferencia a tu juego mientras lo tienes abierto. Al pulsar BOOST otra vez, o al cerrar el juego, todo vuelve a como estaba.</p>
         </div></div>
         <div class="howto">
           <div><span class="n">1</span><span><b>Abre tu juego</b>Y vuelve aquí (Alt+Tab).</span></div>
-          <div><span class="n">2</span><span><b>Selecciónalo</b>En la lista de abajo. Si no eliges ninguno, se aplica solo lo general.</span></div>
-          <div><span class="n">3</span><span><b>Pulsa BOOST</b>Plan de máximo rendimiento, RAM liberada, DNS limpio y prioridad alta para el juego.</span></div>
+          <div><span class="n">2</span><span><b>Selecciónalo</b>En la lista de abajo. Si no eliges ninguno, solo cambia el plan de energía.</span></div>
+          <div><span class="n">3</span><span><b>Pulsa BOOST</b>Plan de energía de alto rendimiento y más prioridad de CPU para el juego. Nada más: no cierra ni toca otros programas.</span></div>
         </div>
         <div class="grid cols2">
           <div class="card boost"><div class="radar"></div>
@@ -241,9 +241,15 @@
             <button class="btn sm" id="gm-hide" hidden><svg class="i"><use href="#i-layers" /></svg>Seguir en segundo plano</button>
             <ul id="gm-steps" class="steps"></ul>
           </div>
+          <div class="card gm-honest">
+            <h3>Qué esperar de verdad</h3>
+            <p class="muted">En un PC ya optimizado y con el plan de alto rendimiento puesto, el Modo Partida apenas cambia los FPS. Se nota sobre todo si usas el plan Equilibrado o si hay programas pesados abiertos compitiendo con el juego.</p>
+            <p class="muted">Ya no vacía la RAM ni la caché DNS al activarse: en nuestras pruebas, vaciar la RAM con el juego ya cargado podía dar tirones. Si quieres comprobar si a ti te ayuda, mide tu juego con y sin él.</p>
+            <button class="btn sm" data-go="mediciones">Medir mi juego</button>
+          </div>
           <div class="card" id="auto-card">
             <div class="share-row" style="margin:0">
-              <div><b>Activar solo al abrir uno de tus juegos</b><span class="muted">Optimaizer se abre junto al reloj al encender el PC y, cuando abres uno de tus juegos, activa el Modo Partida. Al cerrarlo, todo vuelve a como estaba. Tus juegos son los que marcas abajo con <b>⭐ Siempre alta</b> o <b>GPU dedicada</b>.</span></div>
+              <div><b>Activar solo al abrir uno de tus juegos</b><span class="muted">Optimaizer se queda junto al reloj al encender el PC y, cuando abres uno de tus juegos, activa el Modo Partida. Al cerrarlo, todo vuelve a como estaba. Tus juegos son los que marcas abajo con <b>⭐ Siempre alta</b> o <b>GPU dedicada</b>. Si prefieres no tener nada abierto mientras juegas, déjalo apagado.</span></div>
               <label class="switch"><input type="checkbox" id="auto-game" /><span></span></label>
             </div>
             <div id="auto-games" class="chips" style="margin-top:12px"></div>
@@ -434,7 +440,7 @@
 
         <h2>Para el día de la partida</h2>
         <div class="howto">
-          <div><span class="n">1</span><span><b>Activa el Modo Partida</b>Cierra lo que sobra y da prioridad al juego mientras compites.</span></div>
+          <div><span class="n">1</span><span><b>Activa el Modo Partida</b>Da prioridad al juego mientras compites y lo devuelve todo al terminar.</span></div>
           <div><span class="n">2</span><span><b>Cable, no Wi-Fi</b>El Wi-Fi añade variación de ping. Mide tu conexión con el test de ping.</span></div>
           <div><span class="n">3</span><span><b>Nada nuevo el día del torneo</b>Optimiza y actualiza drivers días antes, nunca justo antes de jugar.</span></div>
         </div>

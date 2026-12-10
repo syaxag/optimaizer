@@ -195,8 +195,8 @@ pub const TOOLS: &[Tool] = &[
         group: "rep",
         name: "Reiniciar la red",
         name_en: "Reset network",
-        what: "Restablece Winsock y la pila TCP/IP a valores de fábrica y renueva la IP.",
-        what_en: "Resets Winsock and the TCP/IP stack to factory defaults and renews the IP.",
+        what: "Restablece Winsock y la pila TCP/IP a valores de fábrica. Borra también la IP y el DNS fijos si los habías puesto a mano.",
+        what_en: "Resets Winsock and the TCP/IP stack to factory defaults. It also clears any static IP and DNS you had set by hand.",
         when: "Si internet va raro, no carga páginas o los juegos no conectan y el router está bien.",
         when_en: "If the internet acts up, pages won't load or games won't connect and the router is fine.",
         duration: "Segundos",
@@ -321,6 +321,14 @@ fn run_simple(id: &str) -> Result<String, String> {
         "sfc" => with_service("TrustedInstaller", || {
             let (_, out) = run_timed("sfc.exe", &["/scannow"], 45)?;
             let o = out.to_lowercase();
+            if o.contains("no pudo reparar") || o.contains("unable to fix") {
+                // No es un «todo bien»: se muestra como aviso, no en verde.
+                return Err(tr!(
+                    "Hay archivos dañados que SFC no pudo reparar: ejecuta 'Reparar imagen de Windows (DISM)' y luego SFC otra vez.",
+                    "Some damaged files couldn't be repaired by SFC: run 'Repair Windows image (DISM)' and then SFC again."
+                )
+                .into());
+            }
             Ok(if o.contains("no encontr") && o.contains("infracci") || o.contains("did not find any integrity") {
                 tr!("Sin errores: tus archivos de Windows están bien.", "No errors: your Windows files are fine.").into()
             } else if o.contains("repar") && o.contains("correctamente") || o.contains("successfully repaired") {
@@ -612,7 +620,13 @@ fn winget_upgrade() -> Result<String, String> {
         ));
     }
     if ok == 0 && failed == 0 {
-        return Ok(tr!("Todo al día: no hay actualizaciones pendientes.", "All up to date: no pending updates.").into());
+        // winget solo se sabe leer en español e inglés: en otro idioma no se puede afirmar que no hubiera nada.
+        let nothing = code as u32 == 0x8A15_002B || lo.contains("no se encontr") || lo.contains("no installed package found") || lo.contains("no applicable") || lo.contains("no hay");
+        return Ok(if nothing {
+            tr!("Todo al día: no hay actualizaciones pendientes.", "All up to date: no pending updates.").into()
+        } else {
+            tr!("winget terminó sin errores: tus apps quedan al día.", "winget finished without errors: your apps are up to date.").into()
+        });
     }
     let mut msg = trf!("{ok} apps actualizadas.", "{ok} apps updated.");
     if failed > 0 {
@@ -839,7 +853,7 @@ pub const BLOAT: &[Bloat] = &[
         recommended: true,
     },
     Bloat {
-        pattern: "*CandyCrush*",
+        pattern: "king.com.CandyCrush*",
         name: "Candy Crush",
         name_en: "Candy Crush",
         what: "Juego patrocinado instalado por Windows.",
@@ -847,7 +861,7 @@ pub const BLOAT: &[Bloat] = &[
         recommended: true,
     },
     Bloat {
-        pattern: "*Disney*",
+        pattern: "Disney.37853FC22B2CE",
         name: "Disney+",
         name_en: "Disney+",
         what: "App patrocinada.",
@@ -855,7 +869,7 @@ pub const BLOAT: &[Bloat] = &[
         recommended: true,
     },
     Bloat {
-        pattern: "*Facebook*",
+        pattern: "FACEBOOK.FACEBOOK",
         name: "Facebook",
         name_en: "Facebook",
         what: "App patrocinada.",

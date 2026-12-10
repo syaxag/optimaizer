@@ -339,7 +339,12 @@ struct BackupEntry {
 }
 
 pub fn data_dir() -> PathBuf {
+    // Las pruebas usan su propia carpeta: nunca tocan los valores originales guardados del usuario.
+    #[cfg(test)]
+    let dir = std::env::temp_dir().join("optimaizer-pruebas");
+    #[cfg(not(test))]
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+    #[cfg(not(test))]
     let dir = PathBuf::from(base).join("Optimaizer");
     let _ = std::fs::create_dir_all(&dir);
     dir
@@ -350,7 +355,23 @@ fn backup_file() -> PathBuf {
 }
 
 fn load_backup() -> BTreeMap<String, BackupEntry> {
-    let Ok(s) = std::fs::read_to_string(backup_file()) else { return BTreeMap::new() };
+    // Solo «no existe» significa copia vacía. Si existe pero no se deja leer (antivirus, otra lectura a la vez)
+    // se reintenta; si sigue sin poderse, se aparta: guardar encima borraría los valores originales.
+    let mut text = None;
+    for _ in 0..8 {
+        match std::fs::read_to_string(backup_file()) {
+            Ok(s) => {
+                text = Some(s);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BTreeMap::new(),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(120)),
+        }
+    }
+    let Some(s) = text else {
+        let _ = std::fs::rename(backup_file(), data_dir().join(format!("backup.ilegible-{}.json", now())));
+        return BTreeMap::new();
+    };
     match serde_json::from_str(&s) {
         Ok(b) => b,
         Err(_) => {
@@ -534,13 +555,29 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
         backup.remove(id);
         let _ = save_backup(&backup);
     }
+    // Comprobación real: tras aplicar se vuelve a leer Windows. Si no hay nada puesto, no se dice «Aplicado»
+    // (los ajustes que piden reiniciar se comprueban al volver a abrir).
+    let mut not_set = false;
+    if ok && !t.reboot {
+        let (hits, total) = real_hits(t, &ps_checks(&[t]));
+        if total > 0 && hits == 0 {
+            not_set = true;
+            if created {
+                backup.remove(id);
+                let _ = save_backup(&backup);
+            }
+        }
+    }
+    let ok = ok && !not_set;
     if ok && !t.live.is_empty() {
         crate::live::refresh(&t.live);
     }
     ApplyResult {
         id: id.into(),
         ok,
-        message: if errors.is_empty() {
+        message: if not_set {
+            tr!("Windows no aplicó el cambio: el ajuste sigue como estaba", "Windows didn't apply the change: the setting is still as it was").into()
+        } else if errors.is_empty() {
             tr!("Aplicado", "Applied").into()
         } else if ok {
             tr!(
@@ -620,13 +657,14 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
 }
 
 /// Estado de todos los ajustes: "on" | "off" | "partial", más si tenemos copia de seguridad.
-pub fn status_all() -> BTreeMap<String, Value> {
-    let cat = catalog();
-    // Todas las comprobaciones PowerShell se agrupan en una sola ejecución (mucho más rápido).
+/// Ejecuta de una vez las comprobaciones PowerShell de los ajustes dados (mucho más rápido que una a una).
+fn ps_checks(tweaks: &[&Tweak]) -> BTreeMap<String, bool> {
     let mut script = String::from("$r=@{}\n");
-    for t in &cat.tweaks {
+    let mut any = false;
+    for t in tweaks {
         for (i, a) in t.actions.iter().enumerate() {
             if let Action::Ps { check, .. } = a {
+                any = true;
                 script.push_str(&format!(
                     "try {{ $r['{}#{}'] = [bool](& {{ {} }}) }} catch {{ $r['{}#{}'] = $false }}\n",
                     t.id, i, check, t.id, i
@@ -634,28 +672,48 @@ pub fn status_all() -> BTreeMap<String, Value> {
             }
         }
     }
+    if !any {
+        return BTreeMap::new();
+    }
     script.push_str("$r | ConvertTo-Json -Compress");
-    let ps_results: BTreeMap<String, bool> =
-        ps::run(&script).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    ps::run(&script).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
 
-    let backup = load_backup();
-    let mut out = BTreeMap::new();
-    for t in &cat.tweaks {
-        let mut total = 0;
-        let mut hits = 0;
-        for (i, a) in t.actions.iter().enumerate() {
-            let m = match a {
-                Action::Reg { path, name, kind, value } => Some(reg_matches(path, name, kind, value)),
-                Action::Svc { name, start } => svc_start(name).map(|c| c == start_code(start) || (c == 4 && start == "manual")),
-                Action::Ps { .. } => ps_results.get(&format!("{}#{}", t.id, i)).copied(),
-            };
-            if let Some(m) = m {
-                total += 1;
-                if m {
-                    hits += 1;
-                }
+/// Cuántas acciones del ajuste están puestas de verdad en Windows ahora mismo: (puestas, comprobables).
+fn real_hits(t: &Tweak, ps_results: &BTreeMap<String, bool>) -> (usize, usize) {
+    let (mut hits, mut total) = (0, 0);
+    for (i, a) in t.actions.iter().enumerate() {
+        let m = match a {
+            Action::Reg { path, name, kind, value } => Some(reg_matches(path, name, kind, value)),
+            Action::Svc { name, start } => svc_start(name).map(|c| c == start_code(start) || (c == 4 && start == "manual")),
+            Action::Ps { .. } => ps_results.get(&format!("{}#{}", t.id, i)).copied(),
+        };
+        if let Some(m) = m {
+            total += 1;
+            if m {
+                hits += 1;
             }
         }
+    }
+    (hits, total)
+}
+
+/// Estado real de cada ajuste, leído de Windows (no de lo que Optimaizer cree haber aplicado).
+/// De paso limpia los «falsos aplicados»: ajustes con copia guardada de los que Windows no tiene nada puesto
+/// (una versión anterior dijo «Aplicado» sin que el cambio llegara a hacerse). Así salen desmarcados, no cuentan
+/// como aplicados y, si se vuelven a activar, se guarda el valor original de ese momento.
+pub fn status_all() -> BTreeMap<String, Value> {
+    let cat = catalog();
+    let all: Vec<&Tweak> = cat.tweaks.iter().collect();
+    let ps_results = ps_checks(&all);
+    let ps_ok = !ps_results.is_empty();
+
+    let _g = BACKUP_LOCK.lock().unwrap();
+    let mut backup = load_backup();
+    let mut dropped = false;
+    let mut out = BTreeMap::new();
+    for t in &cat.tweaks {
+        let (hits, total) = real_hits(t, &ps_results);
         let state = if total == 0 || hits == 0 {
             "off"
         } else if hits == total || (t.any && backup.contains_key(&t.id)) {
@@ -663,17 +721,28 @@ pub fn status_all() -> BTreeMap<String, Value> {
         } else {
             "partial"
         };
+        // Falso aplicado: se pudo comprobar, no hay nada puesto y no está esperando un reinicio.
+        let has_ps = t.actions.iter().any(|a| matches!(a, Action::Ps { .. }));
+        if backup.contains_key(&t.id) && total > 0 && hits == 0 && !t.reboot && (!has_ps || ps_ok) {
+            backup.remove(&t.id);
+            dropped = true;
+        }
         out.insert(
             t.id.clone(),
             serde_json::json!({ "state": state, "backup": backup.contains_key(&t.id) }),
         );
+    }
+    if dropped {
+        let _ = save_backup(&backup);
     }
     out
 }
 
 /// IDs de los ajustes con copia de seguridad (aplicados por Optimaizer).
 pub fn applied_ids() -> Vec<String> {
-    load_backup().keys().cloned().collect()
+    // Solo los que siguen en el catálogo (un ajuste retirado en una versión nueva ya no se lista).
+    let cat = catalog();
+    load_backup().keys().filter(|k| cat.tweaks.iter().any(|t| &t.id == *k)).cloned().collect()
 }
 
 pub fn restart_explorer() {

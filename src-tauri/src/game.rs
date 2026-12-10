@@ -1,4 +1,4 @@
-//! Modo Partida: prioridad de CPU para el juego, plan de energía temporal, liberar RAM en espera.
+//! Modo Partida: prioridad de CPU para el juego y plan de energía temporal; todo se devuelve al salir.
 
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,7 +13,6 @@ const IFEO: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File 
 pub const OUR_PLAN: &str = "3f6c1a2e-7b1d-4c55-9a51-0e7a11a0f001";
 const HIGH_PLAN: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 
-static PREV_PLAN: Mutex<Option<String>> = Mutex::new(None);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Cambia en cada activación: un vigilante de una partida anterior sabe que ya no le toca.
 static SESSION: AtomicU64 = AtomicU64::new(0);
@@ -86,41 +85,86 @@ fn plan_exists(guid: &str) -> bool {
     ps::exec("powercfg.exe", &["/list"]).map(|s| s.to_lowercase().contains(guid)).unwrap_or(false)
 }
 
-/// Activa el Modo Partida. En portátiles con batería no cambia el plan de energía.
+/// Nombre del procesador (del registro: instantáneo).
+fn cpu_name() -> String {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+        .and_then(|k| k.get_value::<String, _>("ProcessorNameString"))
+        .unwrap_or_default()
+}
+
+/// Ryzen con caché 3D en dos chiplets: necesitan el plan Equilibrado para aparcar medio procesador al jugar.
+fn dual_ccd_x3d(cpu: &str) -> bool {
+    let c = cpu.to_ascii_lowercase();
+    c.contains("x3d") && ["7900", "7950", "9900", "9950"].iter().any(|m| c.contains(m))
+}
+
+/// Lo que el Modo Partida cambió y hay que devolver al salir.
+#[derive(Default)]
+struct Session {
+    prev_plan: Option<String>,
+    /// (pid, clase de prioridad que tenía el juego)
+    prev_priority: Option<(u32, u32)>,
+}
+static STATE: Mutex<Session> = Mutex::new(Session { prev_plan: None, prev_priority: None });
+/// Activar y desactivar no se pisan entre sí (botón, bandeja, modo automático y vigilante del juego).
+static OP: Mutex<()> = Mutex::new(());
+
+/// Activa el Modo Partida. Solo hace lo que no puede empeorar el juego:
+/// - plan de energía de alto rendimiento en sobremesas (nunca en portátiles ni en Ryzen X3D de dos chiplets);
+/// - prioridad «Por encima de lo normal» para el juego elegido (no «Alta»: esa compite con el audio, el ratón y Discord).
+///
+/// Ya no vacía la RAM en espera ni la caché DNS al activar: lo primero tira la caché de archivos que el juego
+/// acaba de cargar (tirones) y lo segundo no cambia el ping ni los FPS. Siguen como botones aparte.
 pub fn start(pid: Option<u32>) -> Value {
+    let _op = OP.lock().unwrap();
+    let mut steps: Vec<String> = vec![];
+    if ACTIVE.load(Ordering::SeqCst) {
+        steps.push(tr!("El Modo Partida ya estaba activo", "Match Mode was already on").into());
+        return serde_json::json!({ "active": true, "steps": steps });
+    }
     ACTIVE.store(true, Ordering::SeqCst);
     SESSION.fetch_add(1, Ordering::SeqCst);
-    let mut steps = vec![];
-    let laptop_on_battery = win::has_battery() && !win::on_ac_power();
+    let mut st = STATE.lock().unwrap();
 
-    if laptop_on_battery {
-        steps.push(tr!("Plan de energía sin cambios (portátil usando batería)", "Power plan unchanged (laptop on battery)").to_string());
+    if win::has_battery() {
+        steps.push(tr!("Plan de energía sin cambios: en un portátil el de alto rendimiento da más calor que FPS", "Power plan unchanged: on a laptop the high performance one gives more heat than FPS").into());
+    } else if dual_ccd_x3d(&cpu_name()) {
+        steps.push(tr!("Plan de energía sin cambios: tu Ryzen X3D rinde más con el plan Equilibrado", "Power plan unchanged: your Ryzen X3D performs best on the Balanced plan").into());
     } else if let Some(prev) = active_plan() {
         let target = if plan_exists(OUR_PLAN) { OUR_PLAN } else { HIGH_PLAN };
-        if prev != target && ps::exec("powercfg.exe", &["/setactive", target]).is_ok() {
-            // También en disco: si el PC se apaga o la app se cierra en plena partida, se restaura al volver a abrirla.
-            let _ = std::fs::write(plan_file(), &prev);
-            *PREV_PLAN.lock().unwrap() = Some(prev);
-            steps.push(tr!("Plan de energía de alto rendimiento activado temporalmente", "High performance power plan turned on temporarily").into());
-        } else if prev == target {
+        if prev.eq_ignore_ascii_case(target) {
             steps.push(tr!("Ya estabas en un plan de alto rendimiento", "You were already on a high performance power plan").into());
         } else {
-            steps.push(tr!("No se pudo cambiar el plan de energía", "Couldn't change the power plan").into());
+            // Primero en disco: si el PC se apaga o la app se cierra en plena partida, se restaura al volver a abrirla.
+            let _ = std::fs::write(plan_file(), format!("{prev}\n{target}"));
+            if ps::exec("powercfg.exe", &["/setactive", target]).is_ok() {
+                st.prev_plan = Some(prev);
+                steps.push(tr!("Plan de energía de alto rendimiento activado temporalmente", "High performance power plan turned on temporarily").into());
+            } else {
+                let _ = std::fs::remove_file(plan_file());
+                steps.push(tr!("No se pudo cambiar el plan de energía", "Couldn't change the power plan").into());
+            }
         }
     }
 
-    match crate::ram::purge() {
-        Ok(b) => steps.push(tr!("RAM en espera liberada: {} MB", "Standby RAM freed: {} MB", b / 1_048_576)),
-        Err(e) => steps.push(trf!("No se pudo liberar RAM en espera: {e}", "Couldn't free standby RAM: {e}")),
-    }
-    if ps::exec("ipconfig.exe", &["/flushdns"]).is_ok() {
-        steps.push(tr!("Caché DNS vaciada", "DNS cache cleared").into());
-    }
     if let Some(pid) = pid {
-        match win::set_priority(pid, "high") {
-            Ok(_) => steps.push(tr!("Prioridad de CPU del juego: Alta", "Game CPU priority: High").into()),
-            Err(e) => steps.push(trf!("Prioridad del juego: {e}", "Game priority: {e}")),
+        let before = win::get_priority(pid);
+        match before {
+            // Ya iba por encima de lo normal (p. ej. «Siempre alta»): no se toca.
+            Some(c) if c == win::PRIORITY_HIGH || c == win::PRIORITY_ABOVE || c == win::PRIORITY_REALTIME => {
+                steps.push(tr!("El juego ya tenía prioridad de CPU alta", "The game already had a high CPU priority").into());
+            }
+            _ => match win::set_priority(pid, "above") {
+                Ok(_) => {
+                    st.prev_priority = Some((pid, before.unwrap_or(win::PRIORITY_NORMAL)));
+                    steps.push(tr!("Prioridad de CPU del juego: por encima de lo normal", "Game CPU priority: above normal").into());
+                }
+                Err(e) => steps.push(trf!("Prioridad del juego: {e}", "Game priority: {e}")),
+            },
         }
+    } else {
+        steps.push(tr!("Sin juego elegido: no se cambió ninguna prioridad", "No game chosen: no priority was changed").into());
     }
     serde_json::json!({ "active": true, "steps": steps })
 }
@@ -129,27 +173,56 @@ fn plan_file() -> std::path::PathBuf {
     crate::tweaks::data_dir().join("plan-antes-de-partida.txt")
 }
 
+fn is_guid(s: &str) -> bool {
+    s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
 /// Al abrir la app: si quedó un Modo Partida a medias (apagón, cierre forzado, actualización), devuelve el plan original.
+/// Solo si el plan activo sigue siendo el temporal: si el usuario eligió otro después, se respeta.
 pub fn restore_leftover_plan() {
-    if let Ok(prev) = std::fs::read_to_string(plan_file()) {
-        let prev = prev.trim();
-        if prev.len() == 36 && prev.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+    if let Ok(text) = std::fs::read_to_string(plan_file()) {
+        let mut lines = text.lines().map(str::trim);
+        let prev = lines.next().unwrap_or("");
+        let temp = lines.next().unwrap_or("");
+        let still_temp = match active_plan() {
+            Some(now) if is_guid(temp) => now.eq_ignore_ascii_case(temp),
+            // Archivo de una versión anterior (sin el plan temporal apuntado): solo si sigue en uno de los nuestros.
+            Some(now) => now.eq_ignore_ascii_case(OUR_PLAN) || now.eq_ignore_ascii_case(HIGH_PLAN),
+            None => false,
+        };
+        if is_guid(prev) && still_temp {
             let _ = ps::exec("powercfg.exe", &["/setactive", prev]);
         }
         let _ = std::fs::remove_file(plan_file());
     }
 }
 
+/// Desactiva el Modo Partida y devuelve todo lo que cambió: el plan de energía y la prioridad del juego.
 pub fn stop() -> Value {
-    ACTIVE.store(false, Ordering::SeqCst);
-    let mut steps = vec![];
-    let _ = std::fs::remove_file(plan_file());
-    if let Some(prev) = PREV_PLAN.lock().unwrap().take() {
-        if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {
-            steps.push(tr!("Plan de energía original restaurado", "Original power plan restored").to_string());
+    let _op = OP.lock().unwrap();
+    let was_active = ACTIVE.swap(false, Ordering::SeqCst);
+    let mut st = STATE.lock().unwrap();
+    let mut steps: Vec<String> = vec![];
+    if let Some((pid, class)) = st.prev_priority.take() {
+        if win::process_alive(pid) && win::set_priority_class(pid, class).is_ok() {
+            steps.push(tr!("Prioridad del juego devuelta a como estaba", "Game priority back to what it was").into());
         }
-    } else {
-        steps.push(tr!("No había nada que restaurar", "There was nothing to restore").to_string());
+    }
+    if let Some(prev) = st.prev_plan.take() {
+        if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {
+            let _ = std::fs::remove_file(plan_file());
+            steps.push(tr!("Plan de energía original restaurado", "Original power plan restored").into());
+        } else {
+            // El archivo se queda: se volverá a intentar al abrir Optimaizer.
+            steps.push(tr!("No se pudo restaurar el plan de energía: se reintentará al abrir Optimaizer", "Couldn't restore the power plan: it will be retried when Optimaizer opens").into());
+        }
+    }
+    if steps.is_empty() {
+        steps.push(if was_active {
+            tr!("No había nada que restaurar", "There was nothing to restore").to_string()
+        } else {
+            tr!("El Modo Partida no estaba activo", "Match Mode wasn't on").to_string()
+        });
     }
     serde_json::json!({ "active": false, "steps": steps })
 }

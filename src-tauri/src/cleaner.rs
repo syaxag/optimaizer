@@ -26,8 +26,8 @@ pub const TARGETS: &[Target] = &[
         id: "user_temp",
         name: "Archivos temporales del usuario",
         name_en: "User temporary files",
-        description: "Carpeta %TEMP%: restos de instaladores y programas.",
-        description_en: "%TEMP% folder: leftovers from installers and programs.",
+        description: "Carpeta %TEMP%: restos de instaladores y programas. Lo de las últimas 24 horas no se toca, por si algo lo está usando.",
+        description_en: "%TEMP% folder: leftovers from installers and programs. Anything from the last 24 hours is left alone, in case something is using it.",
         level: 1,
         paths: &["%TEMP%"],
     },
@@ -35,8 +35,8 @@ pub const TARGETS: &[Target] = &[
         id: "win_temp",
         name: "Temporales de Windows",
         name_en: "Windows temporary files",
-        description: "C:\\Windows\\Temp.",
-        description_en: "C:\\Windows\\Temp.",
+        description: "C:\\Windows\\Temp. Lo de las últimas 24 horas no se toca.",
+        description_en: "C:\\Windows\\Temp. Anything from the last 24 hours is left alone.",
         level: 1,
         paths: &["%SystemRoot%\\Temp"],
     },
@@ -272,15 +272,32 @@ fn resolve(pattern: &str) -> Vec<(PathBuf, bool)> {
         .collect()
 }
 
-fn dir_size(p: &Path, bytes: &mut u64, files: &mut u64) {
+/// En las carpetas temporales no se toca lo creado o cambiado en las últimas 24 h: puede ser de un instalador
+/// o un programa que está en marcha ahora mismo (borrárselo lo rompería).
+const KEEP_RECENT_SECS: u64 = 24 * 3600;
+fn keeps_recent(target_id: &str) -> bool {
+    matches!(target_id, "user_temp" | "win_temp")
+}
+fn is_recent(e: &fs::DirEntry) -> bool {
+    let Ok(m) = e.metadata() else { return true };
+    let fresh = |t: std::io::Result<std::time::SystemTime>| {
+        t.ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs() < KEEP_RECENT_SECS).unwrap_or(false)
+    };
+    fresh(m.modified()) || fresh(m.created())
+}
+
+fn dir_size(p: &Path, bytes: &mut u64, files: &mut u64, keep_recent: bool) {
     let Ok(rd) = fs::read_dir(p) else { return };
     for e in rd.flatten() {
+        if keep_recent && is_recent(&e) {
+            continue;
+        }
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
             continue; // nunca seguir enlaces/junctions
         }
         if ft.is_dir() {
-            dir_size(&e.path(), bytes, files);
+            dir_size(&e.path(), bytes, files, false);
         } else if let Ok(m) = e.metadata() {
             *bytes += m.len();
             *files += 1;
@@ -301,7 +318,7 @@ fn measure(t: &Target) -> (u64, u64) {
                     files += 1;
                 }
             } else {
-                dir_size(&p, &mut bytes, &mut files);
+                dir_size(&p, &mut bytes, &mut files, keeps_recent(t.id));
             }
         }
     }
@@ -348,10 +365,13 @@ fn remove_file(path: &Path) -> bool {
 }
 
 /// Borra el contenido de `p` (no la carpeta). Devuelve bytes liberados.
-fn wipe_dir(p: &Path) -> u64 {
+fn wipe_dir(p: &Path, keep_recent: bool) -> u64 {
     let mut freed = 0;
     let Ok(rd) = fs::read_dir(p) else { return 0 };
     for e in rd.flatten() {
+        if keep_recent && is_recent(&e) {
+            continue;
+        }
         let path = e.path();
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
@@ -359,7 +379,7 @@ fn wipe_dir(p: &Path) -> u64 {
             continue;
         }
         if ft.is_dir() {
-            freed += wipe_dir(&path);
+            freed += wipe_dir(&path, false);
             let _ = fs::remove_dir(&path);
         } else {
             let len = e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -411,7 +431,7 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
                                 freed += len;
                             }
                         } else {
-                            freed += wipe_dir(&p);
+                            freed += wipe_dir(&p, keeps_recent(t.id));
                         }
                     }
                 }
@@ -476,7 +496,7 @@ mod tests {
         perm.set_readonly(true);
         std::fs::set_permissions(&f, perm).unwrap();
         std::fs::write(dir.join("a.tmp"), b"hola").unwrap();
-        let freed = super::wipe_dir(&dir);
+        let freed = super::wipe_dir(&dir, false);
         assert_eq!(freed, 4100);
         assert!(dir.exists() && std::fs::read_dir(&dir).unwrap().next().is_none());
         std::fs::remove_dir(&dir).unwrap();

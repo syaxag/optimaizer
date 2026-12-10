@@ -11,7 +11,7 @@ const HELP = {
   perfiles: { sel: "#profiles", tour: true, title: T("Optimizar"),
     text: T("Elige un perfil y aplícalo. Antes ves cada ajuste y si a tu PC le conviene; en «Uno por uno» decides cada ajuste por separado.") },
   juego: { sel: "#view-juego .view-head", tour: true, title: T("Modo Partida"),
-    text: T("Un empujón mientras juegas: cierra lo que estorba y sube el rendimiento. Al terminar todo vuelve a como estaba. Puede activarse solo al abrir tus juegos.") },
+    text: T("Da prioridad a tu juego y pone el plan de energía de alto rendimiento mientras juegas. Al terminar todo vuelve a como estaba. Puede activarse solo al abrir tus juegos.") },
   ram: { sel: "#view-ram .ram-card", tour: true, title: T("RAM"),
     text: T("Qué programas ocupan tu memoria y cuánta guarda Windows en espera. Libérala a mano o deja que se libere sola mientras juegas si te queda poca.") },
   limpieza: { sel: "#view-limpieza .bigstat", tour: true, title: T("Limpieza"),
@@ -107,8 +107,8 @@ function tourStart(only, { forced = false, onEnd } = {}) {
     const s = steps[i];
     card.classList.remove("in");
     if (s.view && !$(`#view-${s.view}`)?.classList.contains("active")) {
-      go(s.view);
-      await new Promise((r) => setTimeout(r, motionOK() ? 380 : 30)); // la transición entre secciones
+      go(s.view); // durante el recorrido el cambio de sección es instantáneo (sin transición)
+      await new Promise((r) => setTimeout(r, 30));
     }
     target = s.sel ? $(s.sel) : null;
     target?.scrollIntoView({ block: "center", behavior: "instant" });
@@ -120,6 +120,9 @@ function tourStart(only, { forced = false, onEnd } = {}) {
     root.querySelector('[data-t="skip"]').hidden = !!only || forced || i === steps.length - 1;
     root.querySelector('[data-t="next"]').textContent = only ? T("Entendido") : i === steps.length - 1 ? T("Terminar") : T("Siguiente");
     requestAnimationFrame(() => { place(); card.classList.add("in"); root.querySelector('[data-t="next"]').focus(); });
+    // La sección puede terminar de cargar sus datos después: se recoloca para que el marco no quede desplazado.
+    const step = i;
+    [350, 1000].forEach((ms) => setTimeout(() => { if (root.isConnected && step === i) place(); }, ms));
   };
 
   const close = (how) => {

@@ -25,7 +25,8 @@ function motionPref() {
 }
 document.documentElement.classList.toggle("reduce", motionPref());
 function motionOK() {
-  return !document.documentElement.classList.contains("reduce");
+  const c = document.documentElement.classList;
+  return !c.contains("reduce") && !c.contains("gaming"); // en Modo Partida tampoco se anima nada
 }
 /** Recuerda si el ajuste de efectos visuales de Optimaizer está puesto, para decidir el movimiento desde el arranque. */
 function syncMotion(status) {
@@ -43,9 +44,11 @@ function stagger(el) {
   // Una sola vez por lista: al volver a la pestaña o refrescar los datos ya no se repite (se veía como varias animaciones seguidas).
   if (!el || el.dataset.staggered) return;
   el.dataset.staggered = "1";
-  [...el.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 14)));
-  el.classList.add("stagger");
-  setTimeout(() => el.classList.remove("stagger"), 1200);
+  if (!motionOK()) return;
+  // La clase va en cada elemento de ahora: si la lista se repinta enseguida, los nuevos ya no la llevan.
+  const kids = [...el.children];
+  kids.forEach((c, i) => { c.style.setProperty("--i", Math.min(i, 14)); c.classList.add("rise"); });
+  setTimeout(() => kids.forEach((c) => c.classList.remove("rise")), 1200);
 }
 const CAT_ICON = { juegos: "pad", energia: "bolt", rendimiento: "gauge", privacidad: "eye", servicios: "cog", red: "wifi", seguridad: "shield", estabilidad: "check", interfaz: "palette" };
 const TOOL_ICON = { trim: "disk", component_cleanup: "layers", sfc: "check", dism: "wrench", net_reset: "wifi", store_reset: "bag", restore_ui: "undo",
@@ -94,6 +97,9 @@ const state = {
 function toast(msg, err = false) {
   const t = $("#toast");
   t.textContent = msg;
+  // Si ya había un aviso a la vista, se reinicia su animación: la barrita de tiempo volvía a medias o ya vacía.
+  t.className = "toast hidden";
+  void t.offsetWidth;
   t.className = "toast" + (err ? " err" : "");
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add("hidden"), 4500);
@@ -161,6 +167,10 @@ const SUBNAV = {
 };
 const groupOf = (view) => Object.keys(SUBNAV).find((g) => SUBNAV[g].some(([v]) => v === view)) || view;
 function go(view) {
+  // ¿Se queda la misma barra de sub-pestañas? Entonces no participa en el fundido; si aparece o desaparece, va con el contenido.
+  const cur = $(".view.active")?.id.replace("view-", "");
+  const keepSub = !!SUBNAV[groupOf(view)] && !!cur && groupOf(cur) === groupOf(view);
+  $("#subnav").classList.toggle("keep", keepSub);
   const swap = () => {
     const grp = groupOf(view), sub = SUBNAV[grp];
     $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.group === grp));
@@ -168,6 +178,7 @@ function go(view) {
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
     const sn = $("#subnav");
     sn.classList.toggle("hidden", !sub);
+    sn.classList.toggle("keep", !!sub && keepSub); // misma barra antes y después: se queda quieta
     sn.innerHTML = sub ? sub.map(([v, name, ic]) => `<button class="tab ${v === view ? "active" : ""}" role="tab" aria-selected="${v === view}" data-go="${v}">${icon(ic)} ${name}</button>`).join("") : "";
     $(".content").scrollTop = 0;
     const tb = $(`.nav[data-group="${grp}"]`) || $(`.foot-link[data-go="${view}"]`);
@@ -228,11 +239,20 @@ document.addEventListener("pointermove", (e) => {
 }, { passive: true });
 
 // Si la ventana está minimizada o detrás del juego, se pausan animaciones y lecturas: cero consumo mientras juegas.
-document.addEventListener("visibilitychange", () => document.documentElement.classList.toggle("paused", document.hidden));
+// WebView2 no cambia document.hidden cuando la ventana se esconde junto al reloj o se minimiza: nos avisa la app.
+// Medido: con las animaciones corriendo a escondidas gastaba ~6 % de un núcleo; en pausa, ~0 %.
+const sleep = { tray: false, min: false };
+function syncSleep() {
+  document.documentElement.classList.toggle("paused", document.hidden || sleep.tray || sleep.min);
+}
+document.addEventListener("visibilitychange", syncSleep);
+window.__TAURI__?.event?.listen("window-minimized", (e) => { sleep.min = !!e.payload; state.hidden = sleep.tray || sleep.min; syncSleep(); });
+// Sin foco (el juego delante): se paran las animaciones decorativas que giran sin fin; lo que aparece nuevo sigue viéndose.
+window.__TAURI__?.event?.listen("window-focus", (e) => document.documentElement.classList.toggle("idle", !e.payload));
 
 // ───────────────────────── monitor en vivo ─────────────────────────
 async function tickStats() {
-  if (document.hidden) return;
+  if (document.hidden || state.hidden) return; // minimizada o escondida junto al reloj: cero lecturas mientras juegas
   try {
     const s = await invoke("live_stats");
     const cpu = Math.round(s.cpu), ram = Math.round(s.ram);
@@ -297,11 +317,11 @@ function badges(t) {
 
 // ───────────────────────── perfiles ─────────────────────────
 const PROFILES = [
-  { lvl: 1, name: T("Estándar"), color: "#00f0a8", tag: T("Seguro para cualquier PC"), gain: "+2–5% FPS", for: T("Ideal para: portátiles, PCs de oficina o si es tu primera vez."),
-    points: [T("Quita grabación en segundo plano, anuncios y telemetría"), T("Juegos en ventana con menos latencia"), T("Limpia temporales y reportes de error"), T("No toca energía ni seguridad")] },
-  { lvl: 2, name: T("Moderado"), color: "#ffb020", tag: T("Recomendado para jugar"), gain: "+5–10% FPS", for: T("Ideal para: PCs gamer de escritorio y portátiles gaming enchufados."),
+  { lvl: 1, name: T("Estándar"), color: "#00f0a8", tag: T("Seguro para cualquier PC"), gain: T("Limpieza y privacidad: casi nada en FPS"), for: T("Ideal para: portátiles, PCs de oficina o si es tu primera vez."),
+    points: [T("Quita grabación en segundo plano, anuncios y telemetría"), T("Juegos en ventana con menos latencia"), T("Limpia temporales y reportes de error"), T("No toca la seguridad")] },
+  { lvl: 2, name: T("Moderado"), color: "#ffb020", tag: T("Recomendado para jugar"), gain: T("Hasta un 3% de FPS"), for: T("Ideal para: PCs gamer de escritorio y portátiles gaming enchufados."),
     points: [T("Todo lo de Estándar"), T("Plan de máximo rendimiento (o 'Mejor rendimiento' en portátil)"), T("HAGS, prioridad multimedia, efectos visuales ligeros"), T("Servicios innecesarios a manual y limpieza de cachés")] },
-  { lvl: 3, name: T("Extremo"), color: "#ff3d6e", tag: T("Máximo FPS, con concesiones"), gain: "+10–15% FPS", for: T("Ideal para: jugadores competitivos que aceptan menos seguridad y búsqueda."),
+  { lvl: 3, name: T("Extremo"), color: "#ff3d6e", tag: T("Máximo FPS, con concesiones"), gain: T("Hasta un 10%, solo sin Integridad de memoria"), for: T("Ideal para: jugadores competitivos que aceptan menos seguridad y búsqueda."),
     points: [T("Todo lo de Moderado"), T("Sin aparcamiento de núcleos ni Power Throttling"), T("Indexación y SysMain desactivados"), T("Opcional: desactivar Integridad de memoria (VBS)")] },
 ];
 
@@ -701,10 +721,11 @@ function renderPanel() {
   const perfPlan = /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan);
   const planT = T("Plan de energía: {name}", { name: esc(s.power_name || "?") });
   if (s.is_laptop) item("good", planT, T("En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado)."));
+  else if (isDualCcdX3d(s)) item(perfPlan ? "warn" : "good", planT, perfPlan ? T("Tu Ryzen X3D rinde más en juegos con el plan Equilibrado: con este no aparca los núcleos sin caché 3D.") : T("Es el plan correcto para tu Ryzen X3D: deja que aparque los núcleos sin caché 3D al jugar."), "", true, 40);
   else item(perfPlan ? "good" : "warn", planT, perfPlan ? T("Plan de alto rendimiento activo: la CPU no baja frecuencias.") : T("Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos."), perfPlan ? "" : btn("perfiles", T("Optimizar")), true, 50);
   if (s.game_dvr === 1) item("warn", T("Grabación en segundo plano activada"), T("La Game Bar puede estar capturando vídeo mientras juegas."), btn("perfiles", T("Optimizar")), true, 20);
   const hagsFit = fit({ id: "hags_on" });
-  if (s.hags !== 2) item("warn", T("Programación de GPU por hardware (HAGS) desactivada"),
+  if (s.hags !== 2 && hagsFit.v === "good") item("warn", T("Programación de GPU por hardware (HAGS) desactivada"),
     hagsFit.v === "good" || hagsFit.v === "low" ? esc(hagsFit.why) : T("Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia."),
     btn("ajustes", T("Activar")), hagsFit.v !== "low", hagsFit.v === "good" ? 65 : hagsFit.v === "low" ? 5 : 30);
   const rs = ramSpeedCheck(s);
@@ -736,8 +757,8 @@ function renderPanel() {
 function driverAges() {
   const VENDORS = [
     [/nvidia/i, "NVIDIA", LANG === "es" ? "https://www.nvidia.com/es-es/drivers/" : "https://www.nvidia.com/en-us/drivers/"],
-    [/radeon rx|radeon pro|radeon\(tm\) rx/i, "AMD Radeon", LANG === "es" ? "https://www.amd.com/es/support/download/drivers.html" : "https://www.amd.com/en/support/download/drivers.html"],
-    [/intel.*arc/i, "Intel Arc", "https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html"],
+    [/radeon/i, "AMD Radeon", LANG === "es" ? "https://www.amd.com/es/support/download/drivers.html" : "https://www.amd.com/en/support/download/drivers.html"],
+    [/intel.*(arc|iris|uhd)/i, "Intel", "https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html"],
   ];
   return (state.sys?.gpu_drivers || []).flatMap((g) => {
     const v = VENDORS.find(([re]) => re.test(g.name || ""));
@@ -883,6 +904,8 @@ function updateRam() {
 // ───────────────────────── RAM ─────────────────────────
 /** Velocidad de la RAM frente a la de sus módulos (XMP/EXPO). La usan el Panel y la vista RAM. */
 function ramSpeedCheck(s) {
+  // Portátiles: la velocidad la fija el fabricante (sin perfil XMP/EXPO en la BIOS). Avisar ahí sería falso.
+  if (s.is_laptop) return s.ram_configured ? { lvl: "good", t: T("RAM a {now} MT/s", { now: s.ram_configured }), d: T("En portátiles la velocidad de la RAM la fija el fabricante: no hay XMP/EXPO que activar.") } : null;
   const JEDEC = [2133, 2400, 2666, 4800];
   const how = `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>`;
   if (s.ram_rated && s.ram_configured && s.ram_configured < s.ram_rated - 100)
@@ -923,7 +946,7 @@ async function renderRamStatus() {
     : T("Con el Modo Partida activo, si quedan menos de 1 GB libres y hay más de 1 GB en espera, la vacía sola. Como mucho una vez por minuto.");
 }
 async function loadRamTop() {
-  $("#ram-top").innerHTML = loading(T("Mirando qué usa tu RAM…"));
+  if (!$("#ram-top .proc")) $("#ram-top").innerHTML = loading(T("Mirando qué usa tu RAM…"));
   let list = [];
   try { list = await invoke("ram_top"); } catch {}
   const MB = 1024 * 1024;
@@ -961,9 +984,9 @@ $("#ram-top").addEventListener("click", async (e) => {
   setTimeout(() => { loadRamTop(); renderRamStatus(); }, 1500);
 });
 // En vivo mientras la vista está abierta.
-setInterval(() => { if (!document.hidden && $("#view-ram")?.classList.contains("active")) renderRamStatus(); }, 3000);
+setInterval(() => { if (!document.hidden && !state.hidden && $("#view-ram")?.classList.contains("active")) renderRamStatus(); }, 3000);
 async function loadProcs() {
-  $("#proc-list").innerHTML = loading(T("Buscando ventanas abiertas…"));
+  if (!$("#proc-list .proc")) $("#proc-list").innerHTML = loading(T("Buscando ventanas abiertas…"));
   const procs = await invoke("list_game_processes");
   // El juego elegido ya no está abierto: no se debe activar el Modo Partida sobre un PID viejo.
   if (state.selectedPid && !procs.some((p) => p.Id === state.selectedPid) && !state.gameActive) {
@@ -1054,9 +1077,9 @@ $("#auto-game").addEventListener("change", async (e) => {
   } catch (err) { toast(String(err), true); e.target.checked = !on; }
   loadAutoGame();
 });
-window.__TAURI__?.event?.listen("window-hidden", () => { state.hidden = true; });
+window.__TAURI__?.event?.listen("window-hidden", () => { state.hidden = true; sleep.tray = true; syncSleep(); });
 window.__TAURI__?.event?.listen("window-shown", () => {
-  state.hidden = false;
+  state.hidden = false; sleep.tray = false; sleep.min = false; syncSleep();
   if (state.deferred) { const f = state.deferred; state.deferred = null; f(); }
   else if (state.updPending) { state.updPending = false; setTimeout(() => checkForUpdate(false), 3000); }
 });
@@ -1094,8 +1117,8 @@ function setGameUI(active, steps = [], msg = "") {
   $("#gm-state").textContent = msg || (active
     ? (state.selectedPid
       ? T("Modo Partida activo. Puedes cerrar esta ventana: sigue funcionando desde el icono junto al reloj y se desactiva solo al cerrar el juego.")
-      : T("Activo (sin juego elegido: solo ajustes generales). Puedes cerrar esta ventana: sigue desde el icono junto al reloj."))
-    : T("Todo restaurado."));
+      : T("Activo (sin juego elegido: solo el plan de energía). Puedes cerrar esta ventana: sigue desde el icono junto al reloj."))
+    : T("Modo Partida desactivado."));
   $("#gm-steps").innerHTML = steps.map((s) => `<li>${esc(s)}</li>`).join("");
   $("#gm-hide").hidden = !active || !window.__TAURI__;
   $("#pill-game").className = "pill " + (active ? "on" : "");
@@ -1115,7 +1138,7 @@ window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
 // ───────────────────────── apps preinstaladas ─────────────────────────
 let bloatApps = null, bloatPicked = new Set();
 async function loadBloat() {
-  $("#bloat-list").innerHTML = loading(T("Buscando apps instaladas…"));
+  if (!bloatApps) $("#bloat-list").innerHTML = loading(T("Buscando apps instaladas…"));
   bloatApps = await invoke("list_bloat");
   bloatPicked = new Set(bloatApps.filter((a) => a.recommended).map((a) => a.pattern));
   renderBloat();
@@ -1303,7 +1326,7 @@ const BIOS_GUIDE = {
   asrock: { name: "ASRock", key: T("F2 o Supr. Pulsa F6 para el modo avanzado"), xmp: "OC Tweaker → DRAM Profile Setting → XMP / EXPO", tpmAmd: "Security → AMD fTPM switch → AMD CPU fTPM", tpmIntel: "Security → Intel Platform Trust Technology → Enabled", sb: "Security → Secure Boot → Enabled" },
   generic: { name: T("tu placa"), key: T("Supr, F2, F10 o Esc (depende de la marca)"), xmp: T("Busca un menú de overclock o memoria (\"OC\", \"Tweaker\", \"Ai Tweaker\") y la opción XMP, EXPO o DOCP"), tpmAmd: T("Busca \"AMD fTPM\" en Security o Advanced"), tpmIntel: T("Busca \"Intel PTT\" en Security o Advanced"), sb: T("Busca \"Secure Boot\" en Boot o Security") },
 };
-const boardKey = (m = "") => /asus/i.test(m) ? "asus" : /micro-star|msi/i.test(m) ? "msi" : /gigabyte/i.test(m) ? "gigabyte" : /asrock/i.test(m) ? "asrock" : "generic";
+const boardKey = (m = "") => isLaptop() ? "generic" : /asus/i.test(m) ? "asus" : /micro-star|msi/i.test(m) ? "msi" : /gigabyte/i.test(m) ? "gigabyte" : /asrock/i.test(m) ? "asrock" : "generic";
 
 async function loadBios() {
   if (!state.bios) {
@@ -1320,12 +1343,14 @@ async function loadBios() {
   const xmpOn = rated && conf > 0 ? conf >= rated - 100 : overStd ? true : null;
   const profile = amd && ram[0]?.ddr === "DDR5" ? "EXPO" : "XMP";
   const gain = rated && conf > 0 && !xmpOn ? Math.round((rated / conf - 1) * 100) : 0;
-  const card = (ok, title, value, desc, icn) => `
+  const lap = isLaptop();
+  const card = (ok, title, value, desc, icn, tag) => `
     <div class="card bios-card ${ok === true ? "good" : ok === false ? "warn" : ""}">
-      <div class="row between"><div class="row gap">${icon(icn)}<h3 style="margin:0">${title}</h3></div><span class="tag">${ok === true ? T("Activado") : ok === false ? T("Desactivado") : T("Sin datos")}</span></div>
+      <div class="row between"><div class="row gap">${icon(icn)}<h3 style="margin:0">${title}</h3></div><span class="tag">${tag || (ok === true ? T("Activado") : ok === false ? T("Desactivado") : T("Sin datos"))}</span></div>
       <div class="big">${value}</div><div class="muted small">${desc}</div></div>`;
   $("#bios-status").innerHTML = [
-    card(xmpOn, T("Perfil {p} de la RAM", { p: profile }), rated ? `${conf} <small>${T("de {r} MT/s", { r: rated })}</small>` : `${conf} <small>MT/s</small>`,
+    lap ? card(null, T("Velocidad de la RAM"), `${conf} <small>MT/s</small>`, T("En portátiles la velocidad de la RAM la fija el fabricante: no hay perfil XMP/EXPO que activar en la BIOS."), "ram", T("De fábrica"))
+    : card(xmpOn, T("Perfil {p} de la RAM", { p: profile }), rated ? `${conf} <small>${T("de {r} MT/s", { r: rated })}</small>` : `${conf} <small>MT/s</small>`,
       xmpOn === false ? T("Tu RAM está a velocidad básica: actívalo para ganar un {gain}% de ancho de banda (más FPS mínimos en juegos que dependen de CPU).", { gain })
         : xmpOn ? (rated ? T("Tu memoria ya funciona a la velocidad para la que se fabricó.") : T("Funciona por encima de la velocidad estándar: el perfil está activo."))
         : ram.length ? T("No pudimos leer para qué velocidad se fabricó tu RAM. Mira la etiqueta del módulo: si dice más de {c} MT/s, activa {p} en la BIOS.", { c: conf, p: profile }) : T("Windows no informa de los módulos de RAM en este PC."), "ram"),
@@ -1336,7 +1361,7 @@ async function loadBios() {
   ].join("");
   stagger($("#bios-status"));
 
-  const ryzenNew = /ryzen\s+\d\s+(7|8|9)\d{3}(?![a-z]*\s*(hs|hx|u|h)\b)/i.test(b.cpu || "") && ram[0]?.ddr === "DDR5";
+  const ryzenNew = !lap && /ryzen\s+\d\s+(7|8|9)\d{3}(?!(hs|hx|u|h))/i.test(b.cpu || "") && ram[0]?.ddr === "DDR5";
   $("#bios-amd").innerHTML = xmpOn === false && ryzenNew ? `
     <div class="card glow amd-path"><div>${icon("bolt")}</div><div><h3>${T("Actívalo sin entrar en la BIOS: AMD Ryzen Master")}</h3>
       <p class="muted small" style="margin:0">${T("Tu procesador ({cpu}) es compatible con <b>AMD Ryzen Master 2.14.1 o superior</b>, el programa oficial de AMD que permite activar EXPO desde Windows. Instálalo, ábrelo y activa el perfil EXPO en la sección de memoria. Si algo falla, desactívalo desde el mismo programa.", { cpu: esc(b.cpu) })}</p></div>
@@ -1350,11 +1375,15 @@ async function loadBios() {
   </div>`;
 
   const g = BIOS_GUIDE[boardKey(b.board_maker)];
+  // ASUS llama D.O.C.P. al perfil en placas AMD con DDR4 (y «DOCP / EXPO» en AM5).
+  const xmpPath = boardKey(b.board_maker) === "asus" && amd ? (ram[0]?.ddr === "DDR5" ? "Ai Tweaker → Ai Overclock Tuner → EXPO I / DOCP I" : "Ai Tweaker → Ai Overclock Tuner → D.O.C.P.") : g.xmp;
   const steps = [
     [T("Entrar"), T("Pulsa <b>Reiniciar en la BIOS</b> (arriba). Si prefieres hacerlo a mano: {key} justo al encender.", { key: esc(g.key) })],
-    [`${profile}`, esc(g.xmp)],
+    ...(lap ? [] : [[`${profile}`, esc(xmpPath)]]),
     ["TPM", esc(amd ? g.tpmAmd : g.tpmIntel)],
-    ["Secure Boot", esc(g.sb)],
+    ["Secure Boot", b.firmware && b.firmware !== "UEFI"
+      ? T("Tu Windows arranca en modo BIOS antiguo (CSM). <b>No actives Secure Boot ni apagues CSM todavía</b>: si el disco es MBR, Windows dejaría de arrancar. Primero hay que convertir el disco a GPT (herramienta mbr2gpt de Windows).")
+      : esc(g.sb)],
     [T("Guardar"), T("Pulsa <b>F10</b> y confirma. El primer arranque tras activar la memoria puede tardar 1–2 minutos: es normal, la placa está ajustando la RAM.")],
   ];
   $("#bios-guide").innerHTML = `<div class="card"><div class="muted small" style="margin-bottom:10px">${T("Guía para <b>{name}</b>{board}. Los nombres pueden variar un poco según la versión de la BIOS.", { name: esc(g.name), board: b.board ? ` (${esc(b.board)})` : "" })}</div>
@@ -1374,6 +1403,7 @@ const OC_TOOLS = {
   afterburner: ["MSI Afterburner", "https://www.msi.com/Landing/afterburner/graphics-cards"],
   nvapp: ["NVIDIA App", "https://www.nvidia.com/en-us/software/nvidia-app/"],
   adrenalin: ["AMD Software (Adrenalin)", "https://www.amd.com/en/products/software/adrenalin.html"],
+  arc: ["Intel Graphics Software", "https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html"],
   fancontrol: ["FanControl", "https://getfancontrol.com/"],
   occt: ["OCCT", "https://www.ocbase.com/"],
   hwinfo: ["HWiNFO", "https://www.hwinfo.com/"],
@@ -1382,8 +1412,20 @@ async function loadOverclock() {
   if (!state.bios) { try { state.bios = await invoke("bios_info"); } catch { state.bios = {}; } }
   const s = state.sys || {}, b = state.bios || {}, laptop = isLaptop();
   const cpu = s.cpu || b.cpu || "", ram = b.ram || [];
-  const gpu = (s.gpus || []).find((g) => /nvidia|geforce|rtx|gtx/i.test(g)) || (s.gpus || []).find((g) => /radeon\s+rx|radeon\s+pro/i.test(g)) || "";
-  const amdCpu = /amd|ryzen/i.test(cpu), intelK = /\d{4,5}KS?F?\b|\d{3}KF?\b/i.test(cpu);
+  const gi = gpuInfo(s);
+  const gpu = gi.dedicated.find((g) => /nvidia|geforce|quadro/i.test(g)) || gi.dedicated[0] || "";
+  const nvAuto = !!gi.nvidia?.rtx && gi.nvidia.series >= 20 && !laptop && !/laptop|max-q/i.test(gpu); // el ajuste automático de la NVIDIA App pide RTX 20 o superior de sobremesa
+  const amdCpu = /amd|ryzen/i.test(cpu);
+  // Intel desbloqueados: K, KF, KS y la serie X/XE. En placas con chipset B o H el multiplicador sigue bloqueado.
+  const intelK = !amdCpu && /\d{4,5}KS?F?\b|\d{3}KF?\b|i[79]-\d{4,5}XE?\b/i.test(cpu);
+  const lockedBoard = intelK && /\b[BH]\d{3}/i.test(b.board || "") && !/\b[ZXW]\d{3}/i.test(b.board || "");
+  // Ryzen: número de modelo y sufijo. Los de portátil (H, HS, HX, U) vienen bloqueados aunque estén en un mini PC.
+  const rz = cpu.match(/ryzen\s+(?:ai\s+)?\d\s+(?:pro\s+)?(\d{4})([a-z0-9]*)/i);
+  const rzModel = rz ? +rz[1] : 0;
+  const mobileCpu = /ryzen\s+ai\b/i.test(cpu) || (rz && /^(hx3d|hx|hs|h|u|c)\b/i.test(rz[2])) || (!amdCpu && /\d{4,5}(H|HK|HX|HS|U|P|G\d)\b/i.test(cpu));
+  const pboCO = amdCpu && rzModel >= 5000 && !mobileCpu;        // Zen 3 en adelante: PBO + Curve Optimizer
+  const pboOnly = amdCpu && rzModel >= 2000 && rzModel < 5000 && !mobileCpu; // Zen+ y Zen 2: PBO sin Curve Optimizer
+  const am5 = amdCpu && rzModel >= 7000 && !mobileCpu && !laptop;
   const ddr5 = ram[0]?.ddr === "DDR5", profile = amdCpu && ddr5 ? "EXPO" : "XMP";
   const conf = ram.length ? Math.min(...ram.map((m) => m.configured || m.jedec)) : 0;
   const rated = Math.min(...ram.map((m) => m.rated).filter(Boolean), Infinity);
@@ -1401,8 +1443,17 @@ async function loadOverclock() {
     </div>`;
   const out = [];
   // Procesador
-  if (laptop) out.push(card("cpu", T("Procesador"), T("Modo rendimiento del fabricante"), 1, T("Lo que permita tu portátil: los fabricantes ya ajustan el límite de energía según la refrigeración."),
+  if (laptop || mobileCpu) out.push(card("cpu", T("Procesador"), T("Modo rendimiento del fabricante"), 1, T("Lo que permita tu portátil: los fabricantes ya ajustan el límite de energía según la refrigeración."),
     [T("En un portátil, el procesador casi siempre viene bloqueado. Usa el modo Rendimiento de la app de tu marca (Armoury Crate, Legion, Omen, Dragon Center…) enchufado a la corriente.")], [], T("Vuelve al modo Equilibrado en la app de tu marca.")));
+  else if (pboOnly) out.push(card("cpu", T("Procesador"), T("Precision Boost Overdrive (PBO)"), 1,
+    T("Entre un 1 y un 3% más en multinúcleo si tu refrigeración es buena. En juegos apenas se nota: lo que más sube los FPS con un Ryzen es la RAM (abajo)."),
+    [T("En la BIOS, busca <b>Precision Boost Overdrive</b> (suele estar en AMD Overclocking o en Tweaker) y ponlo en <b>Enabled</b>."),
+     T("Tu generación de Ryzen no tiene Curve Optimizer: con PBO activado ya está hecho. Guarda y pasa el test de CPU de OCCT 30 minutos.")],
+    [tool("ryzen"), tool("occt")], T("En la BIOS, pon Precision Boost Overdrive en Auto o carga los valores por defecto (Load Optimized Defaults).")));
+  else if (amdCpu && !pboCO) out.push(card("cpu", T("Procesador"), T("Tu procesador no tiene overclock automático"), 0,
+    T("PBO y Curve Optimizer llegaron con los Ryzen 2000 y 5000. En el tuyo lo que más rinde es activar el perfil de la RAM (abajo) y tenerlo fresco."), [], [], ""));
+  else if (lockedBoard) out.push(card("cpu", T("Procesador"), T("Tu placa no permite subir el multiplicador"), 0,
+    T("Tu procesador es desbloqueado, pero las placas con chipset B o H no dejan cambiar el multiplicador (hace falta una Z). Lo que sí puedes hacer es activar el perfil de la RAM (abajo)."), [], [], ""));
   else if (amdCpu) out.push(card("cpu", T("Procesador"), T("Precision Boost Overdrive (PBO) y Curve Optimizer"), 1,
     T("Entre un 2 y un 5% más en multinúcleo y a menudo menos temperatura. En juegos suele notarse poco: lo que más sube los FPS con un Ryzen es la RAM (abajo)."),
     [T("En la BIOS, busca <b>Precision Boost Overdrive</b> (suele estar en AMD Overclocking o en Tweaker) y ponlo en <b>Enabled</b>."),
@@ -1420,13 +1471,21 @@ async function loadOverclock() {
   else out.push(card("cpu", T("Procesador"), T("Tu procesador no permite subir el multiplicador"), 0,
     T("Solo los Intel terminados en K, KF o KS se pueden subir. En el tuyo lo que más rinde es activar el perfil de la RAM (abajo) y tenerlo fresco para que mantenga su turbo."), [], [], ""));
   // Gráfica
-  if (/nvidia|geforce|rtx|gtx/i.test(gpu)) out.push(card("gpu", T("Gráfica"), T("Overclock y undervolt de la gráfica"), 1,
+  if (/nvidia|geforce|quadro/i.test(gpu)) out.push(card("gpu", T("Gráfica"), T("Overclock y undervolt de la gráfica"), 1,
     T("Entre un 3 y un 8% más de FPS. El undervolt (mismo rendimiento con menos voltaje) baja la temperatura y el ruido."),
-    [T("La forma más fácil: en la NVIDIA App, Rendimiento → <b>Ajuste automático</b>. Prueba tu gráfica y aplica un overclock seguro sola."),
+    [...(nvAuto ? [T("La forma más fácil: en la NVIDIA App, Rendimiento → <b>Ajuste automático</b>. Prueba tu gráfica y aplica un overclock seguro sola.")] : []),
+     ...(laptop ? [T("En un portátil el límite de energía viene fijado y hay poco margen: vigila que la gráfica no pase de 85 °C.")] : []),
      T("A mano, con MSI Afterburner: sube Power Limit al máximo y Core Clock de +15 en +15 MHz."),
      T("Tras cada subida, juega 15 minutos a algo exigente. Si ves fallos gráficos o el juego se cierra, baja 30 MHz."),
      T("Luego la memoria (Memory Clock) de +100 en +100. Si los FPS bajan en vez de subir, te pasaste: la memoria corrige errores y pierde rendimiento.")],
-    [tool("nvapp"), tool("afterburner")], T("En Afterburner pulsa Reset; en la NVIDIA App, desactiva el ajuste automático."),
+    [...(nvAuto ? [tool("nvapp")] : []), tool("afterburner")], nvAuto ? T("En Afterburner pulsa Reset; en la NVIDIA App, desactiva el ajuste automático.") : T("En Afterburner pulsa Reset."),
+    T("Si un ajuste falla, el driver se reinicia solo y vuelve a los valores de fábrica: no se rompe nada.")));
+  else if (/\barc\b/i.test(gpu)) out.push(card("gpu", T("Gráfica"), T("Ajuste de rendimiento de Intel Arc"), 1,
+    T("Unos pocos FPS más. Las Arc tienen poco margen, pero el ajuste es sencillo y seguro."),
+    [T("Abre Intel Graphics Software (o Arc Control en versiones antiguas) y entra en Rendimiento → Ajuste de rendimiento."),
+     T("Sube el límite de energía al máximo y el «GPU Performance Boost» de 5 en 5."),
+     T("Tras cada cambio, juega 15 minutos a algo exigente. Si se cierra el juego o el driver se reinicia, vuelve al último valor estable.")],
+    [tool("arc")], T("En el mismo panel, pulsa Restablecer."),
     T("Si un ajuste falla, el driver se reinicia solo y vuelve a los valores de fábrica: no se rompe nada.")));
   else if (gpu) out.push(card("gpu", T("Gráfica"), T("Overclock y undervolt de la gráfica"), 1,
     T("Entre un 3 y un 8% más de FPS. El undervolt (mismo rendimiento con menos voltaje) baja la temperatura y el ruido."),
@@ -1439,10 +1498,12 @@ async function loadOverclock() {
     T("No detectamos una gráfica dedicada de NVIDIA o AMD. Las gráficas integradas apenas ganan con overclock."), [], [], ""));
   // RAM
   const ramSteps = [T("Paso 1, imprescindible: activa <b>{p}</b> en la BIOS. Ahora mismo: {state}.", { p: profile, state: `<b>${xmpOn === true ? T("activado") : xmpOn === false ? T("desactivado") : T("sin datos")}</b>` })];
-  if (amdCpu && ddr5) ramSteps.push(T("Con DDR5 en AM5, activa también <b>Memory Context Restore</b> si tu BIOS lo ofrece: el PC arranca en segundos en vez de entrenar la RAM cada vez."),
+  if (am5 && ddr5) ramSteps.push(T("Con DDR5 en AM5, activa también <b>Memory Context Restore</b> si tu BIOS lo ofrece: el PC arranca en segundos en vez de entrenar la RAM cada vez."),
     T("En Ryzen 7000 y 9000, el punto dulce es DDR5-6000 con el controlador a la misma velocidad (UCLK = MEMCLK, 1:1)."));
   ramSteps.push(T("Avanzado: bajar timings o subir velocidad a mano. Cada cambio necesita al menos 30 minutos de test de memoria (OCCT, modo Memoria). Un error de RAM puede corromper archivos sin avisar."));
-  out.push(card("ram", "RAM", T("Velocidad y timings de la RAM"), 2,
+  if (laptop) out.push(card("ram", "RAM", T("Velocidad y timings de la RAM"), 0,
+    T("En portátiles la velocidad y los timings los fija el fabricante: no hay XMP/EXPO ni ajuste manual. Lo que sí ayuda es tener dos módulos (doble canal) en vez de uno."), [], [], ""));
+  else out.push(card("ram", "RAM", T("Velocidad y timings de la RAM"), 2,
     T("Activar {p} da entre un 5 y un 15% más en juegos que dependen del procesador. Ajustar timings a mano suma un 3–8% más, pero es lo más lento de probar.", { p: profile }),
     ramSteps, [`<button class="btn sm" data-go="bios">${icon("board")} ${T("Ir a BIOS y RAM")}</button>`, tool("occt")],
     T("Desactiva {p} o carga los valores por defecto. Si el PC no arranca, la placa vuelve sola a valores seguros tras varios intentos; si no, usa Clear CMOS.", { p: profile })));
@@ -2184,6 +2245,9 @@ $("#share-bench")?.addEventListener("change", async (e) => {
     setTimeout(() => checkForUpdate(false), 3000);
   };
   state.hidden = TAURI ? await invoke("started_in_tray").catch(() => false) : false;
+  sleep.tray = state.hidden; syncSleep();
+  // Si el Modo Partida ya estaba activo (se activó solo desde la bandeja antes de pintar la ventana), la interfaz lo refleja.
+  if (TAURI) invoke("game_mode_status").then((g) => { if (g?.active && !state.gameActive) setGameUI(true); }).catch(() => {});
   if (state.hidden) state.deferred = startTasks; else startTasks();
   invoke("app_version").then((v) => { state.version = v.version; state.portable = v.portable; $("#app-ver").textContent = T("Versión {v}", { v: v.version }) + (v.portable ? " · portable" : ""); renderFoot(); }).catch(() => {});
   setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
@@ -2263,6 +2327,7 @@ async function mockInvoke(cmd, args) {
       if (LANG !== "es") for (const x of [...c.categories, ...c.tweaks]) for (const k of ["name", "description", "warning"]) if (x[k + "_en"]) x[k] = x[k + "_en"];
       return c;
     }),
+    game_mode_status: () => ({ active: false, auto: false }),
     get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC", user: "Syax",
       mbec: true, wired_nic: true, printers: [], xbox_app: true, vanguard: true, virt: ["WSL"], shares: [], hiberfil: 0, ram_widgets: 0, monitors: 2 }),
     get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),

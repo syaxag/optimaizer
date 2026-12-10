@@ -177,7 +177,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .pill.on::before { background: var(--acc); box-shadow: 0 0 0 3px rgba(var(--acc-rgb), .18); }
 .pill.off::before { background: var(--warn); }
 .content { flex: 1; overflow-y: auto; padding: 26px 30px 44px; view-transition-name: content; }
-.subnav { view-transition-name: subnav; } /* las sub-pestañas se quedan quietas al cambiar entre ellas */
+.subnav.keep { view-transition-name: subnav; } /* las sub-pestañas se quedan quietas al cambiar entre ellas */
 ::view-transition-old(subnav), ::view-transition-new(subnav) { animation: none; }
 
 .banner { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; padding: 10px 14px; border-radius: var(--r); border: 1px solid #ffb54744; border-left: 3px solid var(--warn); background: #ffb5470c; color: #ffd9a0; font-size: 13px; }
@@ -320,8 +320,8 @@ h3 { font: 600 16px var(--display); letter-spacing: .3px; margin: 0 0 6px; }
 .power { display: flex; gap: 3px; margin: 16px 0 4px; }
 .power span { flex: 1; height: 7px; background: var(--line); transform: skewX(-20deg); }
 .power span.on { background: var(--pc); }
-.p-gain { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
-.p-gain b { color: var(--text); font: 600 14px var(--display); }
+.p-gain { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+.p-gain b { color: var(--text); font: 600 13px var(--display); text-align: right; }
 .profile ul { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
 .profile li { padding: 4px 0 4px 20px; position: relative; color: var(--soft); }
 .profile li::before { content: ""; position: absolute; left: 3px; top: 10px; width: 7px; height: 7px; transform: rotate(45deg); background: var(--pc); opacity: .8; }
@@ -628,6 +628,9 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .support-card h3 { margin: 0 0 4px; }
 .support-card p { margin: 0; font-size: 13px; }
 @media (max-width: 860px) { .support-card { grid-template-columns: auto 1fr; } .support-card > .row { grid-column: 1 / -1; } }
+.gm-honest { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; grid-column: 1 / -1; border-left: 2px solid var(--line3); }
+.gm-honest h3 { margin: 0; }
+.gm-honest p { margin: 0; font-size: 13px; line-height: 1.5; }
 .note-warn { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--warn); background: #ffb5470c; color: #ffd9a0; font-size: 12.5px; }
 .note-warn svg.i { width: 14px; height: 14px; vertical-align: -2px; color: var(--warn); }
 
@@ -714,7 +717,7 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 @keyframes riseIn { from { opacity: 0; transform: translateY(12px); } }
-.stagger > * { animation: riseIn var(--t-slow) var(--ease) both; animation-delay: calc(var(--i, 0) * 38ms); }
+.rise { animation: riseIn var(--t-slow) var(--ease) both; animation-delay: calc(var(--i, 0) * 38ms); }
 
 /* Brillo que sigue al ratón (solo en tarjetas sin fondo especial) */
 .tw:hover, .diag:hover { background-image: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(var(--acc-rgb), .05), transparent 50%); }
@@ -727,9 +730,14 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 @keyframes vtOut { to { opacity: 0; transform: translateY(-6px); } }
 @keyframes vtIn { from { opacity: 0; transform: translateY(10px); } }
 
-/* Ventana en segundo plano o minimizada: todo quieto (0% de CPU/GPU mientras juegas) */
-.paused *, .paused *::before, .paused *::after,
-.gaming *, .gaming *::before, .gaming *::after { animation-play-state: paused !important; }
+/* Ventana minimizada u oculta: todo quieto (0% de CPU/GPU mientras juegas). Nadie la ve, así que pausar no deja nada a medias. */
+.paused *, .paused *::before, .paused *::after { animation-play-state: paused !important; }
+/* Ventana sin foco (el juego u otro programa delante): las animaciones sin fin dan una vuelta y paran. */
+.idle *, .idle *::before, .idle *::after { animation-iteration-count: 1 !important; }
+/* Modo Partida activo con la ventana a la vista: sin animaciones. Pausarlas dejaba las ventanas de confirmación,
+   los avisos y las listas nuevas congelados en su primer cuadro (invisibles). */
+.gaming *, .gaming *::before, .gaming *::after { animation: none !important; transition: none !important; }
+.gaming::view-transition-group(*), .gaming::view-transition-old(*), .gaming::view-transition-new(*) { animation: none !important; }
 
 @media (max-width: 1100px) { .cols3 { grid-template-columns: 1fr; } .hero, .partner-hero { grid-template-columns: 1fr; } .howto { grid-template-columns: 1fr; } }
 /* «Reducir animaciones»: la clase la pone app.js (tu interruptor de Acerca de o el ajuste de Windows; ver motionPref) */
