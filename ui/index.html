@@ -336,7 +336,7 @@
         <h2>Gráficas</h2>
         <div id="drv-gpu" class="drv-top"></div>
         <h2>Actualizaciones disponibles</h2>
-        <div id="drv-updates"><div class="card empty"><svg class="i"><use href="#i-refresh" /></svg>Pulsa <b>Buscar actualizaciones</b> para consultar Windows Update. Solo busca: no instala nada sin tu permiso.</div></div>
+        <div id="drv-updates"><div class="card empty"><svg class="i"><use href="#i-refresh" /></svg><span>Pulsa <b>Buscar actualizaciones</b> para consultar Windows Update. Solo busca: no instala nada sin tu permiso.</span></div></div>
         <h2>Drivers instalados</h2>
         <div class="row gap" style="margin-bottom:10px"><input class="search" id="drv-search" placeholder="Buscar dispositivo o fabricante…" /><span class="muted small" id="drv-count"></span></div>
         <div id="drv-list"><div class="card skeleton">Leyendo drivers…</div></div>
@@ -450,6 +450,10 @@
             <div><b>Reducir animaciones</b><span class="muted">Quita los movimientos y fundidos de la interfaz. Si en Windows tienes desactivadas las animaciones, Optimaizer ya las quita solo.</span></div>
             <label class="switch"><input type="checkbox" id="reduce-motion" /><span></span></label>
           </div>
+          <div class="share-row">
+            <div><b>Idioma · Language</b><span class="muted">Optimaizer arranca en el idioma de Windows. Puedes cambiarlo aquí: la ventana se recarga.</span></div>
+            <select id="lang-sel" class="input" data-no-t><option value="es">Español</option><option value="en">English</option></select>
+          </div>
           <p><b>Qué esperar de verdad:</b> en un PC de escritorio ya limpio la mejora típica es de 3–10% de FPS, casi toda por desactivar la Integridad de memoria (VBS/HVCI) y usar un plan de energía de alto rendimiento. Se puede llegar a 10–15% en portátiles y PCs de marca que traen VBS activado, plan "Equilibrado", grabación en segundo plano y muchos programas al inicio. Lo que más FPS da suele estar en la <b>BIOS</b>: activa XMP/EXPO (velocidad de RAM) y Resizable BAR.</p>
           <p><b>Lo que NO hacemos</b> porque es placebo o dañino: desactivar el archivo de paginación, <code>bcdedit useplatformclock</code>, "tweaks" de TCP/Nagle, borrar Prefetch, desactivar mitigaciones de Spectre/Meltdown.</p>
           <p>Inspirado en: Chris Titus Tech WinUtil (MIT), Win11Debloat (MIT), Sophia Script (MIT), valleyofdoom/PC-Tuning (solo como referencia de investigación), hellzerg/optimizer, Atlas OS, BleachBit, memreduct. Fuente tipográfica Chakra Petch (SIL Open Font License).</p>
@@ -481,6 +485,8 @@ PresentMon incluye interfaces de AMD (ADL, © 2016-2022 Advanced Micro Devices, 
   </main>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="i18n.js"></script>
+  <script src="lang/en.js"></script>
   <script src="fit.js"></script>
   <script src="app.js"></script>
   <script src="tour.js"></script>

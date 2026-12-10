@@ -3,6 +3,7 @@
 const TAURI = window.__TAURI__;
 const invoke = TAURI ? TAURI.core.invoke : mockInvoke;
 
+translateTree(document.body); // textos fijos de index.html en el idioma elegido
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1363,7 +1364,7 @@ const BENCH_NOISE = { fps_avg: 0.04, fps_low: 0.08 };
 const noiseOf = (k) => BENCH_NOISE[k] ?? 0.02;
 /** Diferencia real en % (−37% = bajó un 37%). */
 const benchDelta = (b, a) => (b == null || a == null || b === 0 ? null : (a - b) / b);
-const fmtNum = (v, d) => v == null ? "—" : Number(v).toLocaleString("es", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtNum = (v, d) => v == null ? "—" : Number(v).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 
 /** Cambio relativo orientado: positivo = mejor. */
 function benchGain(k, dir, b, a) {
@@ -1508,7 +1509,7 @@ async function renderFpsGame() {
   const opts = games.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
   const byGame = {};
   (st.history || []).forEach((r) => (byGame[r.exe] ||= []).push(r));
-  const day = (r) => new Date(r.at * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+  const day = (r) => new Date(r.at * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
   const chg = (a, b) => {
     const d = (b - a) / a;
     const cls = d > FPSG_NOISE ? "better" : d < -FPSG_NOISE ? "worse" : "same";
@@ -1584,7 +1585,7 @@ function renderBench() {
       const u = unit ? ` ${unit}` : "";
       return `<div class="k" title="${esc(name)}">${esc(name)}</div><div class="n">${fmtNum(b[k], d)}${u}</div><div class="n">${a ? fmtNum(a[k], d) + u : "—"}</div><div class="n ${cls}">${ch}</div>`;
     }).join("");
-    const when = (r) => new Date(r.at * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+    const when = (r) => new Date(r.at * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
     el.innerHTML = `<div class="bench-top">${head}<div class="txt">${esc(msg)}</div>
         <div class="acts">${st.waiting_reboot ? `<button class="btn primary" data-bench="reboot">${icon("gauge")} Reiniciar y medir</button>` : ""}
         <button class="btn ${a || st.waiting_reboot ? "" : "primary"}" data-bench="after">${a ? icon("gauge") + " Medir de nuevo" : st.waiting_reboot ? "Medir ahora" : icon("gauge") + " Medir el después"}</button>
@@ -1838,6 +1839,8 @@ function benchWelcome() {
   });
 }
 
+$("#lang-sel").value = LANG;
+$("#lang-sel").addEventListener("change", (e) => setLang(e.target.value));
 $("#reduce-motion").checked = document.documentElement.classList.contains("reduce");
 $("#reduce-motion").addEventListener("change", (e) => {
   document.documentElement.classList.toggle("reduce", e.target.checked);
