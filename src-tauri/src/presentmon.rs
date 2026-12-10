@@ -468,6 +468,8 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
     let mut edge_proc = Command::new(edge)
         .arg(format!("--user-data-dir={}", profile.to_string_lossy()))
         .args(["--no-first-run", "--no-default-browser-check", "--disable-features=msEdgeFirstRunExperience", "--window-size=820,660"])
+        // Sin tarjeta gráfica, Edge dibujaría por software (GDI, que PresentMon no cuenta): se le obliga a Direct3D con WARP.
+        .args(["--ignore-gpu-blocklist", "--use-angle=d3d11-warp", "--enable-gpu-rasterization"])
         .arg(format!("--app={url}"))
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -475,7 +477,7 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         let t = Instant::now();
         while !status()["seen"].as_bool().unwrap_or(false) {
             if t.elapsed() > Duration::from_secs(40) || CAP.lock().unwrap().is_none() {
-                return Err(format!("PresentMon no vio fotogramas de Edge en 40 s ({})", status()["last"]));
+                return Err(format!("PresentMon no vio fotogramas de Edge en 40 s ({}). {}", status()["last"], diagnostico()));
             }
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -519,6 +521,43 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
     std::thread::sleep(Duration::from_secs(1));
     let _ = std::fs::remove_dir_all(&d);
     r
+}
+
+/// Qué ve PresentMon sin filtro durante 6 s, y qué procesos de Edge hay: para entender un fallo de la prueba.
+#[cfg(test)]
+fn diagnostico() -> String {
+    let csv = CAP.lock().unwrap().as_ref().map(|c| c.csv.clone());
+    let propio = csv
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| format!("CSV propio: {} líneas", t.lines().count()))
+        .unwrap_or_else(|| "CSV propio: no existe".into());
+    cancel();
+    let Ok((pm, _lock)) = extract() else { return propio };
+    let out = dir().join("diagnostico.csv");
+    let _ = Command::new(&pm)
+        .args(["--output_file"])
+        .arg(&out)
+        .args(["--no_console_stats", "--timed", "6", "--terminate_after_timed", "--session_name", "OptimaizerDiag", "--stop_existing_session"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let mut cuenta: std::collections::BTreeMap<String, usize> = Default::default();
+    if let Ok(t) = std::fs::read_to_string(&out) {
+        let mut l = t.lines();
+        let h: Vec<&str> = l.next().unwrap_or("").split(',').collect();
+        let (a, r, m) = (
+            h.iter().position(|x| *x == "Application").unwrap_or(0),
+            h.iter().position(|x| *x == "PresentRuntime").unwrap_or(0),
+            h.iter().position(|x| *x == "PresentMode").unwrap_or(0),
+        );
+        for line in l {
+            let f: Vec<&str> = line.split(',').collect();
+            let k = format!("{}/{}/{}", f.get(a).unwrap_or(&""), f.get(r).unwrap_or(&""), f.get(m).unwrap_or(&""));
+            *cuenta.entry(k).or_default() += 1;
+        }
+    }
+    let edge = crate::ps::run("(Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id):$($_.MainWindowTitle)\" }) -join ' | '")
+        .unwrap_or_default();
+    format!("{propio}. Sin filtro, en 6 s: {cuenta:?}. Procesos de Edge: {}", edge.trim())
 }
 
 #[cfg(test)]
