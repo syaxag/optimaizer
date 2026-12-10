@@ -161,6 +161,8 @@ Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. P
 4. Lo mismo, en pequeño, al encender el Modo Partida automático («desde ahora Optimaizer se abre junto al reloj») y al instalar drivers.
    - Dónde: la función que aplica el perfil y `applySafe` en `ui/app.js`.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** Al aplicar un perfil, en vez del registro y una pregunta de reinicio sale el resumen de tres bloques, con los avisos reales de lo aplicado. Qué pasa al reiniciar, comprobado en el código antes de escribirlo: si mediste el antes, la tarea que abre Optimaizer al minuto de entrar en Windows (sin pedir permiso) queda programada al aplicar, así que «Más tarde» también mide en el siguiente reinicio. Si no, al abrirlo tú Windows pide permiso de administrador, y el resumen explica que hay que aceptar. «Lo que te toca a ti»: XMP, Hz del monitor y driver de la gráfica. Modo Partida automático y drivers explican qué pasará a partir de ahora. El Panel se ordena por gravedad y peso, y usa «En tu PC»: con Valorant, la Integridad de memoria activa sale como correcta. Probado en la vista previa con aplicaciones simuladas; no se aplicó nada en tu PC.
+
 ### 6.3 · Pruebas guiadas paso a paso
 
 1. **«Antes y después» con pasos numerados:** medir antes, optimizar, reiniciar, medir después, resultado. Siempre se ve en cuál estás y hay un solo botón para el siguiente.

@@ -322,6 +322,15 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .tw .name { font-weight: 600; font-size: 14px; }
 .tw .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
 .tw .warning { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
+/* «Qué va a pasar ahora», tras aplicar un perfil */
+.next { margin-top: 14px; padding: 18px 20px; display: grid; gap: 16px; }
+.next h3 { margin: 0 0 6px; font-size: 15px; }
+.next .blk { display: grid; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.next .blk b { color: var(--text); }
+.next ul, .next ol { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.next .todo { display: grid; gap: 8px; }
+.next .todo > div { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 9px 12px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); }
+.next .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 /* «En tu PC»: veredicto de cada ajuste para este equipo */
 .tw .fit { font-size: 12.5px; margin-top: 6px; padding-left: 9px; border-left: 2px solid var(--line); color: var(--muted); }
 .tw .fit b { font-family: var(--display); font-weight: 600; letter-spacing: .3px; margin-right: 4px; }

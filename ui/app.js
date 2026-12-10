@@ -274,7 +274,8 @@ function renderProfiles() {
   $$(".profile").forEach((c) => c.addEventListener("click", () => selectProfile(+c.dataset.lvl)));
 }
 
-function selectProfile(lvl) {
+/** `keep`: tras aplicar, se actualiza la lista sin esconder el registro ni el resumen ni mover la vista. */
+function selectProfile(lvl, keep = false) {
   state.selectedProfile = lvl;
   renderProfiles();
   const p = PROFILES[lvl - 1];
@@ -304,7 +305,9 @@ function selectProfile(lvl) {
   $("#pp-clean").innerHTML = cleanTargetsFor(lvl).map((c) => `<span class="chip">${icon("broom")} ${esc(c.name)}</span>`).join("") || '<span class="muted">—</span>';
   stagger($("#pp-list"));
   $("#profile-preview").classList.remove("hidden");
+  if (keep) return;
   $("#pp-log").classList.add("hidden");
+  $("#pp-next").classList.add("hidden");
   $("#profile-preview").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -339,7 +342,9 @@ $("#pp-apply").addEventListener("click", async () => {
   state.busy = true;
   $("#pp-apply").disabled = true;
   $("#pp-log").innerHTML = "";
-  let reboot = false, explorer = false, fails = 0;
+  $("#pp-next").classList.add("hidden");
+  let reboot = false, explorer = false, fails = 0, freed = 0;
+  const done = [], failed = [];
   try {
     if ($("#pp-restore").checked) {
       log("Creando punto de restauración…", "info");
@@ -349,14 +354,15 @@ $("#pp-apply").addEventListener("click", async () => {
     for (const id of ids) {
       const t = state.catalog.tweaks.find((x) => x.id === id);
       const r = await invoke("apply_tweak", { id });
-      if (r.ok) log(`[ OK ] ${esc(t.name)}`, "ok"); else { fails++; log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
+      if (r.ok) { done.push(t); log(`[ OK ] ${esc(t.name)}`, "ok"); } else { fails++; failed.push(t); log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
       reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
     }
     const cleanIds = cleanTargetsFor(state.selectedProfile).map((c) => c.id);
     if (cleanIds.length) {
       log("Limpiando archivos basura…", "info");
       const res = await invoke("clean_junk", { ids: cleanIds });
-      log(`[ OK ] Liberado: ${fmtBytes(res.reduce((a, r) => a + r.freed, 0))}`, "ok");
+      freed = res.reduce((a, r) => a + r.freed, 0);
+      log(`[ OK ] Liberado: ${fmtBytes(freed)}`, "ok");
       state.scan = [];
       $("#m-junk").textContent = fmtBytes(0);
     }
@@ -366,22 +372,15 @@ $("#pp-apply").addEventListener("click", async () => {
       await invoke("bench_mark", { profile: PROFILES[state.selectedProfile - 1]?.name || "" }).catch(() => {});
       await loadBench();
     }
-    if (state.bench?.before && ids.length > fails) {
-      log("Al reiniciar, Optimaizer se abrirá solo y medirá el después (FPS incluidos).", "info");
-      if (await ask("Reiniciar y medir el después", `${reboot ? "Algunos cambios solo surten efecto tras reiniciar. " : ""}Al volver a entrar en Windows, Optimaizer se abrirá solo y medirá tu PC para enseñarte la diferencia. ¿Reiniciar ahora? (en 10 segundos — guarda tu trabajo)`, "Reiniciar", false, "Más tarde")) {
-        invoke("bench_reboot_and_measure").catch((e) => toast("No se pudo reiniciar: " + e, true));
-      }
-    } else if (reboot) {
-      log("Algunos cambios necesitan reiniciar el equipo.", "info");
-      if (state.bench?.before) log("Al volver a abrir Optimaizer tras reiniciar se medirá el después automáticamente.", "info");
-      if (await ask("Reinicio necesario", "Algunos cambios surten efecto tras reiniciar. ¿Reiniciar ahora? (en 10 segundos — guarda tu trabajo)", "Reiniciar")) invoke("reboot_now");
-    }
+    const auto = await invoke("auto_game_status").then((x) => x.enabled).catch(() => false);
+    await refreshStatus(true);
+    showNext({ done, failed, freed, auto });
   } finally {
     state.busy = false;
     $("#pp-apply").disabled = false;
     await refreshStatus();
     renderScore();
-    if (state.selectedProfile) selectProfile(state.selectedProfile);
+    if (state.selectedProfile) selectProfile(state.selectedProfile, true);
   }
 });
 
@@ -468,10 +467,101 @@ async function toggleTweak(inp) {
   renderScore();
 }
 
-async function refreshStatus() {
+async function refreshStatus(wait = false) {
   state.status = await invoke("get_tweak_status");
   // El diagnóstico del Panel (plan de energía, HAGS, VBS…) también cambia al aplicar o revertir.
-  invoke("get_system_info").then((s) => { state.sys = s; renderPanel(); renderScore(); }).catch(() => {});
+  const p = invoke("get_system_info").then((s) => { state.sys = s; renderPanel(); renderScore(); }).catch(() => {});
+  if (wait) await p;
+}
+
+// ───────────────────────── qué va a pasar ahora ─────────────────────────
+/** Lo que Optimaizer no puede hacer por ti y que más se nota: BIOS, pantalla y driver de la gráfica. */
+function yourTodo() {
+  const s = state.sys || {};
+  const out = [];
+  const ramSlow = s.ram_rated
+    ? s.ram_configured && s.ram_configured < s.ram_rated - 100
+    : s.ram_speed && s.ram_configured && s.ram_configured < s.ram_speed - 100;
+  if (ramSlow)
+    out.push([`<b>Activa XMP/EXPO en la BIOS.</b> Tu RAM va a ${s.ram_configured} y puede ir a ${s.ram_rated || s.ram_speed}. Suele dar más FPS que cualquier ajuste de Windows.`,
+      `<button class="btn sm" data-go="bios">Ver cómo</button>`]);
+  if (s.refresh_hz && s.refresh_max > s.refresh_hz + 1)
+    out.push([`<b>Sube tu pantalla a ${s.refresh_max} Hz.</b> Ahora va a ${s.refresh_hz} Hz. Es la mejora de fluidez que más se nota.`,
+      `<button class="btn sm" data-run="display_settings">Cambiar</button>`]);
+  for (const g of driverAges())
+    if (g.days > 180)
+      out.push([`<b>Actualiza el driver de ${g.short}.</b> El tuyo es de hace ${Math.round(g.days / 30)} meses. Descárgalo solo de la web oficial.`,
+        `<button class="btn sm" data-url="${g.url}">Descargar</button>`]);
+  return out;
+}
+
+/** Resumen tras aplicar un perfil: qué cambió, qué pasará al reiniciar y qué te toca a ti. */
+function showNext({ done, failed, freed, auto }) {
+  const box = $("#pp-next");
+  const measure = !!state.bench?.before && done.length > 0;
+  // El aviso de HAGS habla de gráficas antiguas: solo se enseña si la tuya lo es.
+  const notes = done.filter((t) => t.warning && !(t.id === "hags_on" && fit(t).v !== "low"));
+  const needsReboot = done.filter((t) => t.reboot);
+  const todo = yourTodo();
+  const names = (l) => l.map((t) => `«${esc(t.name)}»`).join(", ");
+  const n = (k, one, many) => (k === 1 ? one : many);
+
+  const failText = failed.length
+    ? ` ${failed.length} no se ${n(failed.length, "pudo", "pudieron")} aplicar: ${names(failed)}. Puedes reintentar${n(failed.length, "lo", "los")} en Ajustes.`
+    : "";
+  const changed = `<div class="blk"><h3>Qué cambió</h3>
+    <div><b>${done.length} ${n(done.length, "ajuste aplicado", "ajustes aplicados")}</b>${freed ? ` y ${fmtBytes(freed)} de archivos basura borrados` : ""}.${failText}</div>
+    ${notes.length
+      ? `<div>Lo que vas a notar distinto:</div><ul>${notes.map((t) => `<li><b>${esc(t.name)}:</b> ${esc(t.warning)}</li>`).join("")}</ul>`
+      : "<div>Nada cambia en cómo usas Windows: los cambios son internos.</div>"}</div>`;
+
+  const steps = [];
+  if (needsReboot.length)
+    steps.push(`${names(needsReboot)} ${n(needsReboot.length, "se completa", "se completan")} al reiniciar. Hasta entonces no ${n(needsReboot.length, "hace", "hacen")} efecto.`);
+  if (measure) {
+    steps.push("Pulsa <b>Reiniciar y medir</b>: el PC se reinicia a los 10 segundos. Guarda antes lo que tengas abierto. Si prefieres reiniciar más tarde, pasará lo mismo en tu próximo reinicio.");
+    steps.push("Entra en Windows como siempre. Al minuto, <b>Optimaizer se abre solo y sin pedirte permiso</b>: ya quedó programado al aplicar el perfil.");
+    steps.push("Mide tu PC unos 35 segundos. <b>No abras nada ni muevas el ratón</b> mientras tanto, para que la comparación sea justa.");
+    steps.push("Al terminar verás el antes y el después en el Panel.");
+  } else if (needsReboot.length) {
+    steps.push("Reinicia cuando te venga bien.");
+  }
+  if (steps.length)
+    steps.push(auto
+      ? "Con el Modo Partida automático, Optimaizer se abre junto al reloj al entrar en Windows, sin pedirte permiso."
+      : `${measure ? "Las veces que lo abras tú" : "Cuando abras Optimaizer tú"}, Windows te preguntará si permites que haga cambios en el equipo. <b>Acepta:</b> lo necesita para aplicar y deshacer ajustes. No es un fallo.`);
+  const reboot = `<div class="blk"><h3>${steps.length ? "Qué va a pasar al reiniciar" : "No hace falta reiniciar"}</h3>
+    ${steps.length ? `<ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol>` : "<div>Todo lo aplicado ya funciona.</div>"}
+    <div>Si algo no te convence, en <b>Respaldo</b> puedes deshacer cada ajuste o todos: vuelve tu valor original exacto.</div></div>`;
+
+  const yours = `<div class="blk"><h3>Lo que te toca a ti</h3>
+    ${todo.length
+      ? `<div>Optimaizer no puede hacerlo desde Windows, y es lo que más se nota:</div><div class="todo">${todo.map(([t, a]) => `<div><span>${t}</span>${a}</div>`).join("")}</div>`
+      : "<div>Nada: lo que se puede mejorar desde Windows ya está hecho.</div>"}</div>`;
+
+  const acts = measure
+    ? `<button class="btn ghost" data-next="later">Más tarde</button><button class="btn primary" data-next="measure">${icon("gauge")} Reiniciar y medir</button>`
+    : needsReboot.length
+      ? `<button class="btn ghost" data-next="later">Más tarde</button><button class="btn primary" data-next="reboot">Reiniciar ahora</button>`
+      : "";
+
+  box.innerHTML = changed + reboot + yours + (acts ? `<div class="acts">${acts}</div>` : "");
+  box.classList.remove("hidden");
+  stagger(box);
+  box.scrollIntoView({ behavior: "smooth", block: "start" });
+  const buttons = $$("[data-next]", box);
+  const enable = (on) => buttons.forEach((x) => (x.disabled = !on));
+  buttons.forEach((b) => b.addEventListener("click", () => {
+    const a = b.dataset.next;
+    if (a === "later") {
+      toast(measure ? "De acuerdo. Cuando reinicies, Optimaizer se abrirá solo al minuto de entrar y medirá el después." : "De acuerdo. Los cambios se completarán la próxima vez que reinicies.");
+      return;
+    }
+    enable(false);
+    invoke(a === "measure" ? "bench_reboot_and_measure" : "reboot_now")
+      .then(() => toast("Reiniciando en 10 segundos…"))
+      .catch((e) => { toast("No se pudo reiniciar: " + e, true); enable(true); });
+  }));
 }
 
 // ───────────────────────── panel ─────────────────────────
@@ -489,42 +579,52 @@ function renderPanel() {
 
   const d = [];
   let issues = 0;
-  const item = (lvl, t, desc, act = "", counts = true) => {
+  // `w`: cuánto pesa en el rendimiento de este PC. El Panel enseña primero lo crítico y, dentro, lo que más pesa.
+  const item = (lvl, t, desc, act = "", counts = true, w = 0) => {
     if (lvl !== "good" && counts) issues++;
     const tag = { good: "OK", warn: "Mejorable", bad: "Crítico" }[lvl];
-    d.push(`<div class="diag ${lvl}"><span class="tag">${tag}</span><div><div class="t">${t}</div><div class="d">${desc}</div></div>${act ? `<div>${act}</div>` : "<div></div>"}</div>`);
+    d.push({ lvl, w, html: `<div class="diag ${lvl}"><span class="tag">${tag}</span><div><div class="t">${t}</div><div class="d">${desc}</div></div>${act ? `<div>${act}</div>` : "<div></div>"}</div>` });
   };
   const btn = (view, label) => `<button class="btn sm" data-go="${view}">${label}</button>`;
 
-  if (!s.is_admin) item("bad", "Sin permisos de administrador", "Muchos ajustes no se podrán aplicar. Cierra y abre Optimaizer con clic derecho → Ejecutar como administrador.", "", false);
-  if (s.hvci_running === true) item("warn", "Integridad de memoria (VBS/HVCI) activada", "Es lo que más FPS cuesta en Windows 11: entre 4% y 10% en juegos limitados por CPU. Desactivarla reduce la seguridad, y algunos anticheats (Valorant, FACEIT) pueden exigirla: decide tú.", btn("ajustes", "Ver ajuste"));
+  if (!s.is_admin) item("bad", "Sin permisos de administrador", "Muchos ajustes no se podrán aplicar. Cierra y abre Optimaizer con clic derecho → Ejecutar como administrador.", "", false, 100);
+  const hvciFit = fit({ id: "hvci_off" });
+  if (s.hvci_running === true && hvciFit.v === "bad") item("good", "Integridad de memoria activada, y en tu PC conviene así", esc(hvciFit.why));
+  else if (s.hvci_running === true) item("warn", "Integridad de memoria (VBS/HVCI) activada",
+    (hvciFit.v === "good" ? esc(hvciFit.why) + " " : "") + "Es lo que más FPS cuesta en Windows 11: entre 4% y 10% en juegos limitados por CPU. Desactivarla reduce la seguridad: decide tú.",
+    btn("ajustes", "Ver"), true, hvciFit.v === "good" ? 75 : 60);
   else if (s.hvci_running === false) item("good", "Integridad de memoria desactivada", "No hay penalización por VBS/HVCI.");
   const plan = (s.power_name || "").toLowerCase();
   const perfPlan = /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan);
   if (s.is_laptop) item("good", `Plan de energía: ${esc(s.power_name || "?")}`, "En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado).");
-  else item(perfPlan ? "good" : "warn", `Plan de energía: ${esc(s.power_name || "?")}`, perfPlan ? "Plan de alto rendimiento activo: la CPU no baja frecuencias." : "Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos.", perfPlan ? "" : btn("perfiles", "Optimizar"));
-  if (s.game_dvr === 1) item("warn", "Grabación en segundo plano activada", "La Game Bar puede estar capturando vídeo mientras juegas.", btn("perfiles", "Optimizar"));
-  if (s.hags !== 2) item("warn", "Programación de GPU por hardware (HAGS) desactivada", "Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia.", btn("ajustes", "Activar"));
+  else item(perfPlan ? "good" : "warn", `Plan de energía: ${esc(s.power_name || "?")}`, perfPlan ? "Plan de alto rendimiento activo: la CPU no baja frecuencias." : "Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos.", perfPlan ? "" : btn("perfiles", "Optimizar"), true, 50);
+  if (s.game_dvr === 1) item("warn", "Grabación en segundo plano activada", "La Game Bar puede estar capturando vídeo mientras juegas.", btn("perfiles", "Optimizar"), true, 20);
+  const hagsFit = fit({ id: "hags_on" });
+  if (s.hags !== 2) item("warn", "Programación de GPU por hardware (HAGS) desactivada",
+    hagsFit.v === "good" || hagsFit.v === "low" ? esc(hagsFit.why) : "Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia.",
+    btn("ajustes", "Activar"), hagsFit.v !== "low", hagsFit.v === "good" ? 65 : hagsFit.v === "low" ? 5 : 30);
   const JEDEC = [2133, 2400, 2666, 4800];
   if (s.ram_rated && s.ram_configured && s.ram_configured < s.ram_rated - 100)
-    item("bad", `Tu RAM es de ${s.ram_rated} MT/s pero funciona a ${s.ram_configured}`, `XMP/EXPO está apagado: estás perdiendo un ${Math.round((s.ram_rated / s.ram_configured - 1) * 100)}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.`, btn("bios", "Ver cómo"));
+    item("bad", `Tu RAM es de ${s.ram_rated} MT/s pero funciona a ${s.ram_configured}`, `XMP/EXPO está apagado: estás perdiendo un ${Math.round((s.ram_rated / s.ram_configured - 1) * 100)}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.`, btn("bios", "Ver cómo"), true, 90);
   else if (s.ram_rated && s.ram_configured) item("good", `RAM a su velocidad real (${s.ram_configured} MT/s)`, "XMP/EXPO activo.");
   else if (s.ram_speed && s.ram_configured && s.ram_configured < s.ram_speed - 100)
-    item("bad", `Tu RAM va a ${s.ram_configured} MHz pero soporta ${s.ram_speed} MHz`, "Activa XMP / EXPO / DOCP en la BIOS. Suele dar más FPS que cualquier ajuste de Windows.", btn("bios", "Ver cómo"));
+    item("bad", `Tu RAM va a ${s.ram_configured} MHz pero soporta ${s.ram_speed} MHz`, "Activa XMP / EXPO / DOCP en la BIOS. Suele dar más FPS que cualquier ajuste de Windows.", btn("bios", "Ver cómo"), true, 90);
   else if (JEDEC.includes(s.ram_configured))
-    item("warn", `RAM a ${s.ram_configured} MHz: probablemente sin XMP/EXPO`, `${s.ram_configured} MHz es la velocidad base estándar. Si tus módulos son más rápidos (p. ej. DDR5-6000 o DDR4-3200), activa XMP/EXPO en la BIOS: suele dar más FPS que cualquier ajuste de Windows.`, btn("bios", "Ver cómo"));
+    item("warn", `RAM a ${s.ram_configured} MHz: probablemente sin XMP/EXPO`, `${s.ram_configured} MHz es la velocidad base estándar. Si tus módulos son más rápidos (p. ej. DDR5-6000 o DDR4-3200), activa XMP/EXPO en la BIOS: suele dar más FPS que cualquier ajuste de Windows.`, btn("bios", "Ver cómo"), true, 70);
   else if (s.ram_configured) item("good", `RAM a ${s.ram_configured} MHz`, "Velocidad por encima de la base: XMP/EXPO parece activo.");
-  if (s.ram_modules === 1) item("warn", "Un solo módulo de RAM", "Con un módulo la RAM funciona en canal simple: en juegos puede costar 10–20% de FPS frente a dos módulos (dual channel).");
+  if (s.ram_modules === 1) item("warn", "Un solo módulo de RAM", "Con un módulo la RAM funciona en canal simple: en juegos puede costar 10–20% de FPS frente a dos módulos (dual channel).", "", true, 80);
   if (s.refresh_hz && s.refresh_max > s.refresh_hz + 1)
-    item("bad", `Tu pantalla va a ${s.refresh_hz} Hz pero admite ${s.refresh_max} Hz`, "Windows a veces deja el monitor a 60 Hz tras instalar drivers o cambiar el cable. Súbelo en Pantalla avanzada → Frecuencia de actualización: es la mejora de fluidez que más se nota.", `<button class="btn sm" data-run="display_settings">Cambiar</button>`);
+    item("bad", `Tu pantalla va a ${s.refresh_hz} Hz pero admite ${s.refresh_max} Hz`, "Windows a veces deja el monitor a 60 Hz tras instalar drivers o cambiar el cable. Súbelo en Pantalla avanzada → Frecuencia de actualización: es la mejora de fluidez que más se nota.", `<button class="btn sm" data-run="display_settings">Cambiar</button>`, true, 95);
   else if (s.refresh_hz >= 100) item("good", `Pantalla a ${s.refresh_hz} Hz`, "Tu monitor ya funciona a su frecuencia máxima.");
   for (const g of driverAges()) {
-    if (g.days > 180) item("warn", `Driver de ${g.short} de hace ${Math.round(g.days / 30)} meses`, "Los drivers nuevos traen mejoras de rendimiento para juegos recientes y corrigen fallos. Descárgalo solo de la web oficial.", `<button class="btn sm" data-url="${g.url}">Descargar</button>`);
+    if (g.days > 180) item("warn", `Driver de ${g.short} de hace ${Math.round(g.days / 30)} meses`, "Los drivers nuevos traen mejoras de rendimiento para juegos recientes y corrigen fallos. Descárgalo solo de la web oficial.", `<button class="btn sm" data-url="${g.url}">Descargar</button>`, true, 45);
     else item("good", `Driver de ${g.short} reciente`, `Versión ${esc(g.version)}, del ${esc(g.date)}.`);
   }
-  if (s.disk_total && s.disk_free / s.disk_total < 0.12) item("warn", "Poco espacio libre en el disco", "Menos del 12% libre puede causar tirones al cargar.", btn("limpieza", "Limpiar"));
-  if (s.disk_type === "HDD") item("warn", "Windows está en un disco duro mecánico", "Un SSD es la mejora que más se nota en tiempos de carga y tirones.");
-  $("#diag").innerHTML = d.join("");
+  if (s.disk_total && s.disk_free / s.disk_total < 0.12) item("warn", "Poco espacio libre en el disco", "Menos del 12% libre puede causar tirones al cargar.", btn("limpieza", "Limpiar"), true, 40);
+  if (s.disk_type === "HDD") item("warn", "Windows está en un disco duro mecánico", "Un SSD es la mejora que más se nota en tiempos de carga y tirones.", "", true, 55);
+  const ORDER = { bad: 0, warn: 1, good: 2 };
+  d.sort((a, b) => ORDER[a.lvl] - ORDER[b.lvl] || b.w - a.w);
+  $("#diag").innerHTML = d.map((x) => x.html).join("");
   stagger($("#diag"));
   stagger($("#hw"));
   state.diagIssues = issues;
@@ -750,7 +850,18 @@ $("#auto-game").addEventListener("change", async (e) => {
   try {
     const r = await invoke("auto_game_enable", { on });
     if (on && r && !r.autostart) toast("Activado, pero no se pudo hacer que Optimaizer se abra al encender el PC: " + (r.error || ""), true);
-    else toast(on ? "Listo: al abrir uno de tus juegos se activa solo. Optimaizer se abrirá junto al reloj cada vez que enciendas el PC." : "Modo Partida automático apagado. Optimaizer ya no se abre al encender el PC.");
+    else if (on) showResult("Modo Partida automático activado", {
+      level: "ok",
+      summary: "Desde ahora Optimaizer se encarga solo. Esto es lo que va a pasar:",
+      rows: [
+        ["Al abrir uno de tus juegos", "Se activa el Modo Partida y te avisa junto al reloj."],
+        ["Al cerrar el juego", "Todo vuelve a como estaba, también el plan de energía."],
+        ["Al encender el PC", "Optimaizer se abre junto al reloj unos segundos después de entrar en Windows, sin pedirte permiso."],
+        ["Si cierras la ventana", "Sigue junto al reloj vigilando tus juegos. Para cerrarlo del todo: clic derecho en su icono → «Salir»."],
+      ],
+      note: "Para dejar de usarlo, apaga este interruptor: también deja de abrirse al encender el PC.",
+    });
+    else toast("Modo Partida automático apagado. Optimaizer ya no se abre al encender el PC.");
   } catch (err) { toast(String(err), true); e.target.checked = !on; }
   loadAutoGame();
 });
@@ -968,7 +1079,9 @@ async function installDrivers() {
       level: ok === r.items.length ? "ok" : ok ? "warn" : "bad",
       summary: `${ok} de ${r.items.length} drivers instalados.${r.reboot ? " Reinicia el equipo para terminar." : ""}`,
       rows: r.items.map((i) => [names[i.id] || i.title, { 2: "Instalado", 3: "Instalado con avisos", 4: "Falló", 5: "Cancelado" }[i.code] || "Sin cambios"]),
-      note: r.reboot ? "Windows necesita reiniciar para usar los drivers nuevos." : "",
+      note: r.reboot
+        ? "Windows necesita reiniciar para usar los drivers nuevos: hasta entonces sigues con los anteriores. Si algo va mal después y creaste un punto de restauración, puedes volver a él desde Respaldo."
+        : ok ? "Ya están funcionando: no hace falta reiniciar." : "",
     });
     state.drivers = null;
     $("#drv-scan").click();
