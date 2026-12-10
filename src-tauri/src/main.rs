@@ -11,6 +11,7 @@ mod cleaner;
 mod game;
 mod live;
 mod presentmon;
+mod ram;
 mod ps;
 mod startup;
 mod system;
@@ -151,7 +152,27 @@ async fn list_persistent_priorities() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn purge_memory() -> Result<u64, String> {
-    bg(win::purge_standby_list).await?
+    bg(ram::purge).await?
+}
+
+#[tauri::command]
+fn ram_status() -> Value {
+    ram::status()
+}
+
+#[tauri::command]
+async fn ram_top() -> Result<Value, String> {
+    bg(ram::top).await
+}
+
+#[tauri::command]
+async fn ram_close(name: String) -> Result<(), String> {
+    bg(move || ram::close(&name)).await?
+}
+
+#[tauri::command]
+fn ram_auto_set(on: bool) -> Result<(), String> {
+    ram::set_auto(on)
 }
 
 #[tauri::command]
@@ -536,6 +557,10 @@ fn main() {
             list_persistent_priorities,
             purge_memory,
             memory_status,
+            ram_status,
+            ram_top,
+            ram_close,
+            ram_auto_set,
             game_mode_start,
             game_mode_stop,
             auto_game_status,
@@ -581,6 +606,7 @@ fn main() {
         .setup(|app| {
             // Si el Modo Partida quedó a medias la última vez, devuelve el plan de energía original.
             std::thread::spawn(game::restore_leftover_plan);
+            std::thread::spawn(ram::watch); // vacía la RAM en espera mientras juegas, si lo activaste
             use tauri::Manager;
             // Abierto por la tarea de inicio: sin ventana, solo el icono junto al reloj.
             let from_task = std::env::args().any(|a| a == auto::TRAY_ARG);

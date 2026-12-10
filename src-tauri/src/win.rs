@@ -133,6 +133,44 @@ extern "system" {
 #[link(name = "ntdll")]
 extern "system" {
     fn NtSetSystemInformation(class: i32, info: *mut c_void, len: u32) -> i32;
+    fn NtQuerySystemInformation(class: i32, info: *mut c_void, len: u32, ret_len: *mut u32) -> i32;
+}
+
+/// SYSTEM_MEMORY_LIST_INFORMATION (clase 80): las listas de páginas de la RAM, como las muestra RAMMap.
+#[repr(C)]
+#[derive(Default)]
+struct MemoryLists {
+    zero: usize,
+    free: usize,
+    modified: usize,
+    modified_no_write: usize,
+    bad: usize,
+    standby_by_priority: [usize; 8],
+    repurposed_by_priority: [usize; 8],
+    modified_page_file: usize,
+}
+
+/// Bytes en espera (standby: caché que Windows suelta al instante si hace falta), libres de verdad y modificados.
+/// `None` sin permisos de administrador.
+pub fn memory_lists() -> Option<(u64, u64, u64)> {
+    const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 80;
+    const PAGE: u64 = 4096;
+    let _ = enable_privilege("SeProfileSingleProcessPrivilege");
+    let mut m = MemoryLists::default();
+    let mut ret = 0u32;
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SYSTEM_MEMORY_LIST_INFORMATION,
+            &mut m as *mut MemoryLists as *mut c_void,
+            std::mem::size_of::<MemoryLists>() as u32,
+            &mut ret,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let standby: usize = m.standby_by_priority.iter().sum();
+    Some((standby as u64 * PAGE, (m.zero + m.free) as u64 * PAGE, (m.modified + m.modified_no_write) as u64 * PAGE))
 }
 
 #[link(name = "shell32")]

@@ -103,25 +103,23 @@
     </div>
     <nav>
       <div class="nav-glider" id="nav-glider"></div>
+      <!-- Ocho pestañas; las que juntan varias partes (Optimizar, Limpieza, Hardware) las muestran como sub-pestañas (app.js: SUBNAV) -->
       <div class="nav-label">Principal</div>
-      <button class="nav active" data-view="panel"><svg class="i"><use href="#i-home" /></svg>Panel</button>
-      <button class="nav" data-view="mediciones"><svg class="i"><use href="#i-pulse" /></svg>Mediciones</button>
-      <button class="nav" data-view="perfiles"><svg class="i"><use href="#i-gauge" /></svg>Optimizar</button>
-      <button class="nav" data-view="juego"><svg class="i"><use href="#i-pad" /></svg>Modo Partida</button>
-      <div class="nav-label">Ajustar</div>
-      <button class="nav" data-view="ajustes"><svg class="i"><use href="#i-sliders" /></svg>Ajustes</button>
-      <button class="nav" data-view="limpieza"><svg class="i"><use href="#i-trash" /></svg>Limpieza</button>
-      <button class="nav" data-view="inicio"><svg class="i"><use href="#i-power" /></svg>Inicio de Windows</button>
-      <button class="nav" data-view="apps"><svg class="i"><use href="#i-box" /></svg>Apps preinstaladas</button>
-      <button class="nav" data-view="drivers"><svg class="i"><use href="#i-chip" /></svg>Drivers</button>
-      <button class="nav" data-view="bios"><svg class="i"><use href="#i-board" /></svg>BIOS y RAM</button>
-      <button class="nav" data-view="herramientas"><svg class="i"><use href="#i-wrench" /></svg>Herramientas</button>
-      <div class="nav-label">Comunidad</div>
-      <button class="nav" data-view="rycerz"><span class="i-team" aria-hidden="true"></span>Rycerz eSports</button>
-      <div class="nav-label">Seguridad</div>
-      <button class="nav" data-view="respaldo"><svg class="i"><use href="#i-undo" /></svg>Respaldo</button>
-      <button class="nav" data-view="acerca"><svg class="i"><use href="#i-info" /></svg>Acerca de</button>
+      <button class="nav active" data-view="panel" data-group="panel"><svg class="i"><use href="#i-home" /></svg>Panel</button>
+      <button class="nav" data-view="perfiles" data-group="optimizar"><svg class="i"><use href="#i-gauge" /></svg>Optimizar</button>
+      <button class="nav" data-view="juego" data-group="juego"><svg class="i"><use href="#i-pad" /></svg>Modo Partida</button>
+      <button class="nav" data-view="ram" data-group="ram"><svg class="i"><use href="#i-ram" /></svg>RAM</button>
+      <div class="nav-label">Mantenimiento</div>
+      <button class="nav" data-view="limpieza" data-group="limpieza"><svg class="i"><use href="#i-trash" /></svg>Limpieza</button>
+      <button class="nav" data-view="drivers" data-group="hardware"><svg class="i"><use href="#i-chip" /></svg>Hardware</button>
+      <div class="nav-label">Tu PC</div>
+      <button class="nav" data-view="mediciones" data-group="mediciones"><svg class="i"><use href="#i-pulse" /></svg>Mediciones</button>
+      <button class="nav" data-view="respaldo" data-group="respaldo"><svg class="i"><use href="#i-undo" /></svg>Respaldo</button>
     </nav>
+    <div class="foot-links">
+      <button class="foot-link" data-go="rycerz"><span class="i-team" aria-hidden="true"></span>Rycerz eSports</button>
+      <button class="foot-link" data-go="acerca"><svg class="i"><use href="#i-cog" /></svg>Acerca de</button>
+    </div>
     <div class="sidebar-foot" id="admin-state">…</div>
   </aside>
 
@@ -138,6 +136,7 @@
 
     <div class="content">
       <div id="banner" class="banner hidden"></div>
+      <div id="subnav" class="tabs subnav hidden" role="tablist"></div>
 
       <!-- PANEL -->
       <section id="view-panel" class="view active">
@@ -151,7 +150,6 @@
             <p class="lead" id="hero-lead">Optimaizer revisa tu hardware y tu Windows para decirte qué te está quitando FPS. Nada cambia sin tu permiso y todo se puede deshacer.</p>
             <div class="hero-actions">
               <button class="btn primary big" id="hero-optimize"><svg class="i"><use href="#i-bolt" /></svg>Optimizar ahora</button>
-              <button class="btn" data-go="juego"><svg class="i"><use href="#i-pad" /></svg>Modo Partida</button>
             </div>
             <div class="hero-meta">
               <div><b id="m-on">–</b>ajustes activos</div>
@@ -240,23 +238,14 @@
             <button class="btn sm" id="gm-hide" hidden><svg class="i"><use href="#i-layers" /></svg>Seguir en segundo plano</button>
             <ul id="gm-steps" class="steps"></ul>
           </div>
-          <div class="card">
-            <h3>Memoria RAM</h3>
-            <p class="muted small" style="margin:0">Windows guarda datos "en espera" en la RAM. Si tienes poca memoria, liberarla puede quitar tirones tras horas de uso.</p>
-            <div class="meter"><div id="ram-bar"></div></div>
-            <div id="ram-text" class="muted small"></div>
-            <div class="row gap" style="margin-top:14px">
-              <button class="btn" id="purge-btn">Liberar RAM en espera</button>
-              <button class="btn" id="dns-btn2">Vaciar caché DNS</button>
+          <div class="card" id="auto-card">
+            <div class="share-row" style="margin:0">
+              <div><b>Activar solo al abrir uno de tus juegos</b><span class="muted">Optimaizer se abre junto al reloj al encender el PC y, cuando abres uno de tus juegos, activa el Modo Partida. Al cerrarlo, todo vuelve a como estaba. Tus juegos son los que marcas abajo con <b>⭐ Siempre alta</b> o <b>GPU dedicada</b>.</span></div>
+              <label class="switch"><input type="checkbox" id="auto-game" /><span></span></label>
             </div>
+            <div id="auto-games" class="chips" style="margin-top:12px"></div>
+            <div class="row gap between" style="margin-top:14px"><span class="muted small">¿Te queda poca RAM mientras juegas? Puede liberarse sola.</span><button class="btn sm" data-go="ram">Ir a RAM</button></div>
           </div>
-        </div>
-        <div class="card" id="auto-card">
-          <div class="share-row" style="margin:0">
-            <div><b>Activar solo al abrir uno de tus juegos</b><span class="muted">Optimaizer se abre junto al reloj al encender el PC y, cuando abres uno de tus juegos, activa el Modo Partida. Al cerrarlo, todo vuelve a como estaba. Tus juegos son los que marcas abajo con <b>⭐ Siempre alta</b> o <b>GPU dedicada</b>.</span></div>
-            <label class="switch"><input type="checkbox" id="auto-game" /><span></span></label>
-          </div>
-          <div id="auto-games" class="chips" style="margin-top:12px"></div>
         </div>
         <div class="row between"><h2 style="flex:1">Programas abiertos</h2><button class="btn sm" id="proc-refresh">Actualizar</button></div>
         <p class="muted small" style="margin-top:-4px"><b>⭐ Siempre alta</b>: Windows abrirá ese juego con prioridad de CPU alta cada vez. <b>GPU dedicada</b>: obliga a usar la tarjeta gráfica potente (útil en portátiles y PCs con gráfica integrada).</p>
@@ -265,6 +254,40 @@
         <div id="persist-list" class="chips"></div>
         <h2>Juegos forzados a la GPU dedicada</h2>
         <div id="gpu-list" class="chips"></div>
+      </section>
+
+      <!-- RAM -->
+      <section id="view-ram" class="view">
+        <div class="view-head">
+          <div>
+            <h1>Optimizador de <em>RAM</em></h1>
+            <p class="lead">Qué está usando tu memoria y cuánta guarda Windows «en espera». Optimaizer solo vacía esa lista en espera, igual que ISLC: nunca vacía la memoria de tus programas, porque eso da más tirones, no menos.</p>
+          </div>
+          <button class="btn" id="ram-refresh"><svg class="i"><use href="#i-refresh" /></svg>Actualizar</button>
+        </div>
+        <div class="card ram-card">
+          <div id="ram-stats" class="ram-stats"></div>
+          <div class="ram-split" id="ram-split"></div>
+          <div class="ram-legend" id="ram-legend"></div>
+        </div>
+        <div class="grid cols2">
+          <div class="card">
+            <h3>Liberar RAM en espera</h3>
+            <p class="muted small" style="margin:0 0 12px">Sirve si te queda poca RAM libre y notas tirones tras horas de uso. Si te sobra RAM, no cambia nada: Windows ya la suelta sola cuando un programa la pide.</p>
+            <div class="row gap between"><span id="ram-purge-info" class="muted small"></span><button class="btn primary" id="purge-btn">Liberar ahora</button></div>
+          </div>
+          <div class="card">
+            <div class="share-row" style="margin:0">
+              <div><b>Automático mientras juegas</b><span class="muted" id="ram-auto-txt">Con el Modo Partida activo, si quedan menos de 1 GB libres y hay más de 1 GB en espera, la vacía sola. Como mucho una vez por minuto.</span></div>
+              <label class="switch"><input type="checkbox" id="ram-auto" /><span></span></label>
+            </div>
+          </div>
+        </div>
+        <h2>Qué está usando tu RAM</h2>
+        <p class="sect-sub">Los programas que más memoria ocupan ahora mismo. Cerrar los que no uses mientras juegas es lo que de verdad libera RAM.</p>
+        <div id="ram-top" class="stack"></div>
+        <h2>Velocidad de tu RAM</h2>
+        <div id="ram-speed"></div>
       </section>
 
       <!-- AJUSTES -->
@@ -291,7 +314,6 @@
         <div class="card bigstat spin-border">
           <div><div class="num" id="clean-total">–</div><div class="cap">seleccionado para limpiar</div></div>
           <div class="acts">
-            <button class="btn" id="dns-btn">Vaciar caché DNS</button>
             <button class="btn" id="scan-btn">Analizar de nuevo</button>
             <button class="btn primary" id="clean-btn" disabled><svg class="i"><use href="#i-trash" /></svg>Limpiar</button>
           </div>
@@ -416,11 +438,6 @@
           </div>
         </div>
         <div id="applied-list" class="stack"></div>
-        <h2>¿Cómo saber si ganaste FPS?</h2>
-        <div class="card row gap between">
-          <span class="muted">Optimaizer lo mide por ti, sin descargar nada: en <b>Mediciones</b> tienes la prueba de antes y después y la de FPS en tus juegos, paso a paso.</span>
-          <button class="btn sm" data-go="mediciones">Ir a Mediciones</button>
-        </div>
       </section>
 
       <!-- ACERCA -->

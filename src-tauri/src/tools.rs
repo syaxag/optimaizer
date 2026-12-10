@@ -177,6 +177,20 @@ pub const TOOLS: &[Tool] = &[
         admin: true,
     },
     Tool {
+        id: "dns_flush",
+        group: "mant",
+        name: "Vaciar caché DNS",
+        name_en: "Clear DNS cache",
+        what: "Borra las direcciones de webs y servidores que Windows tiene guardadas; las vuelve a pedir al conectarse.",
+        what_en: "Deletes the website and server addresses Windows has stored; it asks for them again when connecting.",
+        when: "Si una web o un juego no conecta después de cambiar de DNS o de router.",
+        when_en: "If a website or game won't connect after changing DNS or router.",
+        duration: "Al instante",
+        duration_en: "Instant",
+        reboot: false,
+        admin: false,
+    },
+    Tool {
         id: "net_reset",
         group: "rep",
         name: "Reiniciar la red",
@@ -327,6 +341,7 @@ fn run_simple(id: &str) -> Result<String, String> {
                 Ok(tr!("Imagen de Windows reparada. Ahora ejecuta 'Reparar archivos de Windows (SFC)'.", "Windows image repaired. Now run 'Repair Windows files (SFC)'.").into())
             } else { Err(ps::last_lines(&out, 2)) }
         }),
+        "dns_flush" => crate::cleaner::flush_dns(),
         "net_reset" => {
             run_timed("netsh.exe", &["winsock", "reset"], 2)?;
             let _ = run_timed("netsh.exe", &["int", "ip", "reset"], 2);

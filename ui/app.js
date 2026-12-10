@@ -116,15 +116,28 @@ function ask(title, body, okLabel = T("Continuar"), danger = false, cancelLabel 
 const LOADERS = {
   mediciones: () => { renderBench(); loadFpsGame(); },
   limpieza: () => state.scan.length ? renderClean() : scan(),
-  inicio: loadStartup, juego: loadGame, respaldo: loadApplied, ajustes: renderTweaks,
+  inicio: loadStartup, juego: loadGame, respaldo: loadApplied, ajustes: renderTweaks, ram: loadRam,
   apps: loadBloat, herramientas: loadTools, rycerz: loadRycerz, drivers: loadDrivers, bios: loadBios,
 };
+/** Pestañas del menú que juntan varias partes: se ven como sub-pestañas arriba de la vista. */
+const SUBNAV = {
+  optimizar: [["perfiles", T("Perfiles"), "gauge"], ["ajustes", T("Uno por uno"), "sliders"]],
+  limpieza: [["limpieza", T("Basura"), "trash"], ["inicio", T("Inicio de Windows"), "power"], ["apps", T("Apps preinstaladas"), "box"]],
+  hardware: [["drivers", T("Drivers"), "chip"], ["bios", T("BIOS"), "board"], ["herramientas", T("Herramientas"), "wrench"]],
+};
+const groupOf = (view) => Object.keys(SUBNAV).find((g) => SUBNAV[g].some(([v]) => v === view)) || view;
 function go(view) {
   const swap = () => {
-    $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
+    const grp = groupOf(view), sub = SUBNAV[grp];
+    $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.group === grp));
+    $$(".foot-link").forEach((x) => x.classList.toggle("active", x.dataset.go === view));
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
+    const sn = $("#subnav");
+    sn.classList.toggle("hidden", !sub);
+    sn.innerHTML = sub ? sub.map(([v, name, ic]) => `<button class="tab ${v === view ? "active" : ""}" role="tab" aria-selected="${v === view}" data-go="${v}">${icon(ic)} ${name}</button>`).join("") : "";
     $(".content").scrollTop = 0;
-    $("#crumb").textContent = $(`.nav[data-view="${view}"]`)?.textContent.trim() || "";
+    const top = ($(`.nav[data-group="${grp}"]`) || $(`.foot-link[data-go="${view}"]`))?.textContent.trim() || "";
+    $("#crumb").textContent = top; // la sub-pestaña ya se ve marcada justo debajo
     document.body.classList.toggle("team", view === "rycerz"); // colores de Rycerz eSports en su sección
     moveGlider();
     LOADERS[view]?.();
@@ -136,6 +149,7 @@ function go(view) {
 /** Barra luminosa que se desliza hasta el botón activo del menú. */
 function moveGlider() {
   const a = $(".nav.active"), g = $("#nav-glider");
+  g?.classList.toggle("off", !a); // Rycerz eSports y Acerca de no están en el menú principal
   if (!a || !g) return;
   g.style.transform = `translateY(${a.offsetTop}px)`;
   g.style.height = a.offsetHeight + "px";
@@ -639,15 +653,8 @@ function renderPanel() {
   if (s.hags !== 2) item("warn", T("Programación de GPU por hardware (HAGS) desactivada"),
     hagsFit.v === "good" || hagsFit.v === "low" ? esc(hagsFit.why) : T("Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia."),
     btn("ajustes", T("Activar")), hagsFit.v !== "low", hagsFit.v === "good" ? 65 : hagsFit.v === "low" ? 5 : 30);
-  const JEDEC = [2133, 2400, 2666, 4800];
-  if (s.ram_rated && s.ram_configured && s.ram_configured < s.ram_rated - 100)
-    item("bad", T("Tu RAM es de {rated} MT/s pero funciona a {now}", { rated: s.ram_rated, now: s.ram_configured }), T("XMP/EXPO está apagado: estás perdiendo un {pct}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.", { pct: Math.round((s.ram_rated / s.ram_configured - 1) * 100) }), btn("bios", T("Ver cómo")), true, 90);
-  else if (s.ram_rated && s.ram_configured) item("good", T("RAM a su velocidad real ({now} MT/s)", { now: s.ram_configured }), T("XMP/EXPO activo."));
-  else if (s.ram_speed && s.ram_configured && s.ram_configured < s.ram_speed - 100)
-    item("bad", T("Tu RAM va a {now} MHz pero soporta {max} MHz", { now: s.ram_configured, max: s.ram_speed }), T("Activa XMP / EXPO / DOCP en la BIOS. Suele dar más FPS que cualquier ajuste de Windows."), btn("bios", T("Ver cómo")), true, 90);
-  else if (JEDEC.includes(s.ram_configured))
-    item("warn", T("RAM a {now} MHz: probablemente sin XMP/EXPO", { now: s.ram_configured }), T("{now} MHz es la velocidad base estándar. Si tus módulos son más rápidos (p. ej. DDR5-6000 o DDR4-3200), activa XMP/EXPO en la BIOS: suele dar más FPS que cualquier ajuste de Windows.", { now: s.ram_configured }), btn("bios", T("Ver cómo")), true, 70);
-  else if (s.ram_configured) item("good", T("RAM a {now} MHz", { now: s.ram_configured }), T("Velocidad por encima de la base: XMP/EXPO parece activo."));
+  const rs = ramSpeedCheck(s);
+  if (rs) item(rs.lvl, rs.t, rs.d, rs.act, true, rs.w);
   if (s.ram_modules === 1) item("warn", T("Un solo módulo de RAM"), T("Con un módulo la RAM funciona en canal simple: en juegos puede costar 10–20% de FPS frente a dos módulos (dual channel)."), "", true, 80);
   if (s.refresh_hz && s.refresh_max > s.refresh_hz + 1)
     item("bad", T("Tu pantalla va a {now} Hz pero admite {max} Hz", { now: s.refresh_hz, max: s.refresh_max }), T("Windows a veces deja el monitor a 60 Hz tras instalar drivers o cambiar el cable. Súbelo en Pantalla avanzada → Frecuencia de actualización: es la mejora de fluidez que más se nota."), `<button class="btn sm" data-run="display_settings">${T("Cambiar")}</button>`, true, 95);
@@ -772,9 +779,6 @@ $("#clean-btn").addEventListener("click", async () => {
   state.scan = await invoke("scan_junk");
   renderClean(Object.fromEntries(res.map((r) => [r.id, r])));
 });
-const flushDns = async () => { try { toast(await invoke("flush_dns")); } catch (e) { toast(String(e), true); } };
-$("#dns-btn").addEventListener("click", flushDns);
-$("#dns-btn2").addEventListener("click", flushDns);
 
 // ───────────────────────── inicio de Windows ─────────────────────────
 async function loadStartup() {
@@ -800,17 +804,98 @@ $("#startup-refresh").addEventListener("click", loadStartup);
 
 // ───────────────────────── modo partida ─────────────────────────
 async function loadGame() {
-  updateRam();
   loadProcs();
   loadPersistent();
   loadGpuPrefs();
   loadAutoGame();
 }
-async function updateRam() {
-  const m = await invoke("memory_status");
-  setBar($("#ram-bar"), m.load);
-  $("#ram-text").textContent = T("{pct}% en uso · {free} libres de {total}", { pct: m.load, free: fmtBytes(m.avail), total: fmtBytes(m.total) });
+/** Tras activar o apagar el Modo Partida la RAM cambia: si su vista está abierta, se repinta. */
+function updateRam() {
+  if ($("#view-ram")?.classList.contains("active")) renderRamStatus();
 }
+
+// ───────────────────────── RAM ─────────────────────────
+/** Velocidad de la RAM frente a la de sus módulos (XMP/EXPO). La usan el Panel y la vista RAM. */
+function ramSpeedCheck(s) {
+  const JEDEC = [2133, 2400, 2666, 4800];
+  const how = `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>`;
+  if (s.ram_rated && s.ram_configured && s.ram_configured < s.ram_rated - 100)
+    return { lvl: "bad", w: 90, act: how, t: T("Tu RAM es de {rated} MT/s pero funciona a {now}", { rated: s.ram_rated, now: s.ram_configured }), d: T("XMP/EXPO está apagado: estás perdiendo un {pct}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.", { pct: Math.round((s.ram_rated / s.ram_configured - 1) * 100) }) };
+  if (s.ram_rated && s.ram_configured) return { lvl: "good", t: T("RAM a su velocidad real ({now} MT/s)", { now: s.ram_configured }), d: T("XMP/EXPO activo.") };
+  if (s.ram_speed && s.ram_configured && s.ram_configured < s.ram_speed - 100)
+    return { lvl: "bad", w: 90, act: how, t: T("Tu RAM va a {now} MHz pero soporta {max} MHz", { now: s.ram_configured, max: s.ram_speed }), d: T("Activa XMP / EXPO / DOCP en la BIOS. Suele dar más FPS que cualquier ajuste de Windows.") };
+  if (JEDEC.includes(s.ram_configured))
+    return { lvl: "warn", w: 70, act: how, t: T("RAM a {now} MHz: probablemente sin XMP/EXPO", { now: s.ram_configured }), d: T("{now} MHz es la velocidad base estándar. Si tus módulos son más rápidos (p. ej. DDR5-6000 o DDR4-3200), activa XMP/EXPO en la BIOS: suele dar más FPS que cualquier ajuste de Windows.", { now: s.ram_configured }) };
+  if (s.ram_configured) return { lvl: "good", t: T("RAM a {now} MHz", { now: s.ram_configured }), d: T("Velocidad por encima de la base: XMP/EXPO parece activo.") };
+  return null;
+}
+function loadRam() {
+  renderRamStatus();
+  loadRamTop();
+  renderRamSpeed();
+}
+async function renderRamStatus() {
+  let m;
+  try { m = await invoke("ram_status"); } catch { return; }
+  const used = m.total - m.avail, lists = m.standby != null;
+  const stat = (k, v, sub) => `<div><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  $("#ram-stats").innerHTML = stat(T("En uso"), fmtBytes(used), T("{pct}% de {total}", { pct: m.load, total: fmtBytes(m.total) }))
+    + stat(T("En espera"), lists ? fmtBytes(m.standby) : "–", lists ? T("Caché que Windows suelta al instante si hace falta") : T("Se ve con permisos de administrador"))
+    + stat(T("Libre"), fmtBytes(lists ? m.free : m.avail), lists ? T("Sin usar de verdad") : T("Disponible (incluye la que está en espera)"));
+  const parts = lists
+    ? [["u", used - (m.modified || 0), T("En uso")], ["m", m.modified || 0, T("Modificada")], ["sb", m.standby, T("En espera")], ["f", m.free, T("Libre")]]
+    : [["u", used, T("En uso")], ["f", m.avail, T("Disponible")]];
+  $("#ram-split").innerHTML = parts.map(([c, v]) => `<div class="${c}" style="flex-grow:${Math.max(0, v)}"></div>`).join("");
+  $("#ram-legend").innerHTML = parts.map(([c, v, n]) => `<span class="${c}">${n} · ${fmtBytes(Math.max(0, v))}</span>`).join("");
+  $("#ram-auto").checked = !!m.auto;
+  $("#ram-auto").disabled = !lists;
+  $("#ram-purge-info").textContent = m.purges
+    ? T("Liberada {n} veces en esta sesión · la última, {size}", { n: m.purges, size: fmtBytes(m.last_freed) })
+    : lists && m.free < 1024 ** 3 && m.standby > 1024 ** 3 ? T("Te queda poca RAM libre: liberarla puede ayudar.") : "";
+  $("#ram-auto-txt").textContent = !lists ? T("Necesita permisos de administrador para leer la RAM en espera.")
+    : m.auto && m.game ? T("Vigilando: el Modo Partida está activo.") + " " + T("Con el Modo Partida activo, si quedan menos de 1 GB libres y hay más de 1 GB en espera, la vacía sola. Como mucho una vez por minuto.")
+    : T("Con el Modo Partida activo, si quedan menos de 1 GB libres y hay más de 1 GB en espera, la vacía sola. Como mucho una vez por minuto.");
+}
+async function loadRamTop() {
+  $("#ram-top").innerHTML = loading(T("Mirando qué usa tu RAM…"));
+  let list = [];
+  try { list = await invoke("ram_top"); } catch {}
+  const MB = 1024 * 1024;
+  $("#ram-top").innerHTML = list.length ? list.map((p) => `
+    <div class="proc">
+      <div class="pic">${esc((p.name || "?")[0])}</div>
+      <div style="min-width:0"><div class="pn">${esc(p.desc || p.name)}</div><div class="pt">${esc(p.title || (p.desc ? p.name + ".exe" : ""))}</div></div>
+      <span class="badge">${fmtBytes(p.mb * MB)}${p.count > 1 ? " · " + T("{n} procesos", { n: p.count }) : ""}</span>
+      <div class="row gap">${p.closable ? `<button class="btn sm danger" data-ramclose="${esc(p.name)}" data-label="${esc(p.desc || p.name)}">${T("Cerrar")}</button>` : `<span class="muted small">${T("En segundo plano")}</span>`}</div>
+    </div>`).join("") : `<p class="muted">${T("No se pudo leer la lista de programas.")}</p>`;
+  stagger($("#ram-top"));
+}
+function renderRamSpeed() {
+  const s = state.sys || {}, r = ramSpeedCheck(s);
+  const modules = s.ram_modules ? T("{n} módulos · {total}", { n: s.ram_modules, total: fmtBytes(s.ram_total) }) : fmtBytes(s.ram_total);
+  $("#ram-speed").innerHTML = r
+    ? `<div class="diag ${r.lvl}"><span class="tag">${{ good: "OK", warn: T("Mejorable"), bad: T("Crítico") }[r.lvl]}</span><div><div class="t">${r.t}</div><div class="d">${r.d} · ${esc(modules)}</div></div><div>${r.act || ""}</div></div>`
+    : `<p class="muted">${T("Windows no informa de la velocidad de tu RAM.")}</p>`;
+}
+$("#ram-refresh").addEventListener("click", loadRam);
+$("#ram-auto").addEventListener("change", async (e) => {
+  try {
+    await invoke("ram_auto_set", { on: e.target.checked });
+    toast(e.target.checked ? T("La RAM en espera se liberará sola mientras juegas, si te queda poca.") : T("Liberación automática desactivada."));
+  } catch (err) { e.target.checked = !e.target.checked; toast(String(err), true); }
+  renderRamStatus();
+});
+$("#ram-top").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-ramclose]");
+  if (!b) return;
+  if (!(await ask(T("¿Cerrar {name}?", { name: b.dataset.label }), T("Se le pide que se cierre, como al pulsar la X: si tienes algo sin guardar, te lo preguntará."), T("Cerrar"), true))) return;
+  b.disabled = true;
+  try { await invoke("ram_close", { name: b.dataset.ramclose }); toast(T("{name} cerrado", { name: b.dataset.label })); }
+  catch (err) { toast(String(err), true); }
+  setTimeout(() => { loadRamTop(); renderRamStatus(); }, 1500);
+});
+// En vivo mientras la vista está abierta.
+setInterval(() => { if (!document.hidden && $("#view-ram")?.classList.contains("active")) renderRamStatus(); }, 3000);
 async function loadProcs() {
   $("#proc-list").innerHTML = loading(T("Buscando ventanas abiertas…"));
   const procs = await invoke("list_game_processes");
@@ -916,7 +1001,7 @@ window.__TAURI__?.event?.listen("game-mode-auto", (e) => {
 $("#proc-refresh").addEventListener("click", loadProcs);
 $("#purge-btn").addEventListener("click", async () => {
   try { const b = await invoke("purge_memory"); toast(T("Liberados {size} de RAM en espera", { size: fmtBytes(b) })); } catch (e) { toast(String(e), true); }
-  updateRam();
+  renderRamStatus();
 });
 $("#gm-toggle").addEventListener("click", async () => {
   const btn = $("#gm-toggle");
@@ -2000,6 +2085,10 @@ async function mockInvoke(cmd, args) {
     clean_junk: (a) => a.ids.map((id) => ({ id, freed: 300e6, remaining: id === "browsers" ? 120e6 : 0, note: id === "browsers" ? "Chrome está abierto y usa estos archivos. Ciérralo y vuelve a limpiar." : "" })),
     list_startup: () => [{ id: "a|Discord", name: "Discord", command: "C:\\Users\\demo\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe", source: "Registro", scope: "Usuario", enabled: true }],
     memory_status: () => ({ total: 17179869184, avail: 8e9, load: 54 }),
+    ram_status: () => ({ total: 17179869184, avail: 8e9, load: 54, standby: 5.6e9, free: 2.4e9, modified: 3e8, auto: !!MOCK_BENCH.ramAuto, game: false, purges: 0, last_freed: 0 }),
+    ram_top: () => [{ name: "chrome", desc: "Google Chrome", mb: 2150, count: 23, window: true, closable: true, title: "YouTube - Google Chrome" }, { name: "Discord", desc: "Discord", mb: 780, count: 6, window: true, closable: true, title: "#general" }, { name: "MsMpEng", desc: "Antimalware Service Executable", mb: 320, count: 1, window: false, title: "" }],
+    ram_close: () => null,
+    ram_auto_set: () => { MOCK_BENCH.ramAuto = args.on; },
     bench_focus: () => {},
     live_stats: () => ({ cpu: 3 + Math.random() * 9, ram: 52 + Math.random() * 4 }),
     list_game_processes: () => [{ Id: 1234, ProcessName: "cs2", MainWindowTitle: "Counter-Strike 2", Path: "C:\\Games\\cs2.exe", MemMB: 2900, Priority: "Normal" }],

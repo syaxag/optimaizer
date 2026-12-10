@@ -109,7 +109,7 @@ pub fn start(pid: Option<u32>) -> Value {
         }
     }
 
-    match win::purge_standby_list() {
+    match crate::ram::purge() {
         Ok(b) => steps.push(tr!("RAM en espera liberada: {} MB", "Standby RAM freed: {} MB", b / 1_048_576)),
         Err(e) => steps.push(trf!("No se pudo liberar RAM en espera: {e}", "Couldn't free standby RAM: {e}")),
     }
