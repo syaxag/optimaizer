@@ -226,7 +226,7 @@
       <section id="view-juego" class="view">
         <div class="view-head"><div>
           <h1>Modo <em>Partida</em></h1>
-          <p class="lead">Un impulso temporal mientras juegas. Al pulsar "Restaurar" todo vuelve a como estaba.</p>
+          <p class="lead">Un impulso temporal mientras juegas. Al pulsar BOOST otra vez, o al cerrar el juego si es automático, todo vuelve a como estaba.</p>
         </div></div>
         <div class="howto">
           <div><span class="n">1</span><span><b>Abre tu juego</b>Y vuelve aquí (Alt+Tab).</span></div>
@@ -445,6 +445,10 @@
           <div class="share-row">
             <div><b>Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports</b><span class="muted">Se envía tu hardware (CPU, GPU, RAM, Windows), las mediciones, qué ajustes aplicaste y, si alguno falla, el nombre del ajuste y el error que dio Windows. Sirve para saber qué ajustes funcionan de verdad y para arreglar fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos.</span><span class="muted" id="share-note" hidden>Ahora mismo solo compartes tu hardware y las mediciones. Apaga y vuelve a encender el interruptor para compartir también los ajustes y los fallos.</span></div>
             <label class="switch"><input type="checkbox" id="share-bench" /><span></span></label>
+          </div>
+          <div class="share-row">
+            <div><b>Reducir animaciones</b><span class="muted">Quita los movimientos y fundidos de la interfaz. Si en Windows tienes desactivadas las animaciones, Optimaizer ya las quita solo.</span></div>
+            <label class="switch"><input type="checkbox" id="reduce-motion" /><span></span></label>
           </div>
           <p><b>Qué esperar de verdad:</b> en un PC de escritorio ya limpio la mejora típica es de 3–10% de FPS, casi toda por desactivar la Integridad de memoria (VBS/HVCI) y usar un plan de energía de alto rendimiento. Se puede llegar a 10–15% en portátiles y PCs de marca que traen VBS activado, plan "Equilibrado", grabación en segundo plano y muchos programas al inicio. Lo que más FPS da suele estar en la <b>BIOS</b>: activa XMP/EXPO (velocidad de RAM) y Resizable BAR.</p>
           <p><b>Lo que NO hacemos</b> porque es placebo o dañino: desactivar el archivo de paginación, <code>bcdedit useplatformclock</code>, "tweaks" de TCP/Nagle, borrar Prefetch, desactivar mitigaciones de Spectre/Meltdown.</p>

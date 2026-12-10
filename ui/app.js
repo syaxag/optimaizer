@@ -9,6 +9,16 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const icon = (id) => `<svg class="i"><use href="#i-${id}" /></svg>`;
 const loading = (msg) => `<div class="card loading-card"><span class="loader"></span>${msg}</div>`;
 /** Marca los hijos de un contenedor para que entren escalonados. */
+// «Reducir animaciones»: el interruptor de Acerca de o el ajuste de Windows.
+const MOTION_KEY = "optimaizer.motion";
+try { if (localStorage.getItem(MOTION_KEY) === "reduce") document.documentElement.classList.add("reduce"); } catch {}
+function motionOK() {
+  return !document.documentElement.classList.contains("reduce") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+/** Barra de progreso: se escala en vez de cambiar de anchura. */
+function setBar(el, pct) {
+  if (el) el.style.transform = `scaleX(${Math.max(0, Math.min(100, pct)) / 100})`;
+}
 function stagger(el) {
   el.classList.add("stagger");
   [...el.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 14)));
@@ -104,7 +114,7 @@ function go(view) {
     LOADERS[view]?.();
   };
   // Transición nativa del motor (fundido suave entre vistas) si está disponible.
-  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(swap);
+  if (document.startViewTransition && motionOK()) document.startViewTransition(swap);
   else swap();
 }
 /** Barra luminosa que se desliza hasta el botón activo del menú. */
@@ -309,7 +319,7 @@ function selectProfile(lvl, keep = false) {
   if (keep) return;
   $("#pp-log").classList.add("hidden");
   $("#pp-next").classList.add("hidden");
-  $("#profile-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#profile-preview").scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
 }
 
 function cleanTargetsFor(lvl) {
@@ -354,7 +364,11 @@ $("#pp-apply").addEventListener("click", async () => {
     }
     for (const id of ids) {
       const t = state.catalog.tweaks.find((x) => x.id === id);
+      const row = $(`#pp-list .pp-item[value="${id}"]`)?.closest(".tw");
+      row?.classList.add("doing");
+      if (row && motionOK()) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
       const r = await invoke("apply_tweak", { id });
+      row?.classList.replace("doing", r.ok ? "applied" : "failed");
       if (r.ok) { done.push(t); log(`[ OK ] ${esc(t.name)}`, "ok"); } else { fails++; failed.push(t); log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
       reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
     }
@@ -549,7 +563,7 @@ function showNext({ done, failed, freed, auto }) {
   box.innerHTML = changed + reboot + yours + (acts ? `<div class="acts">${acts}</div>` : "");
   box.classList.remove("hidden");
   stagger(box);
-  box.scrollIntoView({ behavior: "smooth", block: "start" });
+  box.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
   const buttons = $$("[data-next]", box);
   const enable = (on) => buttons.forEach((x) => (x.disabled = !on));
   buttons.forEach((b) => b.addEventListener("click", () => {
@@ -677,6 +691,7 @@ function renderScore() {
 function countUp(el, to) {
   const from = +el.dataset.v || 0, t0 = performance.now(), dur = 1100;
   el.dataset.v = to;
+  if (!motionOK()) { el.textContent = Math.round(to); return; }
   const step = (t) => {
     const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
     el.textContent = Math.round(from + (to - from) * e);
@@ -708,7 +723,7 @@ function renderClean(results = {}) {
     return `<label class="tw">
       <input type="checkbox" class="cl-item" value="${c.id}" ${c.level >= 1 && c.bytes > 0 ? "checked" : ""} style="margin-top:3px" />
       <div><div class="name">${esc(c.name)}</div><div class="desc">${esc(c.description)}</div>${notes.join("")}</div>
-      <div class="side"><div class="size">${fmtBytes(c.bytes)}</div><div class="sizebar"><div style="width:${(100 * c.bytes) / max}%"></div></div><span class="muted small">${c.files.toLocaleString("es")} archivos</span></div>
+      <div class="side"><div class="size">${fmtBytes(c.bytes)}</div><div class="sizebar"><div style="transform:scaleX(${c.bytes / max})"></div></div><span class="muted small">${c.files.toLocaleString("es")} archivos</span></div>
     </label>`;
   }).join("");
   stagger($("#clean-list"));
@@ -772,7 +787,7 @@ async function loadGame() {
 }
 async function updateRam() {
   const m = await invoke("memory_status");
-  $("#ram-bar").style.width = m.load + "%";
+  setBar($("#ram-bar"), m.load);
   $("#ram-text").textContent = `${m.load}% en uso · ${fmtBytes(m.avail)} libres de ${fmtBytes(m.total)}`;
 }
 async function loadProcs() {
@@ -897,6 +912,7 @@ $("#gm-toggle").addEventListener("click", async () => {
 /** Pinta el estado del Modo Partida (también cuando se apaga desde el icono de la bandeja o al cerrar el juego). */
 function setGameUI(active, steps = [], msg = "") {
   state.gameActive = active;
+  document.documentElement.classList.toggle("gaming", active); // nada se anima mientras juegas
   const btn = $("#gm-toggle");
   btn.classList.toggle("active", active);
   $(".boost").classList.toggle("on", active);
@@ -1281,7 +1297,7 @@ function showUpdate(u, manual) {
         ? "Estás usando la versión portable. Descarga la nueva desde GitHub, o instala Optimaizer para que se actualice solo."
         : `Tienes la ${esc(u.current)}. Se actualiza solo: la app se cerrará un momento y se abrirá de nuevo ya actualizada. Tus ajustes y respaldos se conservan.`}</div>
       ${notes ? `<div class="upd-notes">${esc(notes)}</div>` : ""}
-      <div class="upd-prog hidden"><div class="meter"><div style="width:0%"></div></div><span class="muted upd-txt">Descargando…</span></div>
+      <div class="upd-prog hidden"><div class="meter"><div></div></div><span class="muted upd-txt">Descargando…</span></div>
       <div class="acts" style="gap:10px">${u.portable
         ? `<button class="btn ghost" data-a="later">Ahora no</button><button class="btn primary" data-a="web">${icon("download")} Descargar</button>`
         : `<button class="btn ghost" data-a="later">Ahora no</button><button class="btn primary" data-a="go">${icon("refresh")} <span class="upd-go">Actualizar ahora</span></button>`}</div>
@@ -1297,9 +1313,9 @@ function showUpdate(u, manual) {
     const bar = bg.querySelector(".meter div"), txt = bg.querySelector(".upd-txt");
     const ch = new TAURI.core.Channel();
     ch.onmessage = (m) => {
-      if (m.finished) { bar.style.width = "100%"; txt.textContent = "Instalando… la app se abrirá de nuevo en unos segundos."; return; }
+      if (m.finished) { setBar(bar, 100); txt.textContent = "Instalando… la app se abrirá de nuevo en unos segundos."; return; }
       const pct = m.total ? Math.min(100, Math.round((m.done / m.total) * 100)) : 50;
-      bar.style.width = pct + "%";
+      setBar(bar, pct);
       txt.textContent = `Descargando… ${fmtBytes(m.done)}${m.total ? " de " + fmtBytes(m.total) : ""}`;
     };
     try { await invoke("install_update", { onEvent: ch }); }
@@ -1434,9 +1450,16 @@ function renderMeasSum() {
 }
 
 function renderGuides() {
-  const bg = $("#bench-guide"), fg = $("#fpsg-guide");
-  if (bg) bg.innerHTML = guideHtml(benchGuide());
-  if (fg) fg.innerHTML = guideHtml(fpsgGuide());
+  const paint = (el, steps, key) => {
+    if (!el) return;
+    const now = steps.map((x) => (x[0] ? 1 : 0));
+    const prev = state[key];
+    el.innerHTML = guideHtml(steps);
+    if (prev) now.forEach((d, i) => { if (d && !prev[i]) el.children[i]?.classList.add("just"); });
+    state[key] = now;
+  };
+  paint($("#bench-guide"), benchGuide(), "guideBench");
+  paint($("#fpsg-guide"), fpsgGuide(), "guideFps");
   renderMeasSum();
 }
 
@@ -1568,6 +1591,13 @@ function renderBench() {
         <button class="btn link" data-bench="before">Empezar de cero</button></div></div>
       <div class="bench-table"><div class="h">Medición</div><div class="h n">Antes · ${when(b)}</div><div class="h n">${a ? "Después · " + when(a) : "Después"}</div><div class="h n">Cambio</div>${rows}</div>
       <div class="bench-note">${b.applied ? `El antes se midió con ${b.applied} ajustes de Optimaizer ya aplicados. ` : ""}En verde lo que mejoró de verdad (más de un 2%; en FPS, más de un 4%, porque varían un poco entre pasadas). Los FPS salen de una escena 3D de Optimaizer sin límite de Hz: comparan tu PC consigo mismo, no un juego concreto. La CPU y la memoria casi no cambian con ajustes de Windows: sirven de referencia.</div>`;
+  }
+  if (state.benchReveal) {
+    state.benchReveal = false;
+    const n = el.querySelector(".bench-index b");
+    if (n) { n.dataset.v = 100; countUp(n, +n.textContent.replace(/\D/g, "") || 100); }
+    const tb = el.querySelector(".bench-table");
+    if (tb && motionOK()) stagger(tb);
   }
   el.querySelectorAll("[data-bench]").forEach((btn) => btn.addEventListener("click", async () => {
     const kind = btn.dataset.bench;
@@ -1706,14 +1736,14 @@ async function runBench(kind) {
     <div class="body">Tarda unos 35 segundos. Para que valga: cierra juegos, navegador y descargas; si es un portátil, enchúfalo. <b>Mientras mide, no toques el ratón ni el teclado.</b></div>
     <div class="bench-wait" hidden>Esperando a que el PC esté en reposo (CPU al <b>—</b>)… <button class="btn sm">Medir ya</button></div>
     <div class="fps-view"><canvas></canvas><div class="fps-hud"><b>—</b> FPS</div></div>
-    <div class="meter"><div style="width:0%"></div></div>
+    <div class="meter"><div></div></div>
     <ul class="steps">${BENCH_STEPS.map(([, t]) => `<li>${t}</li>`).join("")}</ul></div>`;
   document.body.appendChild(bg);
   await waitIdle(bg, kind === "after" && state.bench?.after_due ? 180000 : 45000);
   const t0 = performance.now(), total = FPS_MS + 19000;
   const tick = setInterval(() => {
     const t = performance.now() - t0;
-    bg.querySelector(".meter div").style.width = Math.min(96, (t / total) * 100) + "%";
+    setBar(bg.querySelector(".meter div"), Math.min(96, (t / total) * 100));
     const cur = BENCH_STEPS.filter(([at]) => t >= at).length - 1;
     bg.querySelectorAll(".steps li").forEach((li, i) => { li.className = i < cur ? "done" : i === cur ? "now" : ""; });
   }, 200);
@@ -1728,6 +1758,7 @@ async function runBench(kind) {
     if (!fps?.avg) fps = null;
     hud.classList.add("done");
     state.bench = await invoke("bench_run", { kind, fpsAvg: fps?.avg ?? null, fpsLow: fps?.low ?? null, fpsVer: fps ? FPS_VER : null });
+    state.benchReveal = true;
     renderBench();
     if (state.bench.consent === true) invoke("bench_send", { kind, sys: state.sys }).catch(() => {});
     if (kind === "after" && state.bench.before && state.bench.after) {
@@ -1807,6 +1838,13 @@ function benchWelcome() {
   });
 }
 
+$("#reduce-motion").checked = document.documentElement.classList.contains("reduce");
+$("#reduce-motion").addEventListener("change", (e) => {
+  document.documentElement.classList.toggle("reduce", e.target.checked);
+  try { localStorage.setItem(MOTION_KEY, e.target.checked ? "reduce" : "full"); } catch {}
+  toast(e.target.checked ? "Animaciones reducidas." : "Animaciones activadas.");
+});
+
 $("#share-bench")?.addEventListener("change", async (e) => {
   await invoke("bench_consent", { allow: e.target.checked }).catch(() => {});
   await loadBench();
@@ -1865,7 +1903,9 @@ const SPLASH_T0 = performance.now();
 function hideSplash() {
   // La animación del logo dura ~2 s: se deja terminar aunque el análisis acabe antes.
   const wait = Math.max(350, 2300 - (performance.now() - SPLASH_T0));
-  setTimeout(() => $("#splash").classList.add("done"), wait);
+  setTimeout(() => $("#splash")?.classList.add("done"), wait);
+  // Tras el fundido se quita del todo: sus animaciones en bucle no deben seguir corriendo ocultas.
+  setTimeout(() => $("#splash")?.remove(), wait + 800);
 }
 setTimeout(() => { if ($("#splash-msg")) $("#splash-msg").textContent = "Leyendo tu configuración de Windows…"; }, 1800);
 

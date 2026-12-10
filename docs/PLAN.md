@@ -193,6 +193,8 @@ Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. P
 4. **Interruptor «Reducir animaciones»,** además de respetar el ajuste de Windows.
 5. **Repaso visual** de las secciones que crecieron en las fases 4 y 5: Panel y Modo Partida.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** Cuatro duraciones con nombre (`--t-fast`, `--t`, `--t-slow`, `--t-reveal`) en las 31 transiciones y en las entradas; las del logo de arranque conservan su coreografía. Lo que se repite en bucle (LED, paso actual, brillo del botón, barras de progreso) usa solo `transform` y `opacity`; el foco del tutorial y el aro de la nota son las dos excepciones, y solo se mueven una vez. Con el Modo Partida activo o la ventana oculta todo se detiene, y la pantalla de arranque se quita del todo al terminar (antes seguía animándose oculta). Al aplicar un perfil cada ajuste se marca mientras se aplica y con ✓ o ! al terminar; el índice de la prueba se revela contando al medir; el paso que se acaba de completar se marca con un salto. «Reducir animaciones» en Acerca de, además del ajuste de Windows: tu Windows ya tiene las animaciones desactivadas, así que en tu PC Optimaizer ya no mueve nada. Repaso visual de Panel y Modo Partida a 1280×800 y al tamaño mínimo (980×640); corregido el texto de Modo Partida, que hablaba de un botón «Restaurar» que no existe.
+
 **Necesito de ti:**
 - Leer los textos del tutorial y de «Qué va a pasar ahora» antes de darlos por buenos.
 - Revisar la tabla de reglas de «En tu PC» (ajuste, condición, veredicto, fuente) antes de programarla.

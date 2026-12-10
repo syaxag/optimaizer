@@ -101,7 +101,7 @@ function tourStart(only) {
     card.classList.remove("in");
     if (s.view && !$(`#view-${s.view}`)?.classList.contains("active")) {
       go(s.view);
-      await new Promise((r) => setTimeout(r, 380)); // la transición entre secciones
+      await new Promise((r) => setTimeout(r, motionOK() ? 380 : 30)); // la transición entre secciones
     }
     target = s.sel ? $(s.sel) : null;
     target?.scrollIntoView({ block: "center", behavior: "instant" });
