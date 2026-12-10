@@ -1,0 +1,295 @@
+//! Modo Partida automático: cuando se abre uno de tus juegos se activa el Modo Partida, y al cerrarlo se restaura todo.
+//!
+//! Apagado de fábrica. Tus juegos son los que marcaste con "Siempre alta" (prioridad permanente) o "GPU dedicada";
+//! cada uno se puede excluir. Cada 3 s el vigilante mira solo qué programa tiene la ventana en primer plano
+//! (unos microsegundos, sin PowerShell): mientras juegas, el juego está delante.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use crate::{game, win};
+#[cfg(test)]
+use crate::ps;
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct Config {
+    pub enabled: bool,
+    /// Juegos de la lista que no deben activar el Modo Partida (nombre del .exe en minúsculas).
+    #[serde(default)]
+    pub excluded: Vec<String>,
+}
+
+static CONFIG: Mutex<Option<Config>> = Mutex::new(None);
+/// La partida activa la empezó el vigilante: al terminar no se abre la ventana.
+static AUTO_SESSION: AtomicBool = AtomicBool::new(false);
+/// Algo cambió (interruptor, lista de juegos): el vigilante vuelve a leer la lista en su siguiente vuelta.
+static DIRTY: AtomicBool = AtomicBool::new(true);
+/// Procesos ya atendidos. Si desactivas a mano el Modo Partida con el juego abierto, no vuelve a activarse para ese proceso.
+static HANDLED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn file() -> std::path::PathBuf {
+    crate::tweaks::data_dir().join("partida-automatica.json")
+}
+
+pub fn config() -> Config {
+    let mut c = CONFIG.lock().unwrap();
+    c.get_or_insert_with(|| {
+        std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    })
+    .clone()
+}
+
+fn save(c: Config) -> Result<(), String> {
+    let s = serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?;
+    std::fs::write(file(), s).map_err(|e| format!("No se pudo guardar la configuración: {e}"))?;
+    *CONFIG.lock().unwrap() = Some(c);
+    mark_dirty();
+    Ok(())
+}
+
+pub fn mark_dirty() {
+    DIRTY.store(true, Ordering::SeqCst);
+}
+
+pub fn set_enabled(on: bool) -> Result<(), String> {
+    let mut c = config();
+    c.enabled = on;
+    save(c)
+}
+
+pub fn set_game(exe: &str, on: bool) -> Result<(), String> {
+    let exe = exe.to_lowercase();
+    let mut c = config();
+    c.excluded.retain(|e| *e != exe);
+    if !on {
+        c.excluded.push(exe);
+    }
+    save(c)
+}
+
+/// Tus juegos: los de prioridad alta permanente y los forzados a la GPU dedicada (nombre del .exe en minúsculas).
+pub fn known_games() -> Vec<String> {
+    let mut v: Vec<String> = game::list_persistent()
+        .into_iter()
+        .chain(game::list_gpu_preferences().into_iter().map(|p| p.rsplit(['\\', '/']).next().unwrap_or(&p).to_string()))
+        .map(|s| s.to_lowercase())
+        .filter(|s| s.ends_with(".exe"))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+pub fn status() -> Value {
+    let c = config();
+    let games: Vec<Value> = known_games()
+        .into_iter()
+        .map(|exe| serde_json::json!({ "on": !c.excluded.contains(&exe), "exe": exe }))
+        .collect();
+    serde_json::json!({ "enabled": c.enabled, "games": games })
+}
+
+/// Juegos que hay que vigilar ahora mismo.
+pub fn watched() -> Vec<String> {
+    let c = config();
+    if !c.enabled {
+        return vec![];
+    }
+    known_games().into_iter().filter(|g| !c.excluded.contains(g)).collect()
+}
+
+/// ¿El programa en primer plano es un juego vigilado que aún no se atendió? `alive` dice si un PID sigue abierto.
+pub fn find_new(fg: Option<(u32, String)>, games: &[String], alive: impl Fn(u32) -> bool) -> Option<(u32, String)> {
+    let mut handled = HANDLED.lock().unwrap();
+    // Olvida los procesos que ya se cerraron (y así un PID reutilizado por Windows no se ignora).
+    handled.retain(|pid| alive(*pid));
+    let hit = fg.filter(|(pid, exe)| games.contains(exe) && !handled.contains(pid))?;
+    handled.push(hit.0);
+    Some(hit)
+}
+
+pub fn is_auto_session() -> bool {
+    AUTO_SESSION.load(Ordering::SeqCst)
+}
+
+pub fn set_auto_session(on: bool) {
+    AUTO_SESSION.store(on, Ordering::SeqCst);
+}
+
+/// Una vuelta del vigilante: si toca, activa el Modo Partida y devuelve (PID, exe, resultado).
+/// `games` se vuelve a calcular solo cuando algo cambió o cada 30 s (leer el registro cuesta más que la instantánea).
+pub fn tick(games: &mut Vec<String>, last_refresh: &mut std::time::Instant) -> Option<(u32, String, Value)> {
+    if !config().enabled || game::is_active() {
+        return None;
+    }
+    if DIRTY.swap(false, Ordering::SeqCst) || last_refresh.elapsed().as_secs() >= 30 {
+        *games = watched();
+        *last_refresh = std::time::Instant::now();
+    }
+    if games.is_empty() {
+        return None;
+    }
+    let (pid, exe) = find_new(win::foreground_process(), games, win::process_alive)?;
+    set_auto_session(true);
+    let r = game::start(Some(pid));
+    Some((pid, exe, r))
+}
+
+/// Prueba de punta a punta, solo en la máquina desechable de GitHub (la llama ida_y_vuelta.rs):
+/// pone el plan Equilibrado, abre un "juego" de prueba marcado como tuyo, comprueba que el vigilante activa el
+/// Modo Partida y que al cerrarlo el plan vuelve a Equilibrado. Al final deja todo como estaba.
+#[cfg(test)]
+pub(crate) fn punta_a_punta() -> Result<String, String> {
+    use std::time::{Duration, Instant};
+    const EQUILIBRADO: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    let marca = crate::tweaks::data_dir().join("plan-antes-de-partida.txt");
+    let original = game::active_plan().ok_or("no se pudo leer el plan de energía")?;
+    let config_antes = std::fs::read_to_string(file()).ok();
+    // El "juego": una copia de PowerShell con nombre propio que abre una ventana.
+    let dir = std::env::temp_dir().join("optimaizer-partida-prueba");
+    let _ = std::fs::create_dir_all(&dir);
+    let exe = dir.join("optimaizer-juego-prueba.exe");
+    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    std::fs::copy(format!(r"{windir}\System32\WindowsPowerShell\v1.0\powershell.exe"), &exe)
+        .map_err(|e| format!("no se pudo preparar el juego de prueba: {e}"))?;
+    let exe_s = exe.to_string_lossy().to_string();
+    let mut hijo: Option<std::process::Child> = None;
+
+    let r = (|| -> Result<String, String> {
+        game::set_gpu_preference(&exe_s, true)?; // así entra en "tus juegos"
+        ps::exec("powercfg.exe", &["/setactive", EQUILIBRADO])?;
+        set_enabled(true)?;
+        win::allow_any_foreground();
+        let ventana = "Add-Type -AssemblyName System.Windows.Forms; $f=New-Object System.Windows.Forms.Form; \
+                       $f.Text='Juego de prueba'; $f.TopMost=$true; $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()";
+        let h = std::process::Command::new(&exe)
+            .args(["-NoProfile", "-Command", ventana])
+            .spawn()
+            .map_err(|e| format!("no se pudo abrir el juego de prueba: {e}"))?;
+        let pid_juego = h.id();
+        hijo = Some(h);
+
+        let (mut games, mut last, t0) = (vec![], Instant::now(), Instant::now());
+        let (pid, nombre, _) = loop {
+            if let Some(x) = tick(&mut games, &mut last) {
+                break x;
+            }
+            if t0.elapsed() > Duration::from_secs(25) {
+                return Err(format!("no se activó en 25 s (en primer plano: {:?})", win::foreground_process()));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        };
+        let tardo = t0.elapsed().as_secs_f32();
+        if pid != pid_juego {
+            return Err(format!("se activó con otro proceso: {nombre} ({pid})"));
+        }
+        if !game::is_active() || !is_auto_session() {
+            return Err("el Modo Partida no quedó activo".into());
+        }
+        let durante = game::active_plan().unwrap_or_default();
+        if durante == EQUILIBRADO {
+            return Err("el plan de energía no cambió al activarse".into());
+        }
+        if !marca.exists() {
+            return Err("no guardó en disco el plan original (no se podría restaurar tras un apagón)".into());
+        }
+
+        // El jugador cierra el juego; lo que hace main.rs al notarlo: game::stop().
+        if let Some(mut h) = hijo.take() {
+            let _ = h.kill();
+            let _ = h.wait();
+        }
+        let t1 = Instant::now();
+        while win::process_alive(pid) && t1.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        game::stop();
+        set_auto_session(false);
+        let despues = game::active_plan().unwrap_or_default();
+        if despues != EQUILIBRADO {
+            return Err(format!("al cerrar el juego el plan quedó en {despues}, no en Equilibrado"));
+        }
+        if marca.exists() || game::is_active() {
+            return Err("quedaron restos del Modo Partida tras cerrarlo".into());
+        }
+        // Con el mismo juego todavía en primer plano no se vuelve a activar (ya se cerró, así que tampoco).
+        if tick(&mut games, &mut last).is_some() {
+            return Err("se volvió a activar sin abrir el juego otra vez".into());
+        }
+        Ok(format!("se activó a los {tardo:.1} s de abrir {nombre} (plan {durante}) y volvió a Equilibrado al cerrarlo"))
+    })();
+
+    // Limpieza, pase lo que pase.
+    if let Some(mut h) = hijo {
+        let _ = h.kill();
+        let _ = h.wait();
+    }
+    if game::is_active() {
+        game::stop();
+    }
+    set_auto_session(false);
+    let _ = game::set_gpu_preference(&exe_s, false);
+    match config_antes {
+        Some(s) => {
+            let _ = std::fs::write(file(), s);
+        }
+        None => {
+            let _ = std::fs::remove_file(file());
+        }
+    }
+    *CONFIG.lock().unwrap() = None;
+    mark_dirty();
+    let _ = ps::exec("powercfg.exe", &["/setactive", &original]);
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = std::fs::remove_dir_all(&dir);
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Las dos pruebas usan la misma lista HANDLED: que no corran a la vez.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    /// Un mismo proceso solo activa el Modo Partida una vez, y se olvida cuando se cierra.
+    #[test]
+    fn find_new_handles_each_process_once() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        HANDLED.lock().unwrap().clear();
+        let games = vec!["juego.exe".to_string()];
+        let juego = || Some((4242, "juego.exe".to_string()));
+        let open = |_| true;
+        assert_eq!(find_new(Some((10, "explorer.exe".into())), &games, open), None, "otro programa no cuenta");
+        assert_eq!(find_new(juego(), &games, open), Some((4242, "juego.exe".into())));
+        assert_eq!(find_new(juego(), &games, open), None, "no debe volver a activarse con el mismo proceso");
+        assert_eq!(find_new(None, &games, |_| false), None);
+        assert!(HANDLED.lock().unwrap().is_empty(), "el proceso cerrado se olvida");
+        assert_eq!(find_new(juego(), &games, open), Some((4242, "juego.exe".into())), "si se vuelve a abrir, cuenta como nuevo");
+        HANDLED.lock().unwrap().clear();
+    }
+
+    /// Una vuelta del vigilante debe quedar muy por debajo del 0,1% de CPU. Solo lee; no cambia nada.
+    #[test]
+    fn watcher_costs_well_under_a_tenth_of_a_percent() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let fg = win::foreground_process();
+        println!("primer plano ahora: {fg:?}");
+        // Caso real: un juego ya atendido y abierto (aquí, este mismo proceso).
+        HANDLED.lock().unwrap().clear();
+        HANDLED.lock().unwrap().push(std::process::id());
+        let n = 200;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let fg = win::foreground_process();
+            std::hint::black_box(find_new(fg, &["no-existe-optimaizer.exe".to_string()], win::process_alive));
+        }
+        let per_tick_ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        let cpu_pct = per_tick_ms / 3000.0 * 100.0; // una vuelta cada 3 s
+        println!("vigilante: {per_tick_ms:.4} ms por vuelta = {cpu_pct:.5}% de un núcleo");
+        assert!(cpu_pct < 0.01, "{cpu_pct:.5}%");
+        HANDLED.lock().unwrap().clear();
+    }
+}

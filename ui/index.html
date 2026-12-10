@@ -224,6 +224,13 @@
             </div>
           </div>
         </div>
+        <div class="card" id="auto-card">
+          <div class="share-row" style="margin:0">
+            <div><b>Activar solo al abrir uno de tus juegos</b><span class="muted">Optimaizer se queda junto al reloj y, cuando abres uno de tus juegos, activa el Modo Partida. Al cerrarlo, todo vuelve a como estaba. Tus juegos son los que marcas abajo con <b>⭐ Siempre alta</b> o <b>GPU dedicada</b>.</span></div>
+            <label class="switch"><input type="checkbox" id="auto-game" /><span></span></label>
+          </div>
+          <div id="auto-games" class="chips" style="margin-top:12px"></div>
+        </div>
         <div class="row between"><h2 style="flex:1">Programas abiertos</h2><button class="btn sm" id="proc-refresh">Actualizar</button></div>
         <p class="muted small" style="margin-top:-4px"><b>⭐ Siempre alta</b>: Windows abrirá ese juego con prioridad de CPU alta cada vez. <b>GPU dedicada</b>: obliga a usar la tarjeta gráfica potente (útil en portátiles y PCs con gráfica integrada).</p>
         <div id="proc-list" class="stack"></div>

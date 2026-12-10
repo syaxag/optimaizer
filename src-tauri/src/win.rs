@@ -341,3 +341,58 @@ pub fn os_build() -> u32 {
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0)
 }
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetForegroundWindow() -> HANDLE;
+    fn GetWindowThreadProcessId(hwnd: HANDLE, pid: *mut u32) -> u32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn QueryFullProcessImageNameW(process: HANDLE, flags: u32, name: *mut u16, size: *mut u32) -> BOOL;
+}
+
+/// (PID, nombre del .exe en minúsculas) de la ventana en primer plano: donde está el juego mientras juegas.
+/// Cuesta unos microsegundos (no recorre la lista de procesos).
+pub fn foreground_process() -> Option<(u32, String)> {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        Some((pid, path.rsplit(['\\', '/']).next().unwrap_or(&path).to_lowercase()))
+    }
+}
+
+#[cfg(test)]
+#[link(name = "user32")]
+extern "system" {
+    fn AllowSetForegroundWindow(pid: u32) -> BOOL;
+}
+
+/// Solo pruebas: deja que la ventana que abra la prueba pase al primer plano.
+#[cfg(test)]
+pub fn allow_any_foreground() {
+    unsafe {
+        AllowSetForegroundWindow(u32::MAX);
+    }
+}

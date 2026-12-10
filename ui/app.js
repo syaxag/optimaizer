@@ -636,6 +636,7 @@ async function loadGame() {
   loadProcs();
   loadPersistent();
   loadGpuPrefs();
+  loadAutoGame();
 }
 async function updateRam() {
   const m = await invoke("memory_status");
@@ -672,11 +673,11 @@ async function loadProcs() {
     try { await invoke("kill_process", { pid: +b.dataset.kill }); if (state.selectedPid === +b.dataset.kill) state.selectedPid = null; toast("Programa cerrado"); loadProcs(); } catch (e) { toast(String(e), true); }
   }));
   $$("[data-persist]").forEach((b) => b.addEventListener("click", async () => {
-    try { await invoke("set_persistent_priority", { exe: b.dataset.persist, enabled: true }); toast(`${b.dataset.persist} se abrirá siempre con prioridad alta`); loadPersistent(); }
+    try { await invoke("set_persistent_priority", { exe: b.dataset.persist, enabled: true }); toast(`${b.dataset.persist} se abrirá siempre con prioridad alta`); loadPersistent(); loadAutoGame(); }
     catch (e) { toast(String(e), true); }
   }));
   $$("[data-gpu]").forEach((b) => b.addEventListener("click", async () => {
-    try { await invoke("set_gpu_preference", { path: b.dataset.gpu, high: true }); toast("Usará la GPU dedicada la próxima vez que lo abras"); loadGpuPrefs(); }
+    try { await invoke("set_gpu_preference", { path: b.dataset.gpu, high: true }); toast("Usará la GPU dedicada la próxima vez que lo abras"); loadGpuPrefs(); loadAutoGame(); }
     catch (e) { toast(String(e), true); }
   }));
 }
@@ -686,6 +687,7 @@ async function loadPersistent() {
   $$("[data-unpersist]").forEach((b) => b.addEventListener("click", async () => {
     await invoke("set_persistent_priority", { exe: b.dataset.unpersist, enabled: false });
     loadPersistent();
+    loadAutoGame();
   }));
 }
 async function loadGpuPrefs() {
@@ -694,8 +696,37 @@ async function loadGpuPrefs() {
   $$("[data-ungpu]").forEach((b) => b.addEventListener("click", async () => {
     await invoke("set_gpu_preference", { path: b.dataset.ungpu, high: false });
     loadGpuPrefs();
+    loadAutoGame();
   }));
 }
+/** Modo Partida automático: interruptor y qué juegos lo activan (cada uno se puede excluir). */
+async function loadAutoGame() {
+  const st = await invoke("auto_game_status").catch(() => null);
+  if (!st) return;
+  $("#auto-game").checked = st.enabled;
+  const box = $("#auto-games");
+  box.innerHTML = st.games.length
+    ? st.games.map((g) => `<label class="chip" title="${g.on ? "Lo activa" : "No lo activa"}"><input type="checkbox" data-auto-exe="${esc(g.exe)}" ${g.on ? "checked" : ""} /> ${esc(g.exe)}</label>`).join("")
+    : '<span class="muted small">Aún no tienes juegos en la lista. Abre tu juego y pulsa <b>⭐ Siempre alta</b> o <b>GPU dedicada</b> en "Programas abiertos".</span>';
+  box.classList.toggle("off", !st.enabled);
+  $$("[data-auto-exe]").forEach((c) => c.addEventListener("change", async () => {
+    try { await invoke("auto_game_set", { exe: c.dataset.autoExe, on: c.checked }); }
+    catch (e) { toast(String(e), true); c.checked = !c.checked; }
+  }));
+}
+$("#auto-game").addEventListener("change", async (e) => {
+  const on = e.target.checked;
+  try {
+    await invoke("auto_game_enable", { on });
+    toast(on ? "Listo: al abrir uno de tus juegos se activa solo. Si cierras esta ventana, Optimaizer sigue junto al reloj." : "Modo Partida automático apagado.");
+  } catch (err) { toast(String(err), true); e.target.checked = !on; }
+  loadAutoGame();
+});
+window.__TAURI__?.event?.listen("game-mode-auto", (e) => {
+  state.selectedPid = null;
+  setGameUI(true, e.payload?.steps || [], `Activado solo al abrir ${e.payload?.exe || "tu juego"}. Se desactiva al cerrarlo.`);
+  updateRam();
+});
 $("#proc-refresh").addEventListener("click", loadProcs);
 $("#purge-btn").addEventListener("click", async () => {
   try { const b = await invoke("purge_memory"); toast(`Liberados ${fmtBytes(b)} de RAM en espera`); } catch (e) { toast(String(e), true); }
@@ -736,6 +767,7 @@ window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
   const why = e.payload?.reason === "game_closed" ? "Se cerró el juego: Modo Partida desactivado y todo restaurado." : "Modo Partida desactivado desde la bandeja. Todo restaurado.";
   state.selectedPid = null;
   setGameUI(false, e.payload?.steps || [], why);
+  if (e.payload?.auto && e.payload?.reason === "game_closed") return; // vino solo: sin saltar de sección ni avisos en la ventana
   go("juego");
   toast(why);
   updateRam();
@@ -1550,6 +1582,9 @@ async function mockInvoke(cmd, args) {
     list_game_processes: () => [{ Id: 1234, ProcessName: "cs2", MainWindowTitle: "Counter-Strike 2", Path: "C:\\Games\\cs2.exe", MemMB: 2900, Priority: "Normal" }],
     list_persistent_priorities: () => [],
     list_gpu_preferences: () => [],
+    auto_game_status: () => (window.__autoMock ||= { enabled: false, games: [{ exe: "cs2.exe", on: true }, { exe: "valorant.exe", on: false }] }),
+    auto_game_enable: (a) => { window.__autoMock.enabled = a.on; },
+    auto_game_set: (a) => { window.__autoMock.games.find((g) => g.exe === a.exe).on = a.on; },
     applied_tweaks: () => [],
     list_bloat: () => [{ pattern: "Microsoft.BingNews", name: "Noticias (MSN)", what: "App de noticias de Microsoft.", recommended: true }, { pattern: "MSTeams", name: "Microsoft Teams (personal)", what: "Chat de Teams preinstalado.", recommended: false }],
     list_tools: () => [

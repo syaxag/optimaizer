@@ -644,6 +644,9 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .share-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 14px; margin: 4px 0 12px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--s0); }
 .share-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .share-row .muted { font-size: 12px; }
+#auto-games label.chip { cursor: pointer; gap: 6px; }
+#auto-games label.chip input { accent-color: var(--acc); margin: 0; }
+#auto-games.off { opacity: .5; }
 
 /* Activar todos los ajustes seguros de una sección */
 .tw-bulk { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: -4px 0 12px; font-size: 12.5px; }

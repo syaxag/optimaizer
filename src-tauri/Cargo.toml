@@ -14,6 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 winreg = "0.55"
 tauri-plugin-updater = "2"
+tauri-plugin-notification = "2"
 
 [features]
 # La CLI de Tauri activa esta feature en `tauri build` para incrustar la UI en el .exe

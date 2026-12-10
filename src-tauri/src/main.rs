@@ -1,6 +1,7 @@
 // Oculta la consola en release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod auto;
 mod bench;
 mod bios;
 mod cleaner;
@@ -115,7 +116,9 @@ async fn boost_process(pid: u32, level: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn set_persistent_priority(exe: String, enabled: bool) -> Result<(), String> {
-    bg(move || game::set_persistent_priority(&exe, enabled)).await?
+    let r = bg(move || game::set_persistent_priority(&exe, enabled)).await?;
+    auto::mark_dirty(); // la lista de juegos del Modo Partida automático cambió
+    r
 }
 
 #[tauri::command]
@@ -137,7 +140,8 @@ fn memory_status() -> Value {
 #[tauri::command]
 async fn game_mode_start(app: tauri::AppHandle, pid: Option<u32>) -> Result<Value, String> {
     let r = bg(move || game::start(pid)).await?;
-    set_tray(&app, true);
+    auto::set_auto_session(false);
+    refresh_tray(&app);
     if let Some(pid) = pid {
         watch_game(app, pid);
     }
@@ -147,7 +151,8 @@ async fn game_mode_start(app: tauri::AppHandle, pid: Option<u32>) -> Result<Valu
 #[tauri::command]
 async fn game_mode_stop(app: tauri::AppHandle) -> Result<Value, String> {
     let r = bg(game::stop).await?;
-    set_tray(&app, false);
+    auto::set_auto_session(false);
+    refresh_tray(&app);
     Ok(r)
 }
 
@@ -173,10 +178,43 @@ fn bench_focus(window: tauri::WebviewWindow, on: bool) {
 
 const TRAY_ID: &str = "optimaizer";
 
-fn set_tray(app: &tauri::AppHandle, visible: bool) {
+/// El icono junto al reloj se ve durante el Modo Partida y, con el modo automático encendido, mientras espera a tus juegos.
+fn refresh_tray(app: &tauri::AppHandle) {
     if let Some(t) = app.tray_by_id(TRAY_ID) {
-        let _ = t.set_visible(visible);
+        let active = game::is_active();
+        let _ = t.set_tooltip(Some(if active {
+            "Optimaizer · Modo Partida activo"
+        } else {
+            "Optimaizer · esperando a que abras uno de tus juegos"
+        }));
+        let _ = t.set_visible(active || auto::config().enabled);
     }
+}
+
+/// Aviso discreto de Windows. Mientras juegas a pantalla completa, Windows no lo muestra encima del juego:
+/// lo deja en el centro de notificaciones.
+fn notify(app: &tauri::AppHandle, title: &str, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+/// Vigilante del Modo Partida automático (ver auto.rs). Una vuelta cada 3 s.
+fn start_auto_watcher(app: tauri::AppHandle) {
+    use tauri::Emitter;
+    std::thread::spawn(move || {
+        let mut games = vec![];
+        let mut last = std::time::Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if let Some((pid, exe, mut r)) = auto::tick(&mut games, &mut last) {
+                notify(&app, "Modo Partida activado", &format!("Detecté {exe}. Al cerrarlo, todo vuelve a como estaba."));
+                r["exe"] = Value::from(exe);
+                refresh_tray(&app);
+                let _ = app.emit("game-mode-auto", r);
+                watch_game(app.clone(), pid);
+            }
+        }
+    });
 }
 
 fn show_main(app: &tauri::AppHandle) {
@@ -192,10 +230,18 @@ fn show_main(app: &tauri::AppHandle) {
 fn end_game_mode(app: &tauri::AppHandle, reason: &str) {
     use tauri::Emitter;
     let mut r = game::stop();
+    let was_auto = auto::is_auto_session();
+    auto::set_auto_session(false);
     r["reason"] = Value::from(reason);
-    set_tray(app, false);
+    r["auto"] = Value::from(was_auto);
+    refresh_tray(app);
     let _ = app.emit("game-mode-ended", r);
-    show_main(app);
+    // Si lo activó el vigilante y el juego se cerró, todo se restaura sin abrirte la ventana: solo un aviso.
+    if was_auto && reason == "game_closed" {
+        notify(app, "Modo Partida desactivado", "Cerraste el juego: plan de energía y lo demás, como estaban.");
+    } else {
+        show_main(app);
+    }
 }
 
 /// Cuando el juego elegido se cierra, el Modo Partida se desactiva solo.
@@ -296,7 +342,26 @@ async fn remove_bloat(patterns: Vec<String>) -> Result<Value, String> {
 
 #[tauri::command]
 async fn set_gpu_preference(path: String, high: bool) -> Result<(), String> {
-    bg(move || game::set_gpu_preference(&path, high)).await?
+    let r = bg(move || game::set_gpu_preference(&path, high)).await?;
+    auto::mark_dirty();
+    r
+}
+
+#[tauri::command]
+async fn auto_game_status() -> Result<Value, String> {
+    bg(auto::status).await
+}
+
+#[tauri::command]
+fn auto_game_enable(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    auto::set_enabled(on)?;
+    refresh_tray(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn auto_game_set(exe: String, on: bool) -> Result<(), String> {
+    auto::set_game(&exe, on)
 }
 
 #[tauri::command]
@@ -356,6 +421,7 @@ fn reboot_now() -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .manage(updates::Pending(std::sync::Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             get_system_info,
@@ -379,6 +445,9 @@ fn main() {
             memory_status,
             game_mode_start,
             game_mode_stop,
+            auto_game_status,
+            auto_game_enable,
+            auto_game_set,
             hide_to_tray,
             bench_focus,
             relaunch_admin,
@@ -449,14 +518,16 @@ fn main() {
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
-            let t = tray.build(app)?;
-            let _ = t.set_visible(false);
+            tray.build(app)?;
+            refresh_tray(app.handle());
+            start_auto_watcher(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
             // Con el Modo Partida activo, cerrar la ventana la oculta: el plan de energía sigue hasta desactivarlo.
+            // Con el modo automático encendido también: Optimaizer sigue junto al reloj esperando a tus juegos.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if game::is_active() {
+                if game::is_active() || auto::config().enabled {
                     api.prevent_close();
                     let _ = window.hide();
                 }

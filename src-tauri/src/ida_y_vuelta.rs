@@ -123,6 +123,20 @@ fn todos_los_ajustes_ida_y_vuelta() {
         }
     }
 
+    // Fase 4: el Modo Partida automático, de punta a punta (también cambia el plan de energía).
+    if solo.is_empty() || solo.iter().any(|s| s == "partida_automatica") {
+        let inicio = std::time::Instant::now();
+        let (icono, texto) = match crate::auto::punta_a_punta() {
+            Ok(m) => ("✅", format!("bien: {m}")),
+            Err(m) => {
+                fallos.push(format!("partida_automatica: {m}"));
+                ("❌", format!("FALLO: {m}"))
+            }
+        };
+        println!("{icono} partida_automatica ({:.1} s) — {texto}", inicio.elapsed().as_secs_f32());
+        filas.push(format!("| {icono} | `partida_automatica` | {} |", texto.replace('|', "\\|")));
+    }
+
     if let Ok(resumen) = std::env::var("GITHUB_STEP_SUMMARY") {
         let bien = filas.iter().filter(|f| f.starts_with("| ✅")).count();
         let md = format!(

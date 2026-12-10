@@ -77,7 +77,7 @@ pub fn list_persistent() -> Vec<String> {
         .collect()
 }
 
-fn active_plan() -> Option<String> {
+pub(crate) fn active_plan() -> Option<String> {
     let out = ps::exec("powercfg.exe", &["/getactivescheme"]).ok()?;
     out.split_whitespace().find(|w| w.len() == 36 && w.matches('-').count() == 4).map(|s| s.to_string())
 }
