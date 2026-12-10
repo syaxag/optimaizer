@@ -435,9 +435,9 @@
     {
      "t": "ps",
      "apply": "powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238",
-     "revert": "powercfg /overlaysetactive {prev}",
+     "revert": "$p='{prev}'; if ($p -notmatch '\\|') { powercfg /overlaysetactive $p; return }; $ac,$dc=$p.Split('|'); powercfg /overlaysetactive $(if ($ac) { $ac } else { '00000000-0000-0000-0000-000000000000' }); $k='HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes'; foreach ($n in @(@('ActiveOverlayAcPowerScheme',$ac),@('ActiveOverlayDcPowerScheme',$dc))) { if ($n[1]) { Set-ItemProperty $k $n[0] $n[1] } else { Remove-ItemProperty $k $n[0] -EA SilentlyContinue } }",
      "check": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes').ActiveOverlayAcPowerScheme -eq 'ded574b5-45a0-4f42-8737-46345c09c238'",
-     "read": "$v=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue).ActiveOverlayAcPowerScheme; if ($v) { $v }",
+     "read": "$k=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue; \"$($k.ActiveOverlayAcPowerScheme)|$($k.ActiveOverlayDcPowerScheme)\"",
      "prev_default": "00000000-0000-0000-0000-000000000000"
     }
    ],
@@ -528,9 +528,9 @@
     {
      "t": "ps",
      "apply": "powercfg /h off",
-     "revert": "if ('{prev}' -ne '0') { powercfg /h on }",
+     "revert": "$p='{prev}'; if ($p -eq '0') { return }; $o=cmd /c 'powercfg /h on 2>&1'; if ($p -eq 'ninguno') { Remove-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power' HibernateEnabled -EA SilentlyContinue } elseif ($LASTEXITCODE -ne 0) { throw ($o -join ' ') }",
      "check": "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power').HibernateEnabled -eq 0",
-     "read": "[string](Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power').HibernateEnabled",
+     "read": "$v=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power' -EA SilentlyContinue).HibernateEnabled; if ($null -eq $v) { 'ninguno' } else { [string]$v }",
      "prev_default": "1"
     }
    ],

@@ -213,10 +213,17 @@ tweaks = [
     T("power_mode_best", "energia", "Modo de energía 'Mejor rendimiento' (portátiles)",
       "Activa el modo 'Mejor rendimiento' del control deslizante de energía de Windows. Es la forma segura de subir rendimiento en portátiles.",
       2, "bajo", "media",
+      # Guarda "AC|DC" (vacío = el valor no existía) para dejar el registro exactamente como estaba.
+      # Copias antiguas guardaban solo el GUID: se siguen revirtiendo como antes.
       [ps("powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238",
-          "powercfg /overlaysetactive {prev}",
+          r"$p='{prev}'; if ($p -notmatch '\|') { powercfg /overlaysetactive $p; return }; "
+          r"$ac,$dc=$p.Split('|'); powercfg /overlaysetactive $(if ($ac) { $ac } else { '00000000-0000-0000-0000-000000000000' }); "
+          r"$k='HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'; "
+          r"foreach ($n in @(@('ActiveOverlayAcPowerScheme',$ac),@('ActiveOverlayDcPowerScheme',$dc))) { "
+          r"if ($n[1]) { Set-ItemProperty $k $n[0] $n[1] } else { Remove-ItemProperty $k $n[0] -EA SilentlyContinue } }",
           "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes').ActiveOverlayAcPowerScheme -eq 'ded574b5-45a0-4f42-8737-46345c09c238'",
-          read="$v=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes' -EA SilentlyContinue).ActiveOverlayAcPowerScheme; if ($v) { $v }",
+          read=r"$k=Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -EA SilentlyContinue; "
+               '"$($k.ActiveOverlayAcPowerScheme)|$($k.ActiveOverlayDcPowerScheme)"',
           prev_default="00000000-0000-0000-0000-000000000000")],
       laptop="only",
       warning="Con batería, la duración baja. Lo ideal es usarlo enchufado."),
@@ -241,9 +248,14 @@ tweaks = [
     T("hibernation_off", "energia", "Desactivar hibernación e Inicio rápido",
       "Libera varios GB del disco (hiberfil.sys) y hace que 'Apagar' sea un apagado completo (evita problemas de drivers acumulados).",
       2, "bajo", "calidad",
-      [ps("powercfg /h off", "if ('{prev}' -ne '0') { powercfg /h on }",
+      # 'ninguno' = el valor no existía (equipos sin hibernación): al revertir se deja igual, aunque
+      # Windows no deje volver a activarla. Copias antiguas sin ese dato se tratan como '1'.
+      [ps("powercfg /h off",
+          r"$p='{prev}'; if ($p -eq '0') { return }; $o=cmd /c 'powercfg /h on 2>&1'; "
+          r"if ($p -eq 'ninguno') { Remove-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' HibernateEnabled -EA SilentlyContinue } "
+          r"elseif ($LASTEXITCODE -ne 0) { throw ($o -join ' ') }",
           "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power').HibernateEnabled -eq 0",
-          read="[string](Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power').HibernateEnabled",
+          read=r"$v=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -EA SilentlyContinue).HibernateEnabled; if ($null -eq $v) { 'ninguno' } else { [string]$v }",
           prev_default="1")],
       laptop="skip"),
 
