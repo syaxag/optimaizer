@@ -90,7 +90,7 @@ pub fn load() -> Store {
 
 fn save(s: &Store) -> Result<(), String> {
     let t = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(file(), t).map_err(|e| format!("No se pudo guardar el resultado: {e}"))
+    std::fs::write(file(), t).map_err(|e| trf!("No se pudo guardar el resultado: {e}", "Couldn't save the result: {e}"))
 }
 
 fn now() -> u64 {
@@ -411,7 +411,7 @@ impl RunLock {
         if stale {
             let _ = std::fs::remove_file(&p);
         }
-        std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|_| "Ya se está midiendo.".to_string())?;
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|_| tr!("Ya se está midiendo.", "A measurement is already running.").to_string())?;
         Ok(RunLock(p))
     }
 }
@@ -423,7 +423,7 @@ impl Drop for RunLock {
 
 /// Mide y guarda. `kind` = "before" o "after". `fps` = resultado de la prueba de render de la interfaz.
 pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>, Option<u32>)) -> Result<Value, String> {
-    let _g = BUSY.try_lock().map_err(|_| "Ya se está midiendo.".to_string())?;
+    let _g = BUSY.try_lock().map_err(|_| tr!("Ya se está midiendo.", "A measurement is already running.").to_string())?;
     let _lock = RunLock::take()?;
     let r = measure(version, fps);
     let mut s = load();
@@ -436,7 +436,7 @@ pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>, Option<u32
         }
         _ => {
             if s.before.is_none() {
-                return Err("Primero hay que medir el antes.".into());
+                return Err(tr!("Primero hay que medir el antes.", "Take the before measurement first.").into());
             }
             s.after = Some(r);
             s.pending_after = false;
@@ -491,7 +491,7 @@ pub fn schedule_after() -> Result<(), String> {
          $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)\n\
          Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null\n'ok'"
     );
-    ps::run(&script).map_err(|e| format!("No se pudo programar la medición tras reiniciar: {e}"))?;
+    ps::run(&script).map_err(|e| trf!("No se pudo programar la medición tras reiniciar: {e}", "Couldn't schedule the measurement after restart: {e}"))?;
     let mut s = load();
     s.task = true;
     save(&s)
@@ -516,7 +516,7 @@ pub fn send(kind: &str, sys: &Value) -> Result<(), String> {
         "before" => s.before.clone(),
         _ => s.after.clone(),
     }
-    .ok_or("No hay resultado que enviar")?;
+    .ok_or(tr!("No hay resultado que enviar", "There's no result to send"))?;
     let mut before = s.before.clone();
     // FPS de versiones distintas de la prueba no son comparables: no se envían.
     if kind == "after" && before.as_ref().map(|b| b.fps_ver) != Some(r.fps_ver) {

@@ -1,5 +1,5 @@
 """Genera src-tauri/catalog/tweaks.json (escrito en Python para no pelear con el escapado de JSON)."""
-import json, sys
+import json, os, sys
 
 def reg(path, name, value, kind="dword"):
     return {"t": "reg", "path": path, "name": name, "kind": kind, "value": value}
@@ -585,6 +585,48 @@ tweaks = [
 
 ids = [t["id"] for t in tweaks]
 assert len(ids) == len(set(ids)), "IDs duplicados"
+
+# ───────── Inglés (Fase 7): tools/catalog_en.py ─────────
+# Cada texto en español lleva su versión *_en justo al lado. Si falta alguna, o sobra una que ya no
+# corresponde a nada, no se genera el catálogo.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from catalog_en import CATEGORIES_EN, TWEAKS_EN
+
+def with_en(d, en):
+    """Copia de d con cada campo traducido seguido de su campo _en."""
+    r = {}
+    for k, v in d.items():
+        r[k] = v
+        if k in en:
+            r[k + "_en"] = en[k]
+    return r
+
+errs = []
+cat_ids = [c["id"] for c in categories]
+errs += [f"categoría '{c}' sin inglés" for c in cat_ids if not str(CATEGORIES_EN.get(c, "")).strip()]
+errs += [f"inglés de una categoría que no existe: '{c}'" for c in CATEGORIES_EN if c not in cat_ids]
+for t in tweaks:
+    en = TWEAKS_EN.get(t["id"])
+    if en is None:
+        errs.append(f"ajuste '{t['id']}' sin inglés")
+        continue
+    for f in ("name", "description"):
+        if not str(en.get(f, "")).strip():
+            errs.append(f"ajuste '{t['id']}': falta {f}_en")
+    if t.get("warning", "").strip() and not str(en.get("warning", "")).strip():
+        errs.append(f"ajuste '{t['id']}': tiene warning pero falta warning_en")
+    if en.get("warning") and not t.get("warning", "").strip():
+        errs.append(f"ajuste '{t['id']}': warning_en sin warning en español")
+    extra = set(en) - {"name", "description", "warning"}
+    if extra:
+        errs.append(f"ajuste '{t['id']}': campos desconocidos {sorted(extra)}")
+errs += [f"inglés de un ajuste que no existe: '{i}'" for i in TWEAKS_EN if i not in ids]
+if errs:
+    raise SystemExit("Faltan o sobran textos en inglés (tools/catalog_en.py):\n  " + "\n  ".join(errs))
+
+categories = [with_en(c, {"name": CATEGORIES_EN[c["id"]]}) for c in categories]
+tweaks = [with_en(t, TWEAKS_EN[t["id"]]) for t in tweaks]
+
 out = {"categories": categories, "tweaks": tweaks}
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, indent=1)

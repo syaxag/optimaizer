@@ -184,13 +184,13 @@ fn enable_privilege(name: &str) -> Result<(), String> {
     unsafe {
         let mut token: HANDLE = null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) == 0 {
-            return Err("No se pudo abrir el token del proceso".into());
+            return Err(tr!("No se pudo abrir el token del proceso", "Couldn't open the process token").into());
         }
         let mut luid = LUID::default();
         let w = wide(name);
         if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) == 0 {
             CloseHandle(token);
-            return Err(format!("Privilegio desconocido: {name}"));
+            return Err(trf!("Privilegio desconocido: {name}", "Unknown privilege: {name}"));
         }
         let tp = TOKEN_PRIVILEGES {
             PrivilegeCount: 1,
@@ -200,7 +200,7 @@ fn enable_privilege(name: &str) -> Result<(), String> {
         let err = GetLastError();
         CloseHandle(token);
         if ok == 0 || err == 1300 {
-            return Err("Se necesitan permisos de administrador".into());
+            return Err(tr!("Se necesitan permisos de administrador", "Administrator rights are required").into());
         }
     }
     Ok(())
@@ -218,7 +218,7 @@ pub fn purge_standby_list() -> Result<u64, String> {
         NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, &mut cmd as *mut i32 as *mut c_void, 4)
     };
     if status != 0 {
-        return Err(format!("Windows rechazó la operación (NTSTATUS 0x{:08X})", status as u32));
+        return Err(tr!("Windows rechazó la operación (NTSTATUS 0x{:08X})", "Windows rejected the operation (NTSTATUS 0x{:08X})", status as u32));
     }
     let after = memory().1;
     Ok(after.saturating_sub(before))
@@ -235,12 +235,12 @@ pub fn set_priority(pid: u32, level: &str) -> Result<(), String> {
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
         if h.is_null() {
-            return Err("No se pudo abrir el proceso (¿permisos de administrador?)".into());
+            return Err(tr!("No se pudo abrir el proceso (¿permisos de administrador?)", "Couldn't open the process (administrator rights?)").into());
         }
         let ok = SetPriorityClass(h, class);
         CloseHandle(h);
         if ok == 0 {
-            return Err("Windows no permitió cambiar la prioridad".into());
+            return Err(tr!("Windows no permitió cambiar la prioridad", "Windows didn't allow changing the priority").into());
         }
     }
     Ok(())

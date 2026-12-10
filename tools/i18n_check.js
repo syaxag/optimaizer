@@ -1,6 +1,6 @@
 // Comprueba que cada texto de la interfaz tiene traducción al inglés.
 // Uso: node tools/i18n_check.js   (sale con error si falta alguno)
-// Revisa las llamadas t("…") de ui/*.js. Los textos fijos de index.html se comprueban en la vista previa:
+// Revisa las llamadas T("…") de ui/*.js. Los textos fijos de index.html se comprueban en la vista previa:
 // con el idioma en inglés, window.I18N_MISSING lista lo que se vio sin traducir.
 "use strict";
 const fs = require("fs");
@@ -11,8 +11,8 @@ global.I18N = { en: {} };
 require(path.join(ui, "lang", "en.js"));
 const en = global.I18N.en;
 
-// Literales "…" o `…` (sin ${}) como primer argumento de t(…).
-const lit = /\bt\(\s*("(?:[^"\\]|\\.)*"|`(?:[^`\\$]|\\.|\$(?!\{))*`)/g;
+// Literales "…" o `…` (sin ${}) como primer argumento de T(…).
+const lit = /\bT\(\s*("(?:[^"\\]|\\.)*"|`(?:[^`\\$]|\\.|\$(?!\{))*`)/g;
 const missing = [];
 const used = new Set();
 for (const f of fs.readdirSync(ui).filter((f) => f.endsWith(".js") && f !== "i18n.js")) {

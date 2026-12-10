@@ -227,6 +227,28 @@ Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. P
 
 **Riesgo:** es la fase más larga y toca casi todos los archivos. Por eso va al final, cuando las pruebas automáticas ya protegen lo demás.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar; falta tu lectura de la traducción.** El español sigue escrito en el código como texto original y el inglés vive al lado:
+- La interfaz pasa sus textos por `T("…")`. El inglés está en `ui/lang/en.js` (unas 770 frases), con la frase en español como clave.
+- `node tools/i18n_check.js` lista lo que falte por traducir o los huecos `{…}` que no coincidan. Hoy dice «Todo traducido».
+- Los 71 ajustes y las 9 categorías llevan `name_en`, `description_en` y `warning_en`. Están en `tools/catalog_en.py`, y `tools/gen_catalog.py` se niega a generar el catálogo si falta alguno.
+- En Rust, los mensajes usan `tr!("es", "en")`: errores, resultados, herramientas, limpieza, apps preinstaladas, guía de la BIOS, Modo Partida, avisos y el menú junto al reloj. El menú cambia de idioma al momento.
+- El idioma sale del de Windows; se cambia en Acerca de («Idioma · Language») y se guarda para el backend en `%LOCALAPPDATA%\Optimaizer\lang.txt`.
+- Términos fijos en `docs/GLOSARIO-EN.md`.
+
+**Qué queda en español a propósito:**
+- Lo que viene del propio Windows (nombres de planes de energía, salida de SFC, DISM y winget).
+- Los nombres de las tareas programadas, porque el desinstalador las busca por nombre.
+- Las notas de cada versión en GitHub.
+
+**Probado en la vista previa:**
+- Las 13 secciones en inglés, sin frases sin traducir.
+- Nada cortado a 1280×800 ni al tamaño mínimo (980×640).
+- El resumen tras optimizar, la bienvenida y el tutorial en inglés.
+- El español, igual que antes.
+- Pruebas de Rust, de «En tu PC» y clippy, bien.
+
+**Sin probar:** dentro de la app instalada.
+
 ---
 
 ## Fuera de este plan

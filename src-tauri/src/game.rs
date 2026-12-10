@@ -44,12 +44,12 @@ pub fn list_processes() -> Value {
 pub fn set_persistent_priority(exe: &str, enabled: bool) -> Result<(), String> {
     let exe = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_string();
     if !exe.to_ascii_lowercase().ends_with(".exe") || exe.contains("..") {
-        return Err("Nombre de ejecutable inválido".into());
+        return Err(tr!("Nombre de ejecutable inválido", "Invalid executable name").into());
     }
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let path = format!("{IFEO}\\{exe}\\PerfOptions");
     if enabled {
-        let (k, _) = hklm.create_subkey(&path).map_err(|e| format!("{e} (¿administrador?)"))?;
+        let (k, _) = hklm.create_subkey(&path).map_err(|e| trf!("{e} (¿administrador?)", "{e} (Administrator?)"))?;
         k.set_value("CpuPriorityClass", &3u32).map_err(|e| e.to_string())?; // 3 = Alta
     } else {
         let _ = hklm.delete_subkey_all(&path);
@@ -94,32 +94,32 @@ pub fn start(pid: Option<u32>) -> Value {
     let laptop_on_battery = win::has_battery() && !win::on_ac_power();
 
     if laptop_on_battery {
-        steps.push("Plan de energía sin cambios (portátil usando batería)".to_string());
+        steps.push(tr!("Plan de energía sin cambios (portátil usando batería)", "Power plan unchanged (laptop on battery)").to_string());
     } else if let Some(prev) = active_plan() {
         let target = if plan_exists(OUR_PLAN) { OUR_PLAN } else { HIGH_PLAN };
         if prev != target && ps::exec("powercfg.exe", &["/setactive", target]).is_ok() {
             // También en disco: si el PC se apaga o la app se cierra en plena partida, se restaura al volver a abrirla.
             let _ = std::fs::write(plan_file(), &prev);
             *PREV_PLAN.lock().unwrap() = Some(prev);
-            steps.push("Plan de energía de alto rendimiento activado temporalmente".into());
+            steps.push(tr!("Plan de energía de alto rendimiento activado temporalmente", "High performance power plan turned on temporarily").into());
         } else if prev == target {
-            steps.push("Ya estabas en un plan de alto rendimiento".into());
+            steps.push(tr!("Ya estabas en un plan de alto rendimiento", "You were already on a high performance power plan").into());
         } else {
-            steps.push("No se pudo cambiar el plan de energía".into());
+            steps.push(tr!("No se pudo cambiar el plan de energía", "Couldn't change the power plan").into());
         }
     }
 
     match win::purge_standby_list() {
-        Ok(b) => steps.push(format!("RAM en espera liberada: {} MB", b / 1_048_576)),
-        Err(e) => steps.push(format!("No se pudo liberar RAM en espera: {e}")),
+        Ok(b) => steps.push(tr!("RAM en espera liberada: {} MB", "Standby RAM freed: {} MB", b / 1_048_576)),
+        Err(e) => steps.push(trf!("No se pudo liberar RAM en espera: {e}", "Couldn't free standby RAM: {e}")),
     }
     if ps::exec("ipconfig.exe", &["/flushdns"]).is_ok() {
-        steps.push("Caché DNS vaciada".into());
+        steps.push(tr!("Caché DNS vaciada", "DNS cache cleared").into());
     }
     if let Some(pid) = pid {
         match win::set_priority(pid, "high") {
-            Ok(_) => steps.push("Prioridad de CPU del juego: Alta".into()),
-            Err(e) => steps.push(format!("Prioridad del juego: {e}")),
+            Ok(_) => steps.push(tr!("Prioridad de CPU del juego: Alta", "Game CPU priority: High").into()),
+            Err(e) => steps.push(trf!("Prioridad del juego: {e}", "Game priority: {e}")),
         }
     }
     serde_json::json!({ "active": true, "steps": steps })
@@ -146,10 +146,10 @@ pub fn stop() -> Value {
     let _ = std::fs::remove_file(plan_file());
     if let Some(prev) = PREV_PLAN.lock().unwrap().take() {
         if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {
-            steps.push("Plan de energía original restaurado".to_string());
+            steps.push(tr!("Plan de energía original restaurado", "Original power plan restored").to_string());
         }
     } else {
-        steps.push("No había nada que restaurar".to_string());
+        steps.push(tr!("No había nada que restaurar", "There was nothing to restore").to_string());
     }
     serde_json::json!({ "active": false, "steps": steps })
 }
@@ -158,7 +158,7 @@ pub fn stop() -> Value {
 /// Clave en HKCU: no necesita administrador. Útil en PCs/portátiles con gráfica integrada + dedicada.
 pub fn set_gpu_preference(exe_path: &str, high: bool) -> Result<(), String> {
     if !exe_path.to_ascii_lowercase().ends_with(".exe") || !std::path::Path::new(exe_path).is_absolute() {
-        return Err("Ruta de ejecutable inválida".into());
+        return Err(tr!("Ruta de ejecutable inválida", "Invalid executable path").into());
     }
     let (k, _) = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey(r"Software\Microsoft\DirectX\UserGpuPreferences")

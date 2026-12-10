@@ -221,13 +221,20 @@ pub fn info() -> Value {
 /// Reinicia el equipo y entra directamente en la configuración UEFI (sin pulsar Supr/F2 al arrancar).
 pub fn reboot_to_firmware() -> Result<String, String> {
     if firmware() != "UEFI" {
-        return Err("Tu equipo arranca en modo BIOS antiguo: entra pulsando Supr o F2 justo al encenderlo.".into());
+        return Err(tr!(
+            "Tu equipo arranca en modo BIOS antiguo: entra pulsando Supr o F2 justo al encenderlo.",
+            "Your PC boots in legacy BIOS mode: enter it by pressing Del or F2 right when you turn it on."
+        )
+        .into());
     }
     if !win::is_admin() {
-        return Err("Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.".into());
+        return Err(tr!(
+            "Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.",
+            "Administrator rights needed: close Optimaizer and reopen it with right-click → Run as administrator."
+        ).into());
     }
-    ps::exec("shutdown.exe", &["/r", "/fw", "/t", "5", "/c", "Optimaizer: reiniciando en la BIOS/UEFI"])
-        .map(|_| "El equipo se reiniciará en 5 segundos y entrará en la BIOS. Guarda tu trabajo.".into())
+    ps::exec("shutdown.exe", &["/r", "/fw", "/t", "5", "/c", tr!("Optimaizer: reiniciando en la BIOS/UEFI", "Optimaizer: restarting into the BIOS/UEFI")])
+        .map(|_| tr!("El equipo se reiniciará en 5 segundos y entrará en la BIOS. Guarda tu trabajo.", "Your PC will restart in 5 seconds and enter the BIOS. Save your work.").into())
 }
 
 #[cfg(test)]

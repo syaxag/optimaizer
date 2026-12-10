@@ -6,34 +6,34 @@ const TOUR_KEY = "optimaizer.tour"; // "done" o "skipped": no vuelve a ofrecerse
 
 /** Un paso por sección. `sel`: lo que se ilumina. El recorrido completo usa los que llevan `tour: true`. */
 const HELP = {
-  panel: { sel: "#view-panel .hero", tour: true, title: "Panel",
-    text: "Tu PC de un vistazo: la nota de optimización, tu equipo y qué te está quitando rendimiento, con lo que más pesa primero." },
-  mediciones: { sel: "#bench-guide", tour: true, title: "Mediciones",
-    text: "Mide tu PC antes y después de optimizar, y los FPS de tus juegos de verdad. Los pasos te dicen qué toca en cada momento." },
-  perfiles: { sel: "#profiles", tour: true, title: "Optimizar",
-    text: "Elige un perfil y aplícalo. Antes ves cada ajuste y si a tu PC le conviene; al terminar te decimos qué va a pasar y qué te toca a ti." },
-  juego: { sel: "#view-juego .view-head", tour: true, title: "Modo Partida",
-    text: "Un empujón mientras juegas: cierra lo que estorba y sube el rendimiento. Al terminar todo vuelve a como estaba. Puede activarse solo al abrir tus juegos." },
-  ajustes: { sel: "#view-ajustes .view-head", tour: true, title: "Ajustes",
-    text: "Todos los ajustes uno a uno, con lo que hacen, su riesgo y su efecto en tu PC. Para quien quiere decidir cada cosa." },
-  limpieza: { sel: "#view-limpieza .bigstat", tour: true, title: "Limpieza",
-    text: "Borra temporales y cachés que Windows vuelve a crear solo. Nunca toca tus documentos, fotos ni partidas guardadas." },
-  inicio: { sel: "#view-inicio .view-head", title: "Inicio de Windows",
-    text: "Los programas que arrancan con Windows. Desactivarlos no los desinstala: los abres cuando quieras y no gastan mientras juegas." },
-  apps: { sel: "#view-apps .view-head", title: "Apps preinstaladas",
-    text: "Apps que trae Windows y casi nadie usa. Quitarlas libera espacio y procesos; todas se reinstalan gratis desde Microsoft Store." },
-  drivers: { sel: "#view-drivers .view-head", tour: true, title: "Drivers y BIOS",
-    text: "Drivers nuevos desde Windows Update, el canal oficial. En «BIOS y RAM» ves lo que solo se cambia en la BIOS, como XMP para que tu RAM vaya a su velocidad." },
-  bios: { sel: "#view-bios .view-head", title: "BIOS y RAM",
-    text: "XMP o EXPO, TPM y Secure Boot se activan en la BIOS: Windows solo puede leerlos. Aquí ves cómo los tienes y dónde cambiarlos en tu placa." },
-  herramientas: { sel: "#view-herramientas .view-head", title: "Herramientas",
-    text: "Utilidades oficiales de Windows para comprobar y reparar el equipo, cada una con lo que hace y cuándo usarla." },
+  panel: { sel: "#view-panel .hero", tour: true, title: T("Panel"),
+    text: T("Tu PC de un vistazo: la nota de optimización, tu equipo y qué te está quitando rendimiento, con lo que más pesa primero.") },
+  mediciones: { sel: "#bench-guide", tour: true, title: T("Mediciones"),
+    text: T("Mide tu PC antes y después de optimizar, y los FPS de tus juegos de verdad. Los pasos te dicen qué toca en cada momento.") },
+  perfiles: { sel: "#profiles", tour: true, title: T("Optimizar"),
+    text: T("Elige un perfil y aplícalo. Antes ves cada ajuste y si a tu PC le conviene; al terminar te decimos qué va a pasar y qué te toca a ti.") },
+  juego: { sel: "#view-juego .view-head", tour: true, title: T("Modo Partida"),
+    text: T("Un empujón mientras juegas: cierra lo que estorba y sube el rendimiento. Al terminar todo vuelve a como estaba. Puede activarse solo al abrir tus juegos.") },
+  ajustes: { sel: "#view-ajustes .view-head", tour: true, title: T("Ajustes"),
+    text: T("Todos los ajustes uno a uno, con lo que hacen, su riesgo y su efecto en tu PC. Para quien quiere decidir cada cosa.") },
+  limpieza: { sel: "#view-limpieza .bigstat", tour: true, title: T("Limpieza"),
+    text: T("Borra temporales y cachés que Windows vuelve a crear solo. Nunca toca tus documentos, fotos ni partidas guardadas.") },
+  inicio: { sel: "#view-inicio .view-head", title: T("Inicio de Windows"),
+    text: T("Los programas que arrancan con Windows. Desactivarlos no los desinstala: los abres cuando quieras y no gastan mientras juegas.") },
+  apps: { sel: "#view-apps .view-head", title: T("Apps preinstaladas"),
+    text: T("Apps que trae Windows y casi nadie usa. Quitarlas libera espacio y procesos; todas se reinstalan gratis desde Microsoft Store.") },
+  drivers: { sel: "#view-drivers .view-head", tour: true, title: T("Drivers y BIOS"),
+    text: T("Drivers nuevos desde Windows Update, el canal oficial. En «BIOS y RAM» ves lo que solo se cambia en la BIOS, como XMP para que tu RAM vaya a su velocidad.") },
+  bios: { sel: "#view-bios .view-head", title: T("BIOS y RAM"),
+    text: T("XMP o EXPO, TPM y Secure Boot se activan en la BIOS: Windows solo puede leerlos. Aquí ves cómo los tienes y dónde cambiarlos en tu placa.") },
+  herramientas: { sel: "#view-herramientas .view-head", title: T("Herramientas"),
+    text: T("Utilidades oficiales de Windows para comprobar y reparar el equipo, cada una con lo que hace y cuándo usarla.") },
   rycerz: { sel: "#view-rycerz .partner-hero", title: "Rycerz eSports",
-    text: "La colaboración con Rycerz eSports: el PC a punto para competir, sin nada que ponga en riesgo tu cuenta." },
-  respaldo: { sel: "#view-respaldo .view-head", tour: true, title: "Respaldo",
-    text: "Todo lo que aplica Optimaizer se puede deshacer aquí, uno a uno o todo junto, con tu valor original exacto." },
+    text: T("La colaboración con Rycerz eSports: el PC a punto para competir, sin nada que ponga en riesgo tu cuenta.") },
+  respaldo: { sel: "#view-respaldo .view-head", tour: true, title: T("Respaldo"),
+    text: T("Todo lo que aplica Optimaizer se puede deshacer aquí, uno a uno o todo junto, con tu valor original exacto.") },
 };
-const TOUR_END = { title: "Eso es todo", text: "Si quieres repasar algo, el botón «?» de cada sección explica esa parte. En «Acerca de» puedes repetir este recorrido entero." };
+const TOUR_END = { title: T("Eso es todo"), text: T("Si quieres repasar algo, el botón «?» de cada sección explica esa parte. En «Acerca de» puedes repetir este recorrido entero.") };
 
 function tourSeen() {
   try { return !!localStorage.getItem(TOUR_KEY); } catch { return true; }
@@ -47,16 +47,16 @@ function tourOffer() {
   if (tourSeen() || document.querySelector(".modal-bg, .tour")) return;
   const bg = document.createElement("div");
   bg.className = "modal-bg";
-  bg.innerHTML = `<div class="card glow modal"><h3>¿Te enseño Optimaizer en un minuto?</h3>
-    <div class="body">Un recorrido corto por cada parte: qué hace y cuándo usarla. Puedes saltarlo cuando quieras y repetirlo desde «Acerca de».</div>
-    <div class="acts"><button class="btn ghost" data-a="0">Ahora no</button><button class="btn primary" data-a="1">Sí, enséñame</button></div></div>`;
+  bg.innerHTML = `<div class="card glow modal"><h3>${T("¿Te enseño Optimaizer en un minuto?")}</h3>
+    <div class="body">${T("Un recorrido corto por cada parte: qué hace y cuándo usarla. Puedes saltarlo cuando quieras y repetirlo desde «Acerca de».")}</div>
+    <div class="acts"><button class="btn ghost" data-a="0">${T("Ahora no")}</button><button class="btn primary" data-a="1">${T("Sí, enséñame")}</button></div></div>`;
   document.body.appendChild(bg);
   bg.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]");
     if (!a) return;
     bg.remove();
     if (a.dataset.a === "1") tourStart();
-    else { tourMark("skipped"); toast("De acuerdo. Si cambias de idea, está en «Acerca de»."); }
+    else { tourMark("skipped"); toast(T("De acuerdo. Si cambias de idea, está en «Acerca de».")); }
   });
 }
 
@@ -72,7 +72,7 @@ function tourStart(only) {
     <div class="tour-card card glow" role="dialog" aria-modal="true" aria-labelledby="tour-t">
       <div class="tour-count"></div><h3 id="tour-t"></h3><p></p>
       <div class="acts"><button class="btn link" data-t="skip"></button><span class="sp"></span>
-        <button class="btn ghost" data-t="back">Atrás</button><button class="btn primary" data-t="next"></button></div></div>`;
+        <button class="btn ghost" data-t="back">${T("Atrás")}</button><button class="btn primary" data-t="next"></button></div></div>`;
   document.body.appendChild(root);
   const hole = root.querySelector(".tour-hole"), card = root.querySelector(".tour-card");
   let target = null;
@@ -105,13 +105,13 @@ function tourStart(only) {
     }
     target = s.sel ? $(s.sel) : null;
     target?.scrollIntoView({ block: "center", behavior: "instant" });
-    root.querySelector(".tour-count").textContent = only ? "Ayuda" : `${i + 1} de ${steps.length}`;
+    root.querySelector(".tour-count").textContent = only ? T("Ayuda") : T("{n} de {total}", { n: i + 1, total: steps.length });
     root.querySelector("#tour-t").textContent = s.title;
     card.querySelector("p").textContent = s.text;
     root.querySelector('[data-t="back"]').hidden = only || i === 0;
-    root.querySelector('[data-t="skip"]').textContent = only ? "" : "Saltar";
+    root.querySelector('[data-t="skip"]').textContent = only ? "" : T("Saltar");
     root.querySelector('[data-t="skip"]').hidden = !!only || i === steps.length - 1;
-    root.querySelector('[data-t="next"]').textContent = only ? "Entendido" : i === steps.length - 1 ? "Terminar" : "Siguiente";
+    root.querySelector('[data-t="next"]').textContent = only ? T("Entendido") : i === steps.length - 1 ? T("Terminar") : T("Siguiente");
     requestAnimationFrame(() => { place(); card.classList.add("in"); root.querySelector('[data-t="next"]').focus(); });
   };
 
@@ -121,7 +121,7 @@ function tourStart(only) {
     root.remove();
     if (!only) {
       tourMark(how);
-      if (how === "skipped") toast("Recorrido saltado. Puedes repetirlo desde «Acerca de».");
+      if (how === "skipped") toast(T("Recorrido saltado. Puedes repetirlo desde «Acerca de»."));
     }
   };
   const move = (d) => {
@@ -156,8 +156,8 @@ for (const view of Object.keys(HELP)) {
   b.className = "help-btn";
   b.type = "button";
   b.textContent = "?";
-  b.title = "¿Para qué sirve esta sección?";
-  b.setAttribute("aria-label", "Ayuda de esta sección");
+  b.title = T("¿Para qué sirve esta sección?");
+  b.setAttribute("aria-label", T("Ayuda de esta sección"));
   b.addEventListener("click", (e) => { e.stopPropagation(); tourStart(view); });
   if (view === "panel") b.classList.add("float");
   h1.append(b);
@@ -166,12 +166,12 @@ $("#tour-again")?.addEventListener("click", () => tourStart());
 
 // ───────────────────────── términos explicados al pasar el ratón ─────────────────────────
 const TERMS = [
-  [/FPS/, "FPS: fotogramas por segundo, cuántas imágenes dibuja tu PC cada segundo. Más FPS, imagen más fluida."],
-  [/1\s?% (?:más )?baj[oa]s?/i, "1% bajo: los FPS de los fotogramas más lentos (el 1% peor). Si es bajo notas tirones aunque la media sea alta."],
-  [/latencia/i, "Latencia: el tiempo entre que haces algo (un clic, una tecla) y lo ves en pantalla. Menos es mejor."],
-  [/HAGS/, "HAGS: programación de GPU acelerada por hardware. La gráfica organiza su propio trabajo; la necesita la Generación de fotogramas de NVIDIA."],
-  [/VBS|HVCI|Integridad de memoria/, "VBS / HVCI (Integridad de memoria): protegen Windows aislando partes del sistema, a cambio de algo de rendimiento. Algunos antitrampas, como Vanguard, la piden activa."],
-  [/XMP|EXPO|DOCP/, "XMP / EXPO / DOCP: perfiles de la RAM que se activan en la BIOS para que vaya a la velocidad con la que se vende. Sin ellos va más lenta."],
+  [/FPS/, T("FPS: fotogramas por segundo, cuántas imágenes dibuja tu PC cada segundo. Más FPS, imagen más fluida.")],
+  [/1\s?% (?:más )?baj[oa]s?|1\s?% lows?/i, T("1% bajo: los FPS de los fotogramas más lentos (el 1% peor). Si es bajo notas tirones aunque la media sea alta.")],
+  [/latencia|latency/i, T("Latencia: el tiempo entre que haces algo (un clic, una tecla) y lo ves en pantalla. Menos es mejor.")],
+  [/HAGS/, T("HAGS: programación de GPU acelerada por hardware. La gráfica organiza su propio trabajo; la necesita la Generación de fotogramas de NVIDIA.")],
+  [/VBS|HVCI|Integridad de memoria|Memory integrity/, T("VBS / HVCI (Integridad de memoria): protegen Windows aislando partes del sistema, a cambio de algo de rendimiento. Algunos antitrampas, como Vanguard, la piden activa.")],
+  [/XMP|EXPO|DOCP/, T("XMP / EXPO / DOCP: perfiles de la RAM que se activan en la BIOS para que vaya a la velocidad con la que se vende. Sin ellos va más lenta.")],
 ];
 // Solo en textos explicativos: nunca dentro de botones, campos ni código.
 const TERM_AREAS = ".view-head .lead, #hero-lead, .sect-sub, .diag .t, .diag .d, .bench-table .k, .bench-table .h, .bench-note, .guide li, .howto span, .tw .desc, .fit, .next .blk";

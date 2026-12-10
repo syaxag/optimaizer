@@ -24,7 +24,7 @@ pub fn run(script: &str) -> Result<String, String> {
         ])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("No se pudo iniciar PowerShell: {e}"))?;
+        .map_err(|e| trf!("No se pudo iniciar PowerShell: {e}", "Couldn't start PowerShell: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() {
         Ok(stdout)
@@ -40,14 +40,14 @@ pub fn exec(program: &str, args: &[&str]) -> Result<String, String> {
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar {program}: {e}"))?;
+        .map_err(|e| trf!("No se pudo ejecutar {program}: {e}", "Couldn't run {program}: {e}"))?;
     let s = crate::win::decode_console(&out.stdout).trim().to_string();
     if out.status.success() {
         Ok(s)
     } else {
         let e = crate::win::decode_console(&out.stderr).trim().to_string();
         let detail = if s.is_empty() { e } else { s };
-        Err(format!("{program} terminó con código {}: {}", out.status.code().unwrap_or(-1), last_lines(&detail, 3)))
+        Err(tr!("{} terminó con código {}: {}", "{} exited with code {}: {}", program, out.status.code().unwrap_or(-1), last_lines(&detail, 3)))
     }
 }
 

@@ -42,10 +42,10 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         .stderr(std::process::Stdio::piped())
         .creation_flags(0x0800_0000)
         .spawn()
-        .map_err(|e| format!("No se pudo iniciar PowerShell: {e}"))?;
+        .map_err(|e| trf!("No se pudo iniciar PowerShell: {e}", "Couldn't start PowerShell: {e}"))?;
     // Se leen las salidas mientras corre: si se llenara el búfer, PowerShell se quedaría bloqueado hasta el límite de tiempo.
-    let mut so = child.stdout.take().ok_or("Sin salida de PowerShell")?;
-    let mut se = child.stderr.take().ok_or("Sin salida de PowerShell")?;
+    let mut so = child.stdout.take().ok_or(tr!("Sin salida de PowerShell", "No output from PowerShell"))?;
+    let mut se = child.stderr.take().ok_or(tr!("Sin salida de PowerShell", "No output from PowerShell"))?;
     let t_out = std::thread::spawn(move || { let mut b = vec![]; let _ = std::io::Read::read_to_end(&mut so, &mut b); b });
     let t_err = std::thread::spawn(move || { let mut b = vec![]; let _ = std::io::Read::read_to_end(&mut se, &mut b); b });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(mins * 60);
@@ -55,7 +55,10 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         }
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
-            return Err(format!("Windows Update no respondió en {mins} minutos. Inténtalo más tarde."));
+            return Err(trf!(
+                "Windows Update no respondió en {mins} minutos. Inténtalo más tarde.",
+                "Windows Update didn't respond within {mins} minutes. Try again later."
+            ));
         }
         std::thread::sleep(std::time::Duration::from_millis(400));
     };
@@ -99,13 +102,16 @@ ConvertTo-Json @($o) -Compress"
         ),
         6,
     )?;
-    serde_json::from_str(if out.is_empty() { "[]" } else { &out }).map_err(|_| "Windows Update devolvió una respuesta que no se pudo leer".into())
+    serde_json::from_str(if out.is_empty() { "[]" } else { &out }).map_err(|_| tr!("Windows Update devolvió una respuesta que no se pudo leer", "Windows Update returned a response that couldn't be read").into())
 }
 
 /// Descarga e instala las actualizaciones de driver elegidas (por su UpdateID).
 pub fn install_updates(ids: &[String]) -> Result<Value, String> {
     if !win::is_admin() {
-        return Err("Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.".into());
+        return Err(tr!(
+            "Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.",
+            "Administrator rights needed: close Optimaizer and reopen it with right-click → Run as administrator."
+        ).into());
     }
     let ids: Vec<String> = ids
         .iter()
@@ -113,7 +119,7 @@ pub fn install_updates(ids: &[String]) -> Result<Value, String> {
         .map(|i| format!("'{i}'"))
         .collect();
     if ids.is_empty() {
-        return Err("No hay drivers seleccionados".into());
+        return Err(tr!("No hay drivers seleccionados", "No drivers selected").into());
     }
     let out = ps_timed(
         &format!(
@@ -129,7 +135,7 @@ $o=@(); for($k=0; $k -lt $col.Count; $k++) {{ $o+=[pscustomobject]@{{ id=$col.It
         ),
         45,
     )?;
-    serde_json::from_str(&out).map_err(|_| "La instalación terminó pero no se pudo leer el resultado".into())
+    serde_json::from_str(&out).map_err(|_| tr!("La instalación terminó pero no se pudo leer el resultado", "The installation finished but the result couldn't be read").into())
 }
 
 #[cfg(test)]

@@ -13,17 +13,40 @@ use winreg::RegKey;
 
 use crate::{ps, win};
 
-#[derive(Serialize, Clone)]
+#[derive(Clone)]
 pub struct Tool {
     pub id: &'static str,
     /// diag = comprobar, mant = mantenimiento, apps = programas, rep = reparar
     pub group: &'static str,
     pub name: &'static str,
+    pub name_en: &'static str,
     pub what: &'static str,
+    pub what_en: &'static str,
     pub when: &'static str,
+    pub when_en: &'static str,
     pub duration: &'static str,
+    pub duration_en: &'static str,
     pub reboot: bool,
     pub admin: bool,
+}
+
+/// A la interfaz le llegan `name`, `what`, `when` y `duration` ya en el idioma elegido.
+impl Serialize for Tool {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let en = crate::i18n::en();
+        let pick = |es: &'static str, en_text: &'static str| if en { en_text } else { es };
+        let mut st = s.serialize_struct("Tool", 8)?;
+        st.serialize_field("id", self.id)?;
+        st.serialize_field("group", self.group)?;
+        st.serialize_field("name", pick(self.name, self.name_en))?;
+        st.serialize_field("what", pick(self.what, self.what_en))?;
+        st.serialize_field("when", pick(self.when, self.when_en))?;
+        st.serialize_field("duration", pick(self.duration, self.duration_en))?;
+        st.serialize_field("reboot", &self.reboot)?;
+        st.serialize_field("admin", &self.admin)?;
+        st.end()
+    }
 }
 
 pub const TOOLS: &[Tool] = &[
@@ -31,9 +54,13 @@ pub const TOOLS: &[Tool] = &[
         id: "latency",
         group: "diag",
         name: "Test de ping y estabilidad",
+        name_en: "Ping and stability test",
         what: "Envía 20 pings a Cloudflare (1.1.1.1) y Google (8.8.8.8) y mide la media, la variación (jitter) y los paquetes perdidos. No cambia nada.",
+        what_en: "Sends 20 pings to Cloudflare (1.1.1.1) and Google (8.8.8.8) and measures the average, the variation (jitter) and lost packets. Changes nothing.",
         when: "Si notas lag, tirones de red o 'rubber banding' en partidas online.",
+        when_en: "If you notice lag, network stutters or 'rubber banding' in online matches.",
         duration: "~10 s",
+        duration_en: "~10 s",
         reboot: false,
         admin: false,
     },
@@ -41,9 +68,13 @@ pub const TOOLS: &[Tool] = &[
         id: "disk_health",
         group: "diag",
         name: "Salud de los discos",
+        name_en: "Disk health",
         what: "Lee el estado que reporta cada disco (sano, con avisos o con fallos), su desgaste y su temperatura. No cambia nada.",
+        what_en: "Reads the status each disk reports (healthy, with warnings or failing), its wear and its temperature. Changes nothing.",
         when: "Si el PC va a tirones al cargar, hace ruidos o quieres saber cuánta vida le queda al SSD.",
+        when_en: "If your PC stutters while loading, makes noises, or you want to know how much life your SSD has left.",
         duration: "Segundos",
+        duration_en: "Seconds",
         reboot: false,
         admin: false,
     },
@@ -51,9 +82,13 @@ pub const TOOLS: &[Tool] = &[
         id: "battery_report",
         group: "diag",
         name: "Informe de batería (portátiles)",
+        name_en: "Battery report (laptops)",
         what: "Genera el informe oficial de Windows con la capacidad original de la batería, la actual y su historial de uso.",
+        what_en: "Creates the official Windows report with the battery's original capacity, its current capacity and its usage history.",
         when: "Si la batería dura menos que antes o vas a comprar un portátil de segunda mano.",
+        when_en: "If the battery lasts less than before or you're buying a used laptop.",
         duration: "Segundos",
+        duration_en: "Seconds",
         reboot: false,
         admin: false,
     },
@@ -61,9 +96,13 @@ pub const TOOLS: &[Tool] = &[
         id: "winget_upgrade",
         group: "apps",
         name: "Actualizar todas tus apps",
+        name_en: "Update all your apps",
         what: "Usa winget, el gestor oficial de Microsoft, para actualizar de una vez los programas instalados (navegadores, Discord, Steam, 7-Zip…). Las apps abiertas pueden cerrarse para actualizarse.",
+        what_en: "Uses winget, Microsoft's official package manager, to update your installed programs in one go (browsers, Discord, Steam, 7-Zip…). Open apps may close to update.",
         when: "Una vez al mes. Cierra tus juegos antes.",
+        when_en: "Once a month. Close your games first.",
         duration: "2–20 min",
+        duration_en: "2–20 min",
         reboot: false,
         admin: false,
     },
@@ -71,9 +110,13 @@ pub const TOOLS: &[Tool] = &[
         id: "store_reset",
         group: "apps",
         name: "Reparar Microsoft Store",
+        name_en: "Repair Microsoft Store",
         what: "Vacía la caché de la Tienda de Microsoft / Xbox app.",
+        what_en: "Clears the cache of the Microsoft Store / Xbox app.",
         when: "Si la Store o Game Pass no descargan o se quedan atascados.",
+        when_en: "If the Store or Game Pass won't download or gets stuck.",
         duration: "Segundos",
+        duration_en: "Seconds",
         reboot: false,
         admin: false,
     },
@@ -81,9 +124,13 @@ pub const TOOLS: &[Tool] = &[
         id: "trim",
         group: "mant",
         name: "Optimizar SSD (TRIM)",
+        name_en: "Optimize SSD (TRIM)",
         what: "Le dice al SSD qué bloques ya no se usan para que escriba más rápido. En discos duros (HDD) se omite.",
+        what_en: "Tells the SSD which blocks are no longer in use so it writes faster. Hard drives (HDD) are skipped.",
         when: "Una vez al mes, o si notas el disco más lento que antes.",
+        when_en: "Once a month, or if your disk feels slower than before.",
         duration: "1–2 min",
+        duration_en: "1–2 min",
         reboot: false,
         admin: true,
     },
@@ -91,9 +138,13 @@ pub const TOOLS: &[Tool] = &[
         id: "component_cleanup",
         group: "mant",
         name: "Limpiar restos de actualizaciones",
+        name_en: "Clean up update leftovers",
         what: "Elimina versiones antiguas de componentes de Windows que quedan tras las actualizaciones (WinSxS). Suele liberar varios GB.",
+        what_en: "Removes old versions of Windows components left behind by updates (WinSxS). It often frees several GB.",
         when: "Después de una actualización grande de Windows.",
+        when_en: "After a big Windows update.",
         duration: "5–15 min",
+        duration_en: "5–15 min",
         reboot: false,
         admin: true,
     },
@@ -101,9 +152,13 @@ pub const TOOLS: &[Tool] = &[
         id: "sfc",
         group: "rep",
         name: "Reparar archivos de Windows (SFC)",
+        name_en: "Repair Windows files (SFC)",
         what: "Revisa todos los archivos del sistema y reemplaza los dañados por copias buenas.",
+        what_en: "Checks all system files and replaces damaged ones with good copies.",
         when: "Si tienes cierres inesperados, pantallazos azules o algo de Windows no abre.",
+        when_en: "If you get unexpected crashes, blue screens, or something in Windows won't open.",
         duration: "5–20 min",
+        duration_en: "5–20 min",
         reboot: false,
         admin: true,
     },
@@ -111,9 +166,13 @@ pub const TOOLS: &[Tool] = &[
         id: "dism",
         group: "rep",
         name: "Reparar imagen de Windows (DISM)",
+        name_en: "Repair Windows image (DISM)",
         what: "Descarga de Windows Update las piezas buenas para reparar la base del sistema. Úsalo antes de SFC si SFC no pudo arreglar algo.",
+        what_en: "Downloads good parts from Windows Update to repair the base of the system. Use it before SFC if SFC couldn't fix something.",
         when: "Cuando SFC dice que encontró errores que no pudo reparar.",
+        when_en: "When SFC says it found errors it couldn't repair.",
         duration: "10–30 min",
+        duration_en: "10–30 min",
         reboot: false,
         admin: true,
     },
@@ -121,9 +180,13 @@ pub const TOOLS: &[Tool] = &[
         id: "net_reset",
         group: "rep",
         name: "Reiniciar la red",
+        name_en: "Reset network",
         what: "Restablece Winsock y la pila TCP/IP a valores de fábrica y renueva la IP.",
+        what_en: "Resets Winsock and the TCP/IP stack to factory defaults and renews the IP.",
         when: "Si internet va raro, no carga páginas o los juegos no conectan y el router está bien.",
+        when_en: "If the internet acts up, pages won't load or games won't connect and the router is fine.",
         duration: "Segundos",
+        duration_en: "Seconds",
         reboot: true,
         admin: true,
     },
@@ -131,9 +194,13 @@ pub const TOOLS: &[Tool] = &[
         id: "restore_ui",
         group: "rep",
         name: "Abrir Restaurar sistema",
+        name_en: "Open System Restore",
         what: "Abre la herramienta de Windows para volver a un punto de restauración anterior.",
+        what_en: "Opens the Windows tool to go back to an earlier restore point.",
         when: "Si algo dejó de funcionar y quieres volver atrás todo el equipo.",
+        when_en: "If something stopped working and you want to roll back the whole PC.",
         duration: "—",
+        duration_en: "—",
         reboot: false,
         admin: false,
     },
@@ -166,7 +233,7 @@ fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), S
         .stderr(Stdio::piped())
         .creation_flags(0x0800_0000)
         .spawn()
-        .map_err(|e| format!("No se pudo iniciar {program}: {e}"))?;
+        .map_err(|e| trf!("No se pudo iniciar {program}: {e}", "Couldn't start {program}: {e}"))?;
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
     let t_out = std::thread::spawn(move || { let mut b = vec![]; let _ = out.read_to_end(&mut b); b });
@@ -178,7 +245,7 @@ fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), S
         }
         if Instant::now() > deadline {
             let _ = child.kill();
-            return Err(format!("Se canceló: tardó más de {mins} minutos."));
+            return Err(trf!("Se canceló: tardó más de {mins} minutos.", "Canceled: it took more than {mins} minutes."));
         }
         std::thread::sleep(Duration::from_millis(400));
     };
@@ -189,7 +256,7 @@ fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), S
 
 /// Abre un programa sin esperar a que termine.
 fn launch(program: &str, args: &[&str]) -> Result<(), String> {
-    Command::new(program).args(args).spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir {program}: {e}"))
+    Command::new(program).args(args).spawn().map(|_| ()).map_err(|e| trf!("No se pudo abrir {program}: {e}", "Couldn't open {program}: {e}"))
 }
 
 /// Si un servicio necesario está deshabilitado (Start=4), lo pasa a manual mientras dura `f` y luego lo deja como estaba.
@@ -218,56 +285,85 @@ pub fn run(id: &str) -> Result<ToolResult, String> {
 fn run_simple(id: &str) -> Result<String, String> {
     let needs_admin = TOOLS.iter().find(|t| t.id == id).map(|t| t.admin).unwrap_or(false);
     if needs_admin && !win::is_admin() {
-        return Err("Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.".into());
+        return Err(tr!(
+            "Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.",
+            "Administrator rights needed: close Optimaizer and reopen it with right-click → Run as administrator."
+        ).into());
     }
-    let _guard = BUSY.try_lock().map_err(|_| "Ya hay otra herramienta en marcha. Espera a que termine.".to_string())?;
+    let _guard = BUSY.try_lock().map_err(|_| tr!("Ya hay otra herramienta en marcha. Espera a que termine.", "Another tool is already running. Wait for it to finish.").to_string())?;
     match id {
         "trim" => with_service("defragsvc", || {
             ps::run(
                 "$r=@(); foreach($v in Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter -and $_.FileSystem -eq 'NTFS' }) { \
-                   try { Optimize-Volume -DriveLetter $v.DriveLetter -ReTrim -ErrorAction Stop; $r += \"$($v.DriveLetter): SSD optimizado\" } \
-                   catch { $r += \"$($v.DriveLetter): no es SSD, se omite\" } }; $r -join ' · '",
+                   try { Optimize-Volume -DriveLetter $v.DriveLetter -ReTrim -ErrorAction Stop; $r += \"$($v.DriveLetter)=1\" } \
+                   catch { $r += \"$($v.DriveLetter)=0\" } }; $r -join ','",
             )
-            .map(|s| if s.is_empty() { "No se encontraron unidades para optimizar".into() } else { s })
+            .map(|s| trim_summary(s.lines().last().unwrap_or("")))
         }),
         "component_cleanup" => with_service("TrustedInstaller", || {
             let (code, out) = run_timed("dism.exe", &["/Online", "/Cleanup-Image", "/StartComponentCleanup"], 45)?;
-            if code == 0 { Ok("Restos de actualizaciones eliminados".into()) } else { Err(ps::last_lines(&out, 2)) }
+            if code == 0 { Ok(tr!("Restos de actualizaciones eliminados", "Update leftovers removed").into()) } else { Err(ps::last_lines(&out, 2)) }
         }),
         "sfc" => with_service("TrustedInstaller", || {
             let (_, out) = run_timed("sfc.exe", &["/scannow"], 45)?;
             let o = out.to_lowercase();
             Ok(if o.contains("no encontr") && o.contains("infracci") || o.contains("did not find any integrity") {
-                "Sin errores: tus archivos de Windows están bien.".into()
+                tr!("Sin errores: tus archivos de Windows están bien.", "No errors: your Windows files are fine.").into()
             } else if o.contains("repar") && o.contains("correctamente") || o.contains("successfully repaired") {
-                "Se encontraron archivos dañados y se repararon. Reinicia el equipo.".into()
+                tr!("Se encontraron archivos dañados y se repararon. Reinicia el equipo.", "Damaged files were found and repaired. Restart your PC.").into()
             } else if o.contains("no pudo reparar") || o.contains("unable to fix") {
-                "Hay archivos dañados que SFC no pudo reparar: ejecuta 'Reparar imagen de Windows (DISM)' y luego SFC otra vez.".into()
+                tr!(
+                    "Hay archivos dañados que SFC no pudo reparar: ejecuta 'Reparar imagen de Windows (DISM)' y luego SFC otra vez.",
+                    "Some damaged files couldn't be repaired by SFC: run 'Repair Windows image (DISM)' and then SFC again."
+                )
+                .into()
             } else {
                 ps::last_lines(&out, 2)
             })
         }),
         "dism" => with_service("TrustedInstaller", || {
             let (code, out) = run_timed("dism.exe", &["/Online", "/Cleanup-Image", "/RestoreHealth"], 60)?;
-            if code == 0 { Ok("Imagen de Windows reparada. Ahora ejecuta 'Reparar archivos de Windows (SFC)'.".into()) } else { Err(ps::last_lines(&out, 2)) }
+            if code == 0 {
+                Ok(tr!("Imagen de Windows reparada. Ahora ejecuta 'Reparar archivos de Windows (SFC)'.", "Windows image repaired. Now run 'Repair Windows files (SFC)'.").into())
+            } else { Err(ps::last_lines(&out, 2)) }
         }),
         "net_reset" => {
             run_timed("netsh.exe", &["winsock", "reset"], 2)?;
             let _ = run_timed("netsh.exe", &["int", "ip", "reset"], 2);
             let _ = run_timed("ipconfig.exe", &["/flushdns"], 1);
-            Ok("Red restablecida. Reinicia el equipo para terminar.".into())
+            Ok(tr!("Red restablecida. Reinicia el equipo para terminar.", "Network reset. Restart your PC to finish.").into())
         }
         "battery_report" => battery_report(),
         "winget_upgrade" => winget_upgrade(),
-        "display_settings" => launch("explorer.exe", &["ms-settings:display-advanced"]).map(|_| "Abriendo Configuración → Pantalla avanzada…".into()),
-        "store_reset" => launch("wsreset.exe", &[]).map(|_| "Vaciando la caché… la Store se abrirá sola cuando termine.".into()),
-        "restore_ui" => launch("rstrui.exe", &[]).map(|_| "Abriendo Restaurar sistema…".into()),
-        _ => Err("Herramienta desconocida".into()),
+        "display_settings" => launch("explorer.exe", &["ms-settings:display-advanced"]).map(|_| tr!("Abriendo Configuración → Pantalla avanzada…", "Opening Settings → Advanced display…").into()),
+        "store_reset" => launch("wsreset.exe", &[]).map(|_| tr!("Vaciando la caché… la Store se abrirá sola cuando termine.", "Clearing the cache… the Store will open by itself when it's done.").into()),
+        "restore_ui" => launch("rstrui.exe", &[]).map(|_| tr!("Abriendo Restaurar sistema…", "Opening System Restore…").into()),
+        _ => Err(tr!("Herramienta desconocida", "Unknown tool").into()),
+    }
+}
+
+/// Texto del TRIM a partir de lo que devuelve el script ("C=1,D=0": 1 = SSD optimizado, 0 = no es SSD).
+fn trim_summary(out: &str) -> String {
+    let parts: Vec<String> = out
+        .split(',')
+        .filter_map(|x| x.trim().split_once('='))
+        .map(|(d, ok)| {
+            if ok == "1" {
+                tr!("{}: SSD optimizado", "{}: SSD optimized", d)
+            } else {
+                tr!("{}: no es SSD, se omite", "{}: not an SSD, skipped", d)
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        tr!("No se encontraron unidades para optimizar", "No drives found to optimize").into()
+    } else {
+        parts.join(" · ")
     }
 }
 
 fn latency() -> Result<ToolResult, String> {
-    let _guard = BUSY.try_lock().map_err(|_| "Ya hay otra herramienta en marcha. Espera a que termine.".to_string())?;
+    let _guard = BUSY.try_lock().map_err(|_| tr!("Ya hay otra herramienta en marcha. Espera a que termine.", "Another tool is already running. Wait for it to finish.").to_string())?;
     let out = ps::run(
         "$r=@(); foreach($h in @('1.1.1.1','8.8.8.8')) { $p=New-Object System.Net.NetworkInformation.Ping; $t=@(); $lost=0; \
          for($i=0;$i -lt 20;$i++){ try { $x=$p.Send($h,1000); if($x.Status -eq 'Success'){ $t+=[int]$x.RoundtripTime } else { $lost++ } } catch { $lost++ }; Start-Sleep -Milliseconds 80 }; \
@@ -275,7 +371,7 @@ fn latency() -> Result<ToolResult, String> {
          $avg= if($t.Count){ ($t | Measure-Object -Average).Average } else { -1 }; \
          $r+=[pscustomobject]@{host=$h; avg=[math]::Round($avg,1); jitter=[math]::Round($j,1); loss=$lost*5} }; ConvertTo-Json @($r) -Compress",
     )?;
-    let v: Value = serde_json::from_str(&out).map_err(|_| "No se pudo medir la conexión".to_string())?;
+    let v: Value = serde_json::from_str(&out).map_err(|_| tr!("No se pudo medir la conexión", "Couldn't measure the connection").to_string())?;
     let mut rows = vec![];
     let (mut worst_j, mut worst_l, mut best) = (0.0f64, 0i64, f64::MAX);
     for r in v.as_array().cloned().unwrap_or_default() {
@@ -285,29 +381,39 @@ fn latency() -> Result<ToolResult, String> {
             _ => "Google (8.8.8.8)",
         };
         if avg < 0.0 {
-            rows.push((host.to_string(), "Sin respuesta".to_string()));
+            rows.push((host.to_string(), tr!("Sin respuesta", "No response").to_string()));
             worst_l = 100;
             continue;
         }
-        rows.push((host.to_string(), format!("{avg:.0} ms · variación {j:.1} ms · {l}% perdidos")));
+        rows.push((host.to_string(), trf!("{avg:.0} ms · variación {j:.1} ms · {l}% perdidos", "{avg:.0} ms · variation {j:.1} ms · {l}% lost")));
         worst_j = worst_j.max(j);
         worst_l = worst_l.max(l);
         best = best.min(avg);
     }
     let (level, summary) = if worst_l >= 100 {
-        ("bad", "Sin conexión a internet o los pings están bloqueados.")
+        ("bad", tr!("Sin conexión a internet o los pings están bloqueados.", "No internet connection, or pings are blocked."))
     } else if worst_l > 0 || worst_j > 10.0 {
-        ("warn", "Conexión inestable: usa cable Ethernet si vas por Wi-Fi, cierra descargas y streams, y reinicia el router.")
+        (
+            "warn",
+            tr!(
+                "Conexión inestable: usa cable Ethernet si vas por Wi-Fi, cierra descargas y streams, y reinicia el router.",
+                "Unstable connection: use an Ethernet cable if you're on Wi-Fi, close downloads and streams, and restart the router."
+            ),
+        )
     } else if best > 60.0 {
-        ("warn", "Conexión estable pero con ping alto: elige servidores de juego cercanos a tu región.")
+        ("warn", tr!("Conexión estable pero con ping alto: elige servidores de juego cercanos a tu región.", "Stable connection but high ping: pick game servers close to your region."))
     } else {
-        ("ok", "Conexión estable y rápida. Si hay lag en un juego, probablemente es el servidor.")
+        ("ok", tr!("Conexión estable y rápida. Si hay lag en un juego, probablemente es el servidor.", "Stable and fast connection. If a game lags, it's probably the server."))
     };
     Ok(ToolResult {
         level,
         summary: summary.into(),
         rows,
-        note: "Ping = tiempo de ida y vuelta. Variación (jitter) por encima de 10 ms o cualquier paquete perdido se nota como tirones en partidas online.".into(),
+        note: tr!(
+            "Ping = tiempo de ida y vuelta. Variación (jitter) por encima de 10 ms o cualquier paquete perdido se nota como tirones en partidas online.",
+            "Ping = round-trip time. Variation (jitter) above 10 ms or any lost packet shows up as stutters in online matches."
+        )
+        .into(),
     })
 }
 
@@ -316,7 +422,7 @@ fn latency() -> Result<ToolResult, String> {
 /// de Windows a menudo se queda en 0. SATA: atributos SMART (231 vida restante, 169/177/202/233 según
 /// fabricante), emparejados con cada disco por horas encendido porque Windows recorta el modelo.
 fn disk_health() -> Result<ToolResult, String> {
-    let _guard = BUSY.try_lock().map_err(|_| "Ya hay otra herramienta en marcha. Espera a que termine.".to_string())?;
+    let _guard = BUSY.try_lock().map_err(|_| tr!("Ya hay otra herramienta en marcha. Espera a que termine.", "Another tool is already running. Wait for it to finish.").to_string())?;
     let out = ps::run(
         r#"$smart=@()
 try { foreach($f in Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictData -ErrorAction Stop) {
@@ -375,33 +481,35 @@ foreach($d in Get-PhysicalDisk) {
   $r+=[pscustomobject]$o }
 ConvertTo-Json @($r) -Compress"#,
     )?;
-    let v: Value = serde_json::from_str(&out).map_err(|_| "No se pudo leer el estado de los discos".to_string())?;
+    let v: Value = serde_json::from_str(&out).map_err(|_| tr!("No se pudo leer el estado de los discos", "Couldn't read the disk status").to_string())?;
     let mut rows = vec![];
     let mut level = "ok";
     let mut missing = false;
     for d in v.as_array().cloned().unwrap_or_default() {
         let gb = d["size"].as_i64().unwrap_or(0) as f64 / 1e9;
         let size = if gb >= 1000.0 { format!("{:.1} TB", gb / 1000.0) } else { format!("{gb:.0} GB") };
-        let kind = match (d["bus"].as_str().unwrap_or(""), d["media"].as_str().unwrap_or("")) {
+        let (bus, media) = (d["bus"].as_str().unwrap_or(""), d["media"].as_str().unwrap_or(""));
+        let hdd = bus != "NVMe" && media == "HDD";
+        let kind = match (bus, media) {
             ("NVMe", _) => "SSD NVMe",
             (_, "SSD") => "SSD SATA",
-            (_, "HDD") => "Disco duro",
+            (_, "HDD") => tr!("Disco duro", "Hard drive"),
             ("USB", _) => "USB",
-            _ => "Disco",
+            _ => tr!("Disco", "Disk"),
         };
         let mut parts = vec![];
         match d["health"].as_str().unwrap_or("") {
-            "Healthy" => parts.push("Sano".to_string()),
-            "Warning" => { level = "warn"; parts.push("CON AVISOS".into()) }
-            "Unhealthy" => { level = "bad"; parts.push("CON FALLOS".into()) }
-            _ => parts.push("Estado desconocido".into()),
+            "Healthy" => parts.push(tr!("Sano", "Healthy").to_string()),
+            "Warning" => { level = "warn"; parts.push(tr!("CON AVISOS", "WITH WARNINGS").into()) }
+            "Unhealthy" => { level = "bad"; parts.push(tr!("CON FALLOS", "FAILING").into()) }
+            _ => parts.push(tr!("Estado desconocido", "Unknown status").into()),
         }
         match d["life"].as_i64() {
             Some(l) => {
-                parts.push(format!("vida restante {l}%"));
+                parts.push(trf!("vida restante {l}%", "{l}% life left"));
                 if l <= 10 { level = "bad" } else if l <= 30 && level == "ok" { level = "warn" }
             }
-            None if kind != "Disco duro" => missing = true,
+            None if !hdd => missing = true,
             None => {}
         }
         if let Some(t) = d["temp"].as_i64().filter(|t| *t > 0 && *t < 120) {
@@ -409,34 +517,46 @@ ConvertTo-Json @($r) -Compress"#,
             if t >= 70 && level == "ok" { level = "warn" }
         }
         if let Some(h) = d["hours"].as_i64().filter(|h| *h > 0) {
-            parts.push(format!("{h} h encendido"));
+            parts.push(trf!("{h} h encendido", "{h} h powered on"));
         }
         if let Some(tb) = d["written"].as_f64().filter(|w| *w > 0.0) {
-            parts.push(if tb >= 1.0 { format!("{tb:.1} TB escritos") } else { format!("{:.0} GB escritos", tb * 1000.0) });
+            let gb_w = tb * 1000.0;
+            parts.push(if tb >= 1.0 { trf!("{tb:.1} TB escritos", "{tb:.1} TB written") } else { trf!("{gb_w:.0} GB escritos", "{gb_w:.0} GB written") });
         }
-        rows.push((format!("{} · {kind} {size}", d["name"].as_str().unwrap_or("Disco")), parts.join(" · ")));
+        rows.push((format!("{} · {kind} {size}", d["name"].as_str().unwrap_or(tr!("Disco", "Disk"))), parts.join(" · ")));
     }
     if rows.is_empty() {
-        return Err("Windows no devolvió información de los discos".into());
+        return Err(tr!("Windows no devolvió información de los discos", "Windows returned no disk information").into());
     }
     let summary = match level {
-        "bad" => "Algún disco está dañado o casi gastado: haz copia de seguridad de tus archivos cuanto antes.",
-        "warn" => "Algún disco necesita atención (desgaste o temperatura altos). Revisa el detalle.",
-        _ => "Tus discos están sanos.",
+        "bad" => tr!(
+            "Algún disco está dañado o casi gastado: haz copia de seguridad de tus archivos cuanto antes.",
+            "A disk is damaged or almost worn out: back up your files as soon as possible."
+        ),
+        "warn" => tr!("Algún disco necesita atención (desgaste o temperatura altos). Revisa el detalle.", "A disk needs attention (high wear or temperature). Check the details."),
+        _ => tr!("Tus discos están sanos.", "Your disks are healthy."),
     };
     let note = if missing && !win::is_admin() {
-        "Para leer el desgaste y la temperatura abre Optimaizer como administrador.".to_string()
+        tr!("Para leer el desgaste y la temperatura abre Optimaizer como administrador.", "To read wear and temperature, open Optimaizer as administrator.").to_string()
     } else if missing {
-        "Algún disco no informa su desgaste a Windows (pasa con ciertos modelos y adaptadores USB).".to_string()
+        tr!(
+            "Algún disco no informa su desgaste a Windows (pasa con ciertos modelos y adaptadores USB).",
+            "A disk doesn't report its wear to Windows (this happens with some models and USB adapters)."
+        )
+        .to_string()
     } else {
-        "Vida restante: 100% es nuevo. Un SSD sigue funcionando bien hasta cerca del 10%; cuanto más bajo, más importante tener copia de seguridad.".to_string()
+        tr!(
+            "Vida restante: 100% es nuevo. Un SSD sigue funcionando bien hasta cerca del 10%; cuanto más bajo, más importante tener copia de seguridad.",
+            "Life left: 100% is new. An SSD keeps working well until around 10%; the lower it gets, the more important it is to have a backup."
+        )
+        .to_string()
     };
     Ok(ToolResult { level, summary: summary.into(), rows, note })
 }
 
 fn battery_report() -> Result<String, String> {
     if !win::has_battery() {
-        return Err("Este equipo no tiene batería.".into());
+        return Err(tr!("Este equipo no tiene batería.", "This PC has no battery.").into());
     }
     let path = std::env::temp_dir().join("Optimaizer-bateria.html");
     let p = path.to_string_lossy().to_string();
@@ -445,12 +565,20 @@ fn battery_report() -> Result<String, String> {
         return Err(ps::last_lines(&out, 2));
     }
     launch("explorer.exe", &[&p])?;
-    Ok("Informe abierto. Compara 'Design capacity' (original) con 'Full charge capacity' (actual): la diferencia es el desgaste.".into())
+    Ok(tr!(
+        "Informe abierto. Compara 'Design capacity' (original) con 'Full charge capacity' (actual): la diferencia es el desgaste.",
+        "Report opened. Compare 'Design capacity' (original) with 'Full charge capacity' (current): the difference is the wear."
+    )
+    .into())
 }
 
 fn winget_upgrade() -> Result<String, String> {
     if run_timed("winget.exe", &["--version"], 1).map(|(c, _)| c != 0).unwrap_or(true) {
-        return Err("winget no está disponible. Instala o actualiza 'Instalador de aplicación' desde Microsoft Store.".into());
+        return Err(tr!(
+            "winget no está disponible. Instala o actualiza 'Instalador de aplicación' desde Microsoft Store.",
+            "winget isn't available. Install or update 'App Installer' from the Microsoft Store."
+        )
+        .into());
     }
     let (code, out) = run_timed(
         "winget.exe",
@@ -462,14 +590,21 @@ fn winget_upgrade() -> Result<String, String> {
     let failed = lo.lines().filter(|l| l.contains("installer failed") || l.contains("error del instalador") || l.contains("no se pudo instalar")).count();
     // 0x8A15002B = "no hay actualizaciones aplicables": no es un error.
     if ok == 0 && failed == 0 && code != 0 && code as u32 != 0x8A15_002B {
-        return Err(format!("winget no pudo buscar actualizaciones (código {code:#x}). Comprueba tu conexión. {}", crate::ps::last_lines(&out, 2)));
+        let detail = crate::ps::last_lines(&out, 2);
+        return Err(trf!(
+            "winget no pudo buscar actualizaciones (código {code:#x}). Comprueba tu conexión. {detail}",
+            "winget couldn't check for updates (code {code:#x}). Check your connection. {detail}"
+        ));
     }
     if ok == 0 && failed == 0 {
-        return Ok("Todo al día: no hay actualizaciones pendientes.".into());
+        return Ok(tr!("Todo al día: no hay actualizaciones pendientes.", "All up to date: no pending updates.").into());
     }
-    let mut msg = format!("{ok} apps actualizadas.");
+    let mut msg = trf!("{ok} apps actualizadas.", "{ok} apps updated.");
     if failed > 0 {
-        msg += &format!(" {failed} no se pudieron actualizar (suelen ser apps abiertas: ciérralas y vuelve a intentarlo).");
+        msg += &trf!(
+            " {failed} no se pudieron actualizar (suelen ser apps abiertas: ciérralas y vuelve a intentarlo).",
+            " {failed} couldn't be updated (usually apps that are open: close them and try again)."
+        );
     }
     Ok(msg)
 }
@@ -479,41 +614,239 @@ fn winget_upgrade() -> Result<String, String> {
 pub struct Bloat {
     pub pattern: &'static str,
     pub name: &'static str,
+    pub name_en: &'static str,
     pub what: &'static str,
+    pub what_en: &'static str,
     pub recommended: bool,
 }
 
 /// Lista basada en Win11Debloat (MIT). Todas se pueden reinstalar desde Microsoft Store.
 /// Nunca incluimos Xbox / Game Bar (Game Pass y juegos de la Store los necesitan).
 pub const BLOAT: &[Bloat] = &[
-    Bloat { pattern: "Microsoft.BingNews", name: "Noticias (MSN)", what: "App de noticias de Microsoft.", recommended: true },
-    Bloat { pattern: "Microsoft.BingWeather", name: "El Tiempo (MSN)", what: "App del tiempo de Microsoft.", recommended: true },
-    Bloat { pattern: "Microsoft.BingSearch", name: "Bing Search", what: "Integración de búsqueda web de Bing.", recommended: true },
-    Bloat { pattern: "Microsoft.GetHelp", name: "Obtener ayuda", what: "Asistente de soporte de Microsoft.", recommended: true },
-    Bloat { pattern: "Microsoft.Getstarted", name: "Sugerencias / Introducción", what: "Tutoriales de bienvenida de Windows.", recommended: true },
-    Bloat { pattern: "Microsoft.MicrosoftSolitaireCollection", name: "Solitaire Collection", what: "Juegos de cartas con anuncios.", recommended: true },
-    Bloat { pattern: "Microsoft.WindowsFeedbackHub", name: "Centro de opiniones", what: "Enviar comentarios a Microsoft.", recommended: true },
-    Bloat { pattern: "Microsoft.WindowsMaps", name: "Mapas", what: "Mapas sin conexión de Windows.", recommended: true },
-    Bloat { pattern: "Microsoft.MicrosoftOfficeHub", name: "Microsoft 365 (Office Hub)", what: "Acceso directo/promoción de Office. No desinstala Word ni Excel.", recommended: true },
-    Bloat { pattern: "Microsoft.People", name: "Contactos", what: "Libreta de contactos antigua.", recommended: true },
-    Bloat { pattern: "Microsoft.Todos", name: "Microsoft To Do", what: "Lista de tareas.", recommended: false },
-    Bloat { pattern: "Clipchamp.Clipchamp", name: "Clipchamp", what: "Editor de vídeo web de Microsoft.", recommended: true },
-    Bloat { pattern: "Microsoft.PowerAutomateDesktop", name: "Power Automate", what: "Automatización para empresas.", recommended: true },
-    Bloat { pattern: "MicrosoftCorporationII.QuickAssist", name: "Asistencia rápida", what: "Control remoto de tu PC. Muy usado en estafas de 'soporte técnico'.", recommended: true },
-    Bloat { pattern: "Microsoft.Windows.DevHome", name: "Dev Home", what: "Panel para programadores (retirado por Microsoft).", recommended: true },
-    Bloat { pattern: "Microsoft.549981C3F5F10", name: "Cortana", what: "Asistente de voz antiguo.", recommended: true },
-    Bloat { pattern: "Microsoft.Copilot", name: "Copilot (app)", what: "Asistente de IA de Microsoft.", recommended: false },
-    Bloat { pattern: "MSTeams", name: "Microsoft Teams (personal)", what: "Chat de Teams preinstalado. Arranca con Windows.", recommended: false },
-    Bloat { pattern: "MicrosoftTeams", name: "Microsoft Teams (antiguo)", what: "Versión antigua de Teams.", recommended: true },
-    Bloat { pattern: "Microsoft.OutlookForWindows", name: "Outlook (nuevo)", what: "Nuevo Outlook preinstalado.", recommended: false },
-    Bloat { pattern: "Microsoft.YourPhone", name: "Vincular móvil", what: "Conecta tu teléfono al PC. Útil si lo usas.", recommended: false },
-    Bloat { pattern: "Microsoft.ZuneVideo", name: "Películas y TV", what: "Reproductor de vídeo antiguo.", recommended: false },
-    Bloat { pattern: "Microsoft.MixedReality.Portal", name: "Portal de realidad mixta", what: "Solo para gafas de realidad mixta de Windows.", recommended: true },
-    Bloat { pattern: "Microsoft.SkypeApp", name: "Skype", what: "Skype (cerrado por Microsoft en 2025).", recommended: true },
-    Bloat { pattern: "Microsoft.Microsoft3DViewer", name: "Visor 3D", what: "Visor de modelos 3D.", recommended: true },
-    Bloat { pattern: "*CandyCrush*", name: "Candy Crush", what: "Juego patrocinado instalado por Windows.", recommended: true },
-    Bloat { pattern: "*Disney*", name: "Disney+", what: "App patrocinada.", recommended: true },
-    Bloat { pattern: "*Facebook*", name: "Facebook", what: "App patrocinada.", recommended: true },
+    Bloat {
+        pattern: "Microsoft.BingNews",
+        name: "Noticias (MSN)",
+        name_en: "News (MSN)",
+        what: "App de noticias de Microsoft.",
+        what_en: "Microsoft's news app.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.BingWeather",
+        name: "El Tiempo (MSN)",
+        name_en: "Weather (MSN)",
+        what: "App del tiempo de Microsoft.",
+        what_en: "Microsoft's weather app.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.BingSearch",
+        name: "Bing Search",
+        name_en: "Bing Search",
+        what: "Integración de búsqueda web de Bing.",
+        what_en: "Bing web search integration.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.GetHelp",
+        name: "Obtener ayuda",
+        name_en: "Get Help",
+        what: "Asistente de soporte de Microsoft.",
+        what_en: "Microsoft's support assistant.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.Getstarted",
+        name: "Sugerencias / Introducción",
+        name_en: "Tips / Get Started",
+        what: "Tutoriales de bienvenida de Windows.",
+        what_en: "Windows welcome tutorials.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.MicrosoftSolitaireCollection",
+        name: "Solitaire Collection",
+        name_en: "Solitaire Collection",
+        what: "Juegos de cartas con anuncios.",
+        what_en: "Card games with ads.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.WindowsFeedbackHub",
+        name: "Centro de opiniones",
+        name_en: "Feedback Hub",
+        what: "Enviar comentarios a Microsoft.",
+        what_en: "Send feedback to Microsoft.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.WindowsMaps",
+        name: "Mapas",
+        name_en: "Maps",
+        what: "Mapas sin conexión de Windows.",
+        what_en: "Windows offline maps.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.MicrosoftOfficeHub",
+        name: "Microsoft 365 (Office Hub)",
+        name_en: "Microsoft 365 (Office Hub)",
+        what: "Acceso directo/promoción de Office. No desinstala Word ni Excel.",
+        what_en: "Office shortcut/promotion. Doesn't uninstall Word or Excel.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.People",
+        name: "Contactos",
+        name_en: "People",
+        what: "Libreta de contactos antigua.",
+        what_en: "Old contacts app.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.Todos",
+        name: "Microsoft To Do",
+        name_en: "Microsoft To Do",
+        what: "Lista de tareas.",
+        what_en: "To-do list.",
+        recommended: false,
+    },
+    Bloat {
+        pattern: "Clipchamp.Clipchamp",
+        name: "Clipchamp",
+        name_en: "Clipchamp",
+        what: "Editor de vídeo web de Microsoft.",
+        what_en: "Microsoft's web video editor.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.PowerAutomateDesktop",
+        name: "Power Automate",
+        name_en: "Power Automate",
+        what: "Automatización para empresas.",
+        what_en: "Automation for businesses.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "MicrosoftCorporationII.QuickAssist",
+        name: "Asistencia rápida",
+        name_en: "Quick Assist",
+        what: "Control remoto de tu PC. Muy usado en estafas de 'soporte técnico'.",
+        what_en: "Remote control of your PC. Widely used in 'tech support' scams.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.Windows.DevHome",
+        name: "Dev Home",
+        name_en: "Dev Home",
+        what: "Panel para programadores (retirado por Microsoft).",
+        what_en: "Dashboard for developers (retired by Microsoft).",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.549981C3F5F10",
+        name: "Cortana",
+        name_en: "Cortana",
+        what: "Asistente de voz antiguo.",
+        what_en: "Old voice assistant.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.Copilot",
+        name: "Copilot (app)",
+        name_en: "Copilot (app)",
+        what: "Asistente de IA de Microsoft.",
+        what_en: "Microsoft's AI assistant.",
+        recommended: false,
+    },
+    Bloat {
+        pattern: "MSTeams",
+        name: "Microsoft Teams (personal)",
+        name_en: "Microsoft Teams (personal)",
+        what: "Chat de Teams preinstalado. Arranca con Windows.",
+        what_en: "Preinstalled Teams chat. Starts with Windows.",
+        recommended: false,
+    },
+    Bloat {
+        pattern: "MicrosoftTeams",
+        name: "Microsoft Teams (antiguo)",
+        name_en: "Microsoft Teams (old)",
+        what: "Versión antigua de Teams.",
+        what_en: "Old version of Teams.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.OutlookForWindows",
+        name: "Outlook (nuevo)",
+        name_en: "Outlook (new)",
+        what: "Nuevo Outlook preinstalado.",
+        what_en: "Preinstalled new Outlook.",
+        recommended: false,
+    },
+    Bloat {
+        pattern: "Microsoft.YourPhone",
+        name: "Vincular móvil",
+        name_en: "Phone Link",
+        what: "Conecta tu teléfono al PC. Útil si lo usas.",
+        what_en: "Connects your phone to your PC. Useful if you use it.",
+        recommended: false,
+    },
+    Bloat {
+        pattern: "Microsoft.ZuneVideo",
+        name: "Películas y TV",
+        name_en: "Movies & TV",
+        what: "Reproductor de vídeo antiguo.",
+        what_en: "Old video player.",
+        recommended: false,
+    },
+    Bloat {
+        pattern: "Microsoft.MixedReality.Portal",
+        name: "Portal de realidad mixta",
+        name_en: "Mixed Reality Portal",
+        what: "Solo para gafas de realidad mixta de Windows.",
+        what_en: "Only for Windows Mixed Reality headsets.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.SkypeApp",
+        name: "Skype",
+        name_en: "Skype",
+        what: "Skype (cerrado por Microsoft en 2025).",
+        what_en: "Skype (shut down by Microsoft in 2025).",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "Microsoft.Microsoft3DViewer",
+        name: "Visor 3D",
+        name_en: "3D Viewer",
+        what: "Visor de modelos 3D.",
+        what_en: "3D model viewer.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "*CandyCrush*",
+        name: "Candy Crush",
+        name_en: "Candy Crush",
+        what: "Juego patrocinado instalado por Windows.",
+        what_en: "Sponsored game installed by Windows.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "*Disney*",
+        name: "Disney+",
+        name_en: "Disney+",
+        what: "App patrocinada.",
+        what_en: "Sponsored app.",
+        recommended: true,
+    },
+    Bloat {
+        pattern: "*Facebook*",
+        name: "Facebook",
+        name_en: "Facebook",
+        what: "App patrocinada.",
+        what_en: "Sponsored app.",
+        recommended: true,
+    },
 ];
 
 /// Apps de la lista que están instaladas para el usuario actual.
@@ -531,11 +864,15 @@ pub fn list_bloat() -> Value {
         .iter()
         .filter_map(|o| o["pattern"].as_str().map(String::from))
         .collect();
+    let en = crate::i18n::en();
     Value::Array(
         BLOAT
             .iter()
             .filter(|b| installed.iter().any(|i| i == b.pattern))
-            .map(|b| serde_json::json!({ "pattern": b.pattern, "name": b.name, "what": b.what, "recommended": b.recommended }))
+            .map(|b| {
+                let (name, what) = if en { (b.name_en, b.what_en) } else { (b.name, b.what) };
+                serde_json::json!({ "pattern": b.pattern, "name": name, "what": what, "recommended": b.recommended })
+            })
             .collect(),
     )
 }

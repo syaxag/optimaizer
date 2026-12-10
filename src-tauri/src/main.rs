@@ -28,10 +28,18 @@ async fn bg<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result
     spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
-/// Idioma de los mensajes del backend (lo elige la interfaz).
+/// Idioma de los mensajes del backend (lo elige la interfaz). El menú y el texto del icono junto al reloj
+/// cambian al momento.
 #[tauri::command]
-fn set_lang(lang: String) -> Result<(), String> {
-    i18n::set(&lang)
+fn set_lang(app: tauri::AppHandle, lang: String) -> Result<(), String> {
+    let r = i18n::set(&lang);
+    if let Some(t) = app.tray_by_id(TRAY_ID) {
+        if let Ok(m) = tray_menu(&app) {
+            let _ = t.set_menu(Some(m));
+        }
+    }
+    refresh_tray(&app);
+    r
 }
 
 #[tauri::command]
@@ -86,7 +94,7 @@ async fn restart_explorer() -> Result<(), String> {
 
 #[tauri::command]
 async fn create_restore_point() -> Result<String, String> {
-    bg(|| tweaks::create_restore_point("Optimaizer - antes de optimizar")).await?
+    bg(|| tweaks::create_restore_point(tr!("Optimaizer - antes de optimizar", "Optimaizer - before optimizing"))).await?
 }
 
 #[tauri::command]
@@ -195,12 +203,21 @@ fn refresh_tray(app: &tauri::AppHandle) {
     if let Some(t) = app.tray_by_id(TRAY_ID) {
         let active = game::is_active();
         let _ = t.set_tooltip(Some(if active {
-            "Optimaizer · Modo Partida activo"
+            tr!("Optimaizer · Modo Partida activo", "Optimaizer · Match Mode active")
         } else {
-            "Optimaizer · esperando a que abras uno de tus juegos"
+            tr!("Optimaizer · esperando a que abras uno de tus juegos", "Optimaizer · waiting for you to open one of your games")
         }));
         let _ = t.set_visible(active || auto::config().enabled);
     }
+}
+
+/// Menú del icono junto al reloj, en el idioma actual.
+fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+    let open = MenuItem::with_id(app, "open", tr!("Abrir Optimaizer", "Open Optimaizer"), true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop", tr!("Desactivar Modo Partida", "Turn off Match Mode"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", tr!("Salir (restaura todo)", "Quit (restores everything)"), true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &stop, &quit])
 }
 
 /// Aviso discreto de Windows. Mientras juegas a pantalla completa, Windows no lo muestra encima del juego:
@@ -219,7 +236,14 @@ fn start_auto_watcher(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
             if let Some((pid, exe, mut r)) = auto::tick(&mut games, &mut last) {
-                notify(&app, "Modo Partida activado", &format!("Detecté {exe}. Al cerrarlo, todo vuelve a como estaba."));
+                notify(
+                    &app,
+                    tr!("Modo Partida activado", "Match Mode turned on"),
+                    &trf!(
+                        "Detecté {exe}. Al cerrarlo, todo vuelve a como estaba.",
+                        "Detected {exe}. When you close it, everything goes back to how it was."
+                    ),
+                );
                 r["exe"] = Value::from(exe);
                 refresh_tray(&app);
                 let _ = app.emit("game-mode-auto", r);
@@ -260,7 +284,14 @@ fn end_game_mode(app: &tauri::AppHandle, reason: &str) {
     let _ = app.emit("game-mode-ended", r);
     // Si lo activó el vigilante y el juego se cerró, todo se restaura sin abrirte la ventana: solo un aviso.
     if was_auto && reason == "game_closed" {
-        notify(app, "Modo Partida desactivado", "Cerraste el juego: plan de energía y lo demás, como estaban.");
+        notify(
+            app,
+            tr!("Modo Partida desactivado", "Match Mode turned off"),
+            tr!(
+                "Cerraste el juego: plan de energía y lo demás, como estaban.",
+                "You closed the game: your power plan and everything else are back as they were."
+            ),
+        );
     } else {
         show_main(app);
     }
@@ -293,7 +324,7 @@ async fn relaunch_admin(app: tauri::AppHandle) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = exe.to_string_lossy().replace('\'', "''");
     let script = format!("Start-Process -FilePath '{path}' -Verb RunAs -ErrorAction Stop");
-    bg(move || ps::run(&script)).await?.map_err(|_| "Windows no dio permisos de administrador".to_string())?;
+    bg(move || ps::run(&script)).await?.map_err(|_| tr!("Windows no dio permisos de administrador", "Windows didn't grant Administrator rights").to_string())?;
     if game::is_active() {
         game::stop();
     }
@@ -304,7 +335,7 @@ async fn relaunch_admin(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") {
-        return Err("Solo se permiten enlaces https".into());
+        return Err(tr!("Solo se permiten enlaces https", "Only https links are allowed").into());
     }
     // explorer.exe devuelve código 1 aunque abra el enlace, así que ignoramos el resultado.
     let _ = ps::exec("explorer.exe", &[&url]);
@@ -456,7 +487,8 @@ fn bench_mark(profile: String) -> Result<(), String> {
 #[tauri::command]
 async fn bench_reboot_and_measure() -> Result<(), String> {
     bg(bench::schedule_after).await??;
-    ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", "Optimaizer: reiniciando para medir el después"]).map(|_| ())
+    let msg = tr!("Optimaizer: reiniciando para medir el después", "Optimaizer: restarting to take the after measurement");
+    ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", msg]).map(|_| ())
 }
 
 #[tauri::command]
@@ -466,7 +498,8 @@ async fn bench_send(kind: String, sys: Value) -> Result<(), String> {
 
 #[tauri::command]
 fn reboot_now() -> Result<(), String> {
-    ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", "Optimaizer: reiniciando para aplicar cambios"]).map(|_| ())
+    let msg = tr!("Optimaizer: reiniciando para aplicar cambios", "Optimaizer: restarting to apply changes");
+    ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", msg]).map(|_| ())
 }
 
 fn main() {
@@ -563,14 +596,10 @@ fn main() {
             }
             std::thread::spawn(auto::sync_autostart);
             // Icono junto al reloj: solo se ve mientras el Modo Partida está activo.
-            use tauri::menu::{Menu, MenuItem};
             use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-            let open = MenuItem::with_id(app, "open", "Abrir Optimaizer", true, None::<&str>)?;
-            let stop = MenuItem::with_id(app, "stop", "Desactivar Modo Partida", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Salir (restaura todo)", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
+            let menu = tray_menu(app.handle())?;
             let mut tray = TrayIconBuilder::with_id(TRAY_ID)
-                .tooltip("Optimaizer · Modo Partida activo")
+                .tooltip(tr!("Optimaizer · Modo Partida activo", "Optimaizer · Match Mode active"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {

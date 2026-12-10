@@ -43,7 +43,7 @@ pub fn config() -> Config {
 
 fn save(c: Config) -> Result<(), String> {
     let s = serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?;
-    std::fs::write(file(), s).map_err(|e| format!("No se pudo guardar la configuración: {e}"))?;
+    std::fs::write(file(), s).map_err(|e| trf!("No se pudo guardar la configuración: {e}", "Couldn't save the settings: {e}"))?;
     *CONFIG.lock().unwrap() = Some(c);
     mark_dirty();
     Ok(())
@@ -149,6 +149,11 @@ pub const TRAY_ARG: &str = "--bandeja";
 pub fn set_autostart(on: bool) -> Result<(), String> {
     let script = if on {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().replace('\'', "''");
+        // Se ve en el Programador de tareas. Sin comillas simples: va dentro de '…' en PowerShell.
+        let desc = tr!(
+            "Abre Optimaizer junto al reloj para el Modo Partida automático. Se quita al apagarlo en Optimaizer.",
+            "Opens Optimaizer next to the clock for automatic Match Mode. It is removed when you turn that off in Optimaizer."
+        );
         format!(
             "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; \
              $a=New-ScheduledTaskAction -Execute '{exe}' -Argument '{TRAY_ARG}'; \
@@ -156,12 +161,12 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
              $p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest; \
              $s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew; \
              Register-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -Action $a -Trigger $t -Principal $p -Settings $s \
-               -Description 'Abre Optimaizer junto al reloj para el Modo Partida automático. Se quita al apagarlo en Optimaizer.' -Force | Out-Null"
+               -Description '{desc}' -Force | Out-Null"
         )
     } else {
         format!("Unregister-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -Confirm:$false -ErrorAction SilentlyContinue")
     };
-    crate::ps::run(&script).map(|_| ()).map_err(|e| format!("No se pudo preparar el inicio con Windows: {e}"))
+    crate::ps::run(&script).map(|_| ()).map_err(|e| trf!("No se pudo preparar el inicio con Windows: {e}", "Couldn't set Optimaizer to start with Windows: {e}"))
 }
 
 /// Ruta del programa que abre la tarea de inicio, si existe.

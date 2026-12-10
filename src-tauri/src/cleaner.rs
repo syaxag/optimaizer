@@ -11,7 +11,9 @@ use crate::{ps, win};
 pub struct Target {
     pub id: &'static str,
     pub name: &'static str,
+    pub name_en: &'static str,
     pub description: &'static str,
+    pub description_en: &'static str,
     /// Perfil mínimo que lo incluye (0 = solo manual)
     pub level: u8,
     pub paths: &'static [&'static str],
@@ -23,21 +25,27 @@ pub const TARGETS: &[Target] = &[
     Target {
         id: "user_temp",
         name: "Archivos temporales del usuario",
+        name_en: "User temporary files",
         description: "Carpeta %TEMP%: restos de instaladores y programas.",
+        description_en: "%TEMP% folder: leftovers from installers and programs.",
         level: 1,
         paths: &["%TEMP%"],
     },
     Target {
         id: "win_temp",
         name: "Temporales de Windows",
+        name_en: "Windows temporary files",
         description: "C:\\Windows\\Temp.",
+        description_en: "C:\\Windows\\Temp.",
         level: 1,
         paths: &["%SystemRoot%\\Temp"],
     },
     Target {
         id: "crash",
         name: "Reportes de error y volcados",
+        name_en: "Error reports and dumps",
         description: "Informes de Windows Error Reporting y minidumps de cuelgues antiguos.",
+        description_en: "Windows Error Reporting reports and minidumps from old crashes.",
         level: 1,
         paths: &[
             "%ProgramData%\\Microsoft\\Windows\\WER\\ReportArchive",
@@ -50,28 +58,36 @@ pub const TARGETS: &[Target] = &[
     Target {
         id: "thumbs",
         name: "Caché de miniaturas",
+        name_en: "Thumbnail cache",
         description: "Windows la regenera sola. Útil si las miniaturas se ven mal.",
+        description_en: "Windows rebuilds it by itself. Useful if thumbnails look wrong.",
         level: 1,
         paths: &["%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\thumbcache_*.db", "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\iconcache_*.db"],
     },
     Target {
         id: "wu_cache",
         name: "Descargas de Windows Update",
+        name_en: "Windows Update downloads",
         description: "Paquetes de actualización ya instalados (SoftwareDistribution\\Download).",
+        description_en: "Update packages that are already installed (SoftwareDistribution\\Download).",
         level: 2,
         paths: &["%SystemRoot%\\SoftwareDistribution\\Download"],
     },
     Target {
         id: "delivery",
         name: "Caché de Optimización de distribución",
+        name_en: "Delivery Optimization cache",
         description: "Copias de actualizaciones compartidas P2P.",
+        description_en: "Copies of updates shared P2P.",
         level: 2,
         paths: &["%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache"],
     },
     Target {
         id: "browsers",
         name: "Caché de navegadores",
+        name_en: "Browser cache",
         description: "Chrome, Edge, Brave, Opera GX y Firefox. NO borra contraseñas, cookies ni historial. Cierra el navegador antes.",
+        description_en: "Chrome, Edge, Brave, Opera GX and Firefox. Does NOT delete passwords, cookies or history. Close the browser first.",
         level: 2,
         paths: &[
             "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
@@ -89,7 +105,9 @@ pub const TARGETS: &[Target] = &[
     Target {
         id: "apps_cache",
         name: "Caché de Discord, Steam y Spotify",
+        name_en: "Discord, Steam and Spotify cache",
         description: "Cachés web de launchers y apps. Se regeneran solas.",
+        description_en: "Web caches of launchers and apps. They rebuild by themselves.",
         level: 2,
         paths: &[
             "%APPDATA%\\discord\\Cache",
@@ -103,7 +121,9 @@ pub const TARGETS: &[Target] = &[
     Target {
         id: "shaders",
         name: "Caché de shaders de la GPU",
+        name_en: "GPU shader cache",
         description: "DirectX, NVIDIA, AMD e Intel. Solo recomendable tras actualizar el driver o si un juego tiene artefactos: la primera partida recompilará shaders (tirones temporales).",
+        description_en: "DirectX, NVIDIA, AMD and Intel. Only recommended after updating the driver or if a game shows artifacts: the first match will recompile shaders (temporary stutters).",
         level: 0,
         paths: &[
             "%LOCALAPPDATA%\\D3DSCache",
@@ -120,7 +140,9 @@ pub const TARGETS: &[Target] = &[
     Target {
         id: "recycle",
         name: "Papelera de reciclaje",
+        name_en: "Recycle Bin",
         description: "Vacía la papelera de todas las unidades. No se puede deshacer.",
+        description_en: "Empties the Recycle Bin on all drives. Can't be undone.",
         level: 0,
         paths: &[],
     },
@@ -288,14 +310,15 @@ fn measure(t: &Target) -> (u64, u64) {
 
 pub fn scan() -> Vec<ScanItem> {
     let procs = running_processes();
+    let en = crate::i18n::en();
     TARGETS
         .iter()
         .map(|t| {
             let (bytes, files) = measure(t);
             ScanItem {
                 id: t.id.into(),
-                name: t.name.into(),
-                description: t.description.into(),
+                name: if en { t.name_en } else { t.name }.into(),
+                description: if en { t.description_en } else { t.description }.into(),
                 level: t.level,
                 bytes,
                 files,
@@ -402,15 +425,31 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
         let note = if remaining < 1_048_576 {
             String::new()
         } else if needs_admin(t.id) && !admin {
-            "Parte de esta carpeta es del sistema: abre Optimaizer como administrador para limpiarla entera.".into()
+            tr!(
+                "Parte de esta carpeta es del sistema: abre Optimaizer como administrador para limpiarla entera.",
+                "Part of this folder belongs to the system: open Optimaizer as administrator to clean all of it."
+            )
+            .into()
         } else {
             let open = running_for(t.id, &procs);
             if !open.is_empty() {
-                if open.len() > 1 { format!("{} están abiertos y usan estos archivos. Ciérralos y vuelve a limpiar.", open.join(", ")) } else { format!("{} está abierto y usa estos archivos. Ciérralo y vuelve a limpiar.", open[0]) }
+                if open.len() > 1 {
+                    tr!(
+                        "{} están abiertos y usan estos archivos. Ciérralos y vuelve a limpiar.",
+                        "{} are open and using these files. Close them and clean again.",
+                        open.join(", ")
+                    )
+                } else {
+                    tr!("{} está abierto y usa estos archivos. Ciérralo y vuelve a limpiar.", "{} is open and using these files. Close it and clean again.", open[0])
+                }
             } else if matches!(t.id, "user_temp" | "win_temp" | "thumbs") {
-                "Lo que queda lo están usando programas abiertos ahora mismo (es normal). Se borra tras reiniciar.".into()
+                tr!(
+                    "Lo que queda lo están usando programas abiertos ahora mismo (es normal). Se borra tras reiniciar.",
+                    "What's left is in use by programs that are open right now (this is normal). It gets deleted after a restart."
+                )
+                .into()
             } else {
-                "Algunos archivos están en uso por un programa abierto (es normal).".into()
+                tr!("Algunos archivos están en uso por un programa abierto (es normal).", "Some files are in use by an open program (this is normal).").into()
             }
         };
         results.push(CleanResult { id: t.id.into(), freed, remaining, note });
@@ -419,7 +458,7 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
 }
 
 pub fn flush_dns() -> Result<String, String> {
-    ps::exec("ipconfig.exe", &["/flushdns"]).map(|_| "Caché DNS vaciada".into())
+    ps::exec("ipconfig.exe", &["/flushdns"]).map(|_| tr!("Caché DNS vaciada", "DNS cache cleared").into())
 }
 
 #[cfg(test)]

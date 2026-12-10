@@ -51,7 +51,7 @@ pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result
 /// que vuelve a abrirla al terminar.
 #[tauri::command]
 pub async fn install_update(pending: State<'_, Pending>, on_event: Channel<Value>) -> Result<(), String> {
-    let update = pending.0.lock().unwrap().take().ok_or("No hay ninguna actualización pendiente")?;
+    let update = pending.0.lock().unwrap().take().ok_or(tr!("No hay ninguna actualización pendiente", "There's no pending update"))?;
     let mut done: u64 = 0;
     update
         .download_and_install(
@@ -71,7 +71,7 @@ pub async fn install_update(pending: State<'_, Pending>, on_event: Channel<Value
 #[cfg(debug_assertions)]
 #[tauri::command]
 pub async fn verify_update_download(pending: State<'_, Pending>) -> Result<Value, String> {
-    let update = pending.0.lock().unwrap().take().ok_or("Primero llama a check_update")?;
+    let update = pending.0.lock().unwrap().take().ok_or(tr!("Primero llama a check_update", "Call check_update first"))?;
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
     Ok(json!({ "version": update.version, "bytes": bytes.len(), "signature": "válida" }))
 }

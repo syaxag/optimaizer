@@ -127,19 +127,19 @@ pub fn catalog() -> Catalog {
 }
 
 fn find(id: &str) -> Result<Tweak, String> {
-    catalog().tweaks.into_iter().find(|t| t.id == id).ok_or_else(|| format!("Ajuste desconocido: {id}"))
+    catalog().tweaks.into_iter().find(|t| t.id == id).ok_or_else(|| trf!("Ajuste desconocido: {id}", "Unknown tweak: {id}"))
 }
 
 // ───────────────────────────── Registro ─────────────────────────────
 
 fn split_path(path: &str) -> Result<(RegKey, String), String> {
-    let (hive, rest) = path.split_once('\\').ok_or_else(|| format!("Ruta inválida: {path}"))?;
+    let (hive, rest) = path.split_once('\\').ok_or_else(|| trf!("Ruta inválida: {path}", "Invalid path: {path}"))?;
     let root = match hive.to_ascii_uppercase().as_str() {
         "HKCU" | "HKEY_CURRENT_USER" => RegKey::predef(HKEY_CURRENT_USER),
         "HKLM" | "HKEY_LOCAL_MACHINE" => RegKey::predef(HKEY_LOCAL_MACHINE),
         "HKCR" => RegKey::predef(HKEY_CLASSES_ROOT),
         "HKU" => RegKey::predef(HKEY_USERS),
-        h => return Err(format!("Colmena no soportada: {h}")),
+        h => return Err(trf!("Colmena no soportada: {h}", "Unsupported hive: {h}")),
     };
     Ok((root, rest.to_string()))
 }
@@ -168,24 +168,24 @@ fn deepest_existing(path: &str) -> String {
 fn to_regvalue(kind: &str, value: &Value) -> Result<RegValue, String> {
     match kind {
         "dword" | "" => {
-            let n = value.as_u64().ok_or("Valor DWORD inválido")? as u32;
+            let n = value.as_u64().ok_or(tr!("Valor DWORD inválido", "Invalid DWORD value"))? as u32;
             Ok(RegValue { bytes: n.to_le_bytes().to_vec(), vtype: REG_DWORD })
         }
         "qword" => {
-            let n = value.as_u64().ok_or("Valor QWORD inválido")?;
+            let n = value.as_u64().ok_or(tr!("Valor QWORD inválido", "Invalid QWORD value"))?;
             Ok(RegValue { bytes: n.to_le_bytes().to_vec(), vtype: REG_QWORD })
         }
         "string" | "expand" => {
-            let s = value.as_str().ok_or("Valor de texto inválido")?;
+            let s = value.as_str().ok_or(tr!("Valor de texto inválido", "Invalid text value"))?;
             let bytes: Vec<u8> = s.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect();
             Ok(RegValue { bytes, vtype: if kind == "expand" { REG_EXPAND_SZ } else { REG_SZ } })
         }
         "binary" => {
-            let s = value.as_str().ok_or("Valor binario inválido")?;
+            let s = value.as_str().ok_or(tr!("Valor binario inválido", "Invalid binary value"))?;
             let bytes = hex_decode(s)?;
             Ok(RegValue { bytes, vtype: REG_BINARY })
         }
-        k => Err(format!("Tipo de registro no soportado: {k}")),
+        k => Err(trf!("Tipo de registro no soportado: {k}", "Unsupported registry type: {k}")),
     }
 }
 
@@ -225,9 +225,13 @@ fn reg_set(path: &str, name: &str, kind: &str, value: &Value) -> Result<(), Stri
 fn deny(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
         if crate::win::is_admin() {
-            "este valor está bloqueado (por Windows, el antivirus o una directiva) y no se puede cambiar ni siendo administrador".into()
+            tr!(
+                "este valor está bloqueado (por Windows, el antivirus o una directiva) y no se puede cambiar ni siendo administrador",
+                "this value is locked (by Windows, the antivirus or a policy) and can't be changed even as administrator"
+            )
+            .into()
         } else {
-            "acceso denegado (ejecuta Optimaizer como administrador)".into()
+            tr!("acceso denegado (ejecuta Optimaizer como administrador)", "access denied (run Optimaizer as administrator)").into()
         }
     } else {
         e.to_string()
@@ -288,8 +292,11 @@ fn set_svc_start(name: &str, code: u32) -> Result<(), String> {
     };
     match ps::exec("sc.exe", &["config", name, "start=", mode]) {
         Ok(_) if svc_start(name) == Some(code) => Ok(()),
-        Ok(_) => Err(format!("{name}: Windows no aplicó el cambio")),
-        Err(_) => Err(format!("{name}: Windows protege este servicio y no deja cambiar cómo arranca")),
+        Ok(_) => Err(trf!("{name}: Windows no aplicó el cambio", "{name}: Windows didn't apply the change")),
+        Err(_) => Err(trf!(
+            "{name}: Windows protege este servicio y no deja cambiar cómo arranca",
+            "{name}: Windows protects this service and doesn't allow changing how it starts"
+        )),
     }
 }
 
@@ -343,7 +350,7 @@ fn save_backup(b: &BTreeMap<String, BackupEntry>) -> Result<(), String> {
     let tmp = data_dir().join("backup.json.tmp");
     std::fs::write(&tmp, s)
         .and_then(|_| std::fs::rename(&tmp, backup_file()))
-        .map_err(|e| format!("No se pudo guardar la copia de seguridad: {e}"))
+        .map_err(|e| trf!("No se pudo guardar la copia de seguridad: {e}", "Couldn't save the backup: {e}"))
 }
 
 fn snapshot(action: &Action) -> Prev {
@@ -471,9 +478,13 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
         id: id.into(),
         ok,
         message: if errors.is_empty() {
-            "Aplicado".into()
+            tr!("Aplicado", "Applied").into()
         } else if ok {
-            "Aplicado (parte de los valores están bloqueados en este PC; se usó otro camino)".into()
+            tr!(
+                "Aplicado (parte de los valores están bloqueados en este PC; se usó otro camino)",
+                "Applied (some values are locked on this PC; another way was used)"
+            )
+            .into()
         } else {
             errors.join(" · ")
         },
@@ -500,7 +511,11 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
         return ApplyResult {
             id: id.into(),
             ok: false,
-            message: "Tu PC ya estaba así antes de Optimaizer, así que no hay nada que deshacer. No se cambió nada.".into(),
+            message: tr!(
+                "Tu PC ya estaba así antes de Optimaizer, así que no hay nada que deshacer. No se cambió nada.",
+                "Your PC was already like this before Optimaizer, so there's nothing to undo. Nothing was changed."
+            )
+            .into(),
             reboot: false,
             restart_explorer: false,
             unchanged: true,
@@ -531,7 +546,7 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
         id: id.into(),
         ok: errors.is_empty(),
         message: if errors.is_empty() {
-            "Restaurado al estado original".into()
+            tr!("Restaurado al estado original", "Restored to the original state").into()
         } else {
             errors.join(" · ")
         },
@@ -614,7 +629,7 @@ pub fn create_restore_point(desc: &str) -> Result<String, String> {
          'ok'",
         ps::quote(desc)
     );
-    ps::run(&script).map(|_| "Punto de restauración creado".into())
+    ps::run(&script).map(|_| tr!("Punto de restauración creado", "Restore point created").into())
 }
 
 // ───────────────────────────── utilidades ─────────────────────────────

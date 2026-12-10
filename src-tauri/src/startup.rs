@@ -21,18 +21,23 @@ struct Source {
     hive: isize,
     run_path: Option<&'static str>,
     approved: &'static str,
-    label: &'static str,
-    scope: &'static str,
+    /// Textos que ve el usuario: (español, inglés).
+    label: (&'static str, &'static str),
+    scope: (&'static str, &'static str),
+}
+
+fn shown((es, en): (&'static str, &'static str)) -> &'static str {
+    if crate::i18n::en() { en } else { es }
 }
 
 const APPROVED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved";
 
 const SOURCES: &[Source] = &[
-    Source { key: "hkcu_run", hive: 0, run_path: Some("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), approved: "Run", label: "Registro", scope: "Usuario" },
-    Source { key: "hklm_run", hive: 1, run_path: Some("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"), approved: "Run", label: "Registro", scope: "Todos" },
-    Source { key: "hklm_run32", hive: 1, run_path: Some("SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"), approved: "Run32", label: "Registro (32 bits)", scope: "Todos" },
-    Source { key: "hkcu_folder", hive: 0, run_path: None, approved: "StartupFolder", label: "Carpeta Inicio", scope: "Usuario" },
-    Source { key: "hklm_folder", hive: 1, run_path: None, approved: "StartupFolder", label: "Carpeta Inicio", scope: "Todos" },
+    Source { key: "hkcu_run", hive: 0, run_path: Some("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), approved: "Run", label: ("Registro", "Registry"), scope: ("Usuario", "Current user") },
+    Source { key: "hklm_run", hive: 1, run_path: Some("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"), approved: "Run", label: ("Registro", "Registry"), scope: ("Todos", "All users") },
+    Source { key: "hklm_run32", hive: 1, run_path: Some("SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"), approved: "Run32", label: ("Registro (32 bits)", "Registry (32-bit)"), scope: ("Todos", "All users") },
+    Source { key: "hkcu_folder", hive: 0, run_path: None, approved: "StartupFolder", label: ("Carpeta Inicio", "Startup folder"), scope: ("Usuario", "Current user") },
+    Source { key: "hklm_folder", hive: 1, run_path: None, approved: "StartupFolder", label: ("Carpeta Inicio", "Startup folder"), scope: ("Todos", "All users") },
 ];
 
 fn root(h: isize) -> RegKey {
@@ -65,8 +70,8 @@ pub fn list() -> Vec<StartupItem> {
                 enabled: is_enabled(src, &name),
                 name,
                 command,
-                source: src.label.into(),
-                scope: src.scope.into(),
+                source: shown(src.label).into(),
+                scope: shown(src.scope).into(),
             });
         };
         if let Some(p) = src.run_path {
@@ -93,12 +98,16 @@ pub fn list() -> Vec<StartupItem> {
 }
 
 pub fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
-    let (key, name) = id.split_once('|').ok_or("Identificador inválido")?;
-    let src = SOURCES.iter().find(|s| s.key == key).ok_or("Origen desconocido")?;
+    let (key, name) = id.split_once('|').ok_or(tr!("Identificador inválido", "Invalid identifier"))?;
+    let src = SOURCES.iter().find(|s| s.key == key).ok_or(tr!("Origen desconocido", "Unknown source"))?;
     let path = format!("{APPROVED}\\{}", src.approved);
     let (k, _) = root(src.hive).create_subkey(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
-            "Acceso denegado: este programa se instaló para todos los usuarios, ejecuta Optimaizer como administrador".to_string()
+            tr!(
+                "Acceso denegado: este programa se instaló para todos los usuarios, ejecuta Optimaizer como administrador",
+                "Access denied: this program was installed for all users. Run Optimaizer as Administrator"
+            )
+            .to_string()
         } else {
             e.to_string()
         }

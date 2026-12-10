@@ -188,18 +188,22 @@ fn extract() -> Result<(PathBuf, File), String> {
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let p = d.join(PM_FILE);
     if std::fs::read(&p).map(|b| b != PM_BYTES).unwrap_or(true) {
-        std::fs::write(&p, PM_BYTES).map_err(|e| format!("No se pudo preparar PresentMon: {e}"))?;
+        std::fs::write(&p, PM_BYTES).map_err(|e| trf!("No se pudo preparar PresentMon: {e}", "Couldn't prepare PresentMon: {e}"))?;
     }
     const FILE_SHARE_READ: u32 = 1;
     let mut lock = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .open(&p)
-        .map_err(|e| format!("PresentMon está en uso por otro programa: {e}"))?;
+        .map_err(|e| trf!("PresentMon está en uso por otro programa: {e}", "PresentMon is in use by another program: {e}"))?;
     let mut now = Vec::with_capacity(PM_BYTES.len());
     std::io::Read::read_to_end(&mut lock, &mut now).map_err(|e| e.to_string())?;
     if now != PM_BYTES {
-        return Err("La copia de PresentMon no coincide con la de Optimaizer; no se ejecuta.".into());
+        return Err(tr!(
+            "La copia de PresentMon no coincide con la de Optimaizer; no se ejecuta.",
+            "The PresentMon copy doesn't match the one inside Optimaizer, so it won't run."
+        )
+        .into());
     }
     Ok((p, lock))
 }
@@ -207,7 +211,11 @@ fn extract() -> Result<(PathBuf, File), String> {
 fn valid_exe(exe: &str) -> Result<String, String> {
     let exe = exe.trim().to_lowercase();
     if !exe.ends_with(".exe") || exe.len() < 5 || exe.contains(['\\', '/', '"', ':']) || exe.contains("..") {
-        return Err("Nombre de juego inválido: debe ser el nombre del .exe, por ejemplo valorant.exe".into());
+        return Err(tr!(
+            "Nombre de juego inválido: debe ser el nombre del .exe, por ejemplo valorant.exe",
+            "Invalid game name: it must be the .exe name, for example valorant.exe"
+        )
+        .into());
     }
     Ok(exe)
 }
@@ -237,9 +245,9 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
         .stderr(Stdio::from(log))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("No se pudo abrir PresentMon: {e}"))?;
+        .map_err(|e| trf!("No se pudo abrir PresentMon: {e}", "Couldn't open PresentMon: {e}"))?;
     let feed = Arc::new(Feed::default());
-    let out = child.stdout.take().ok_or("PresentMon no dio salida")?;
+    let out = child.stdout.take().ok_or(tr!("PresentMon no dio salida", "PresentMon gave no output"))?;
     let f2 = feed.clone();
     let reader = Some(std::thread::spawn(move || read_feed(out, f2)));
     let hotkey_thread = spawn_hotkey();
@@ -286,7 +294,7 @@ fn spawn_hotkey() -> u32 {
 /// Empieza los 60 s de medición (la tecla, o el botón de la ventana).
 pub fn mark() -> Result<(), String> {
     let mut g = CAP.lock().unwrap();
-    let c = g.as_mut().ok_or("No hay ninguna medición preparada")?;
+    let c = g.as_mut().ok_or(tr!("No hay ninguna medición preparada", "No measurement is set up"))?;
     if let Phase::Waiting = c.phase {
         let from_ms = qpc_ms();
         c.feed.from_bits.store(from_ms.to_bits(), Ordering::SeqCst);
@@ -306,9 +314,13 @@ fn supervise() {
             let err = std::fs::read_to_string(dir().join("presentmon.log")).unwrap_or_default();
             let err = err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").to_string();
             let msg = if crate::win::is_admin() {
-                format!("PresentMon se cerró ({status}). {}", err.trim())
+                tr!("PresentMon se cerró ({}). {}", "PresentMon closed ({}). {}", status, err.trim())
             } else {
-                "Medir los FPS de un juego necesita Optimaizer abierto como administrador.".into()
+                tr!(
+                    "Medir los FPS de un juego necesita Optimaizer abierto como administrador.",
+                    "To measure a game's FPS, Optimaizer must be running as Administrator."
+                )
+                .into()
             };
             let c = g.take().unwrap();
             drop(g);
@@ -328,7 +340,11 @@ fn supervise() {
                 drop(g);
                 close(c, false);
                 *LAST.lock().unwrap() =
-                    Some(Err("Se canceló la medición: pasaron 30 minutos sin pulsar Ctrl+Mayús+F10.".into()));
+                    Some(Err(tr!(
+                    "Se canceló la medición: pasaron 30 minutos sin pulsar Ctrl+Mayús+F10.",
+                    "The measurement was canceled: 30 minutes passed without pressing Ctrl+Shift+F10."
+                )
+                .into()));
                 return;
             }
             _ => {}
@@ -376,7 +392,10 @@ fn finish(c: Capture) {
     let header = feed.header.lock().unwrap().clone();
     let rows = std::mem::take(&mut *feed.rows.lock().unwrap());
     let r = if header.is_empty() || !feed.seen.load(Ordering::SeqCst) {
-        Err(format!("PresentMon no vio ningún fotograma de {exe}. ¿Estaba abierto el juego?"))
+        Err(trf!(
+            "PresentMon no vio ningún fotograma de {exe}. ¿Estaba abierto el juego?",
+            "PresentMon didn't see any frames from {exe}. Was the game open?"
+        ))
     } else {
         analyze(&format!("{header}\n{}", rows.join("\n")), &exe, from, from + secs as f64 * 1000.0)
     }
@@ -403,7 +422,7 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
         time_column(&header),
         col("MsBetweenPresents"),
     ) else {
-        return Err("PresentMon no escribió las columnas esperadas".into());
+        return Err(tr!("PresentMon no escribió las columnas esperadas", "PresentMon didn't write the expected columns").into());
     };
     let mut groups: std::collections::HashMap<(String, String), Vec<(f64, f64)>> = Default::default();
     for line in lines {
@@ -419,8 +438,9 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
     }
     let frames = groups.into_values().max_by_key(|v| v.len()).unwrap_or_default();
     if frames.len() < 60 {
-        return Err(format!(
+        return Err(tr!(
             "Solo se vieron {} fotogramas de {exe} en la medición. ¿Estaba el juego abierto y en partida?",
+            "Only {} frames from {exe} were seen during the measurement. Was the game open and in a match?",
             frames.len()
         ));
     }

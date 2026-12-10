@@ -1,5 +1,5 @@
 // Optimaizer · idiomas. El español es el texto original y se queda en el código; cada idioma más
-// (hoy el inglés, en lang/en.js) lo traduce frase a frase. Si falta una traducción se ve el español,
+// (hoy el inglés, en lang/en.js) lo traduce frase a frase con T("…"). Si falta una traducción se ve el español,
 // nunca un hueco, y `node tools/i18n_check.js` avisa de lo que falta.
 "use strict";
 
@@ -20,8 +20,8 @@ document.documentElement.lang = LANG;
 // En la vista previa (fuera de la app) se apuntan las frases sin traducir: window.I18N_MISSING.
 if (LANG !== "es" && !window.__TAURI__) window.I18N_MISSING = new Set();
 
-/** Traduce un texto. `{nombre}` se sustituye por `v.nombre`. */
-function t(s, v) {
+/** Traduce un texto. `{nombre}` se sustituye por `v.nombre`. (Se llama T porque `t` ya es «el ajuste» en el código.) */
+function T(s, v) {
   let r = LANG === "es" ? s : I18N[LANG]?.[s] ?? (window.I18N_MISSING?.add(s), s);
   if (v) r = r.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
   return r;
@@ -44,7 +44,7 @@ const hasWords = (s) => /\p{L}{2,}/u.test(s);
 /** Traduce el HTML fijo. Con `keys` (un Set) solo apunta las frases, sin cambiar nada: lo usa la comprobación. */
 function translateTree(root, keys) {
   if (LANG === "es" && !keys) return;
-  const tr = (k) => (keys ? (keys.add(k), k) : t(k));
+  const tr = (k) => (keys ? (keys.add(k), k) : T(k));
   const walk = (el) => {
     if (T_SKIP.has(el.tagName?.toUpperCase()) || el.hasAttribute?.("data-no-t")) return;
     for (const a of ["title", "placeholder", "aria-label", "alt"]) {

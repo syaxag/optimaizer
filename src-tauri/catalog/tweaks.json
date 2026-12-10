@@ -3,46 +3,55 @@
   {
    "id": "juegos",
    "name": "Juegos",
+   "name_en": "Games",
    "icon": "🎮"
   },
   {
    "id": "energia",
    "name": "Energía y CPU",
+   "name_en": "Power & CPU",
    "icon": "⚡"
   },
   {
    "id": "rendimiento",
    "name": "Rendimiento del sistema",
+   "name_en": "System performance",
    "icon": "🚀"
   },
   {
    "id": "privacidad",
    "name": "Privacidad y procesos en segundo plano",
+   "name_en": "Privacy & background processes",
    "icon": "🛡️"
   },
   {
    "id": "servicios",
    "name": "Servicios",
+   "name_en": "Services",
    "icon": "⚙️"
   },
   {
    "id": "red",
    "name": "Red",
+   "name_en": "Network",
    "icon": "🌐"
   },
   {
    "id": "estabilidad",
    "name": "Estabilidad",
+   "name_en": "Stability",
    "icon": "🧱"
   },
   {
    "id": "seguridad",
    "name": "Rendimiento vs. seguridad",
+   "name_en": "Performance vs. security",
    "icon": "⚠️"
   },
   {
    "id": "interfaz",
    "name": "Personalización de Windows",
+   "name_en": "Windows personalization",
    "icon": "🎨"
   }
  ],
@@ -51,7 +60,9 @@
    "id": "game_dvr_off",
    "category": "juegos",
    "name": "Desactivar grabación en segundo plano (Game DVR)",
+   "name_en": "Turn off background recording (Game DVR)",
    "description": "Evita que la Xbox Game Bar grabe/capture en segundo plano mientras juegas. La Game Bar (Win+G) sigue funcionando.",
+   "description_en": "Stops the Xbox Game Bar from recording/capturing in the background while you play. The Game Bar (Win+G) keeps working.",
    "level": 1,
    "risk": "bajo",
    "evidence": "media",
@@ -80,7 +91,9 @@
    "id": "game_mode_on",
    "category": "juegos",
    "name": "Modo Juego de Windows activado",
+   "name_en": "Windows Game Mode on",
    "description": "Garantiza que el Modo Juego esté activo (es el valor por defecto de Windows). Suele mejorar los mínimos (1% lows) cuando hay programas en segundo plano.",
+   "description_en": "Makes sure Game Mode is on (it is the Windows default). It usually improves your minimum FPS (1% lows) when there are programs running in the background.",
    "level": 1,
    "risk": "bajo",
    "evidence": "baja",
@@ -105,7 +118,9 @@
    "id": "windowed_opt",
    "category": "juegos",
    "name": "Optimizaciones para juegos en ventana",
+   "name_en": "Optimizations for windowed games",
    "description": "Usa el modelo 'flip' en juegos DirectX 10/11 en ventana o ventana sin bordes: menos latencia y permite VRR/G-Sync.",
+   "description_en": "Uses the 'flip' model in DirectX 10/11 games running windowed or borderless windowed: less latency, and it allows VRR/G-Sync.",
    "level": 1,
    "risk": "bajo",
    "evidence": "media",
@@ -128,7 +143,9 @@
    "id": "hags_on",
    "category": "juegos",
    "name": "Programación de GPU acelerada por hardware (HAGS)",
+   "name_en": "Hardware-accelerated GPU scheduling (HAGS)",
    "description": "Requerida para DLSS Frame Generation. En FPS medios es casi neutra; mejora ligeramente los mínimos en GPUs modernas.",
+   "description_en": "Required for DLSS Frame Generation. It is almost neutral for average FPS; it slightly improves your minimum FPS on modern GPUs.",
    "level": 2,
    "risk": "bajo",
    "evidence": "media",
@@ -144,6 +161,7 @@
    "reboot": true,
    "min_build": 19041,
    "warning": "En GPUs antiguas (GTX 10xx o anteriores) puede rendir un poco peor. Si notas tirones, reviértelo.",
+   "warning_en": "On older GPUs (GTX 10xx or earlier) it may perform slightly worse. If you notice stutters, revert it.",
    "sources": [
     "https://www.tomshardware.com/news/gpu-hardware-scheduling-tested"
    ]
@@ -152,7 +170,9 @@
    "id": "sticky_keys_off",
    "category": "juegos",
    "name": "Sin aviso de Teclas especiales al pulsar Shift 5 veces",
+   "name_en": "No Sticky Keys prompt when you press Shift 5 times",
    "description": "Evita que salte la ventana de Teclas especiales en mitad de una partida.",
+   "description_en": "Stops the Sticky Keys window from popping up in the middle of a match.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -187,7 +207,9 @@
    "id": "mouse_accel_off",
    "category": "juegos",
    "name": "Desactivar aceleración del ratón",
+   "name_en": "Turn off mouse acceleration",
    "description": "Quita 'Mejorar precisión del puntero' para que el movimiento sea 1:1 (puntería consistente fuera de juegos con raw input).",
+   "description_en": "Turns off 'Enhance pointer precision' so movement is 1:1 (consistent aim outside games that use raw input).",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -222,7 +244,9 @@
    "id": "gamebar_button_off",
    "category": "juegos",
    "name": "El botón Xbox del mando no abre la Game Bar",
+   "name_en": "The controller's Xbox button doesn't open the Game Bar",
    "description": "Evita que la Game Bar salte encima del juego al pulsar el botón central del mando (también con mandos de PlayStation vía Steam). La Game Bar sigue abriéndose con Win+G.",
+   "description_en": "Stops the Game Bar from popping up over your game when you press the controller's center button (also with PlayStation controllers through Steam). The Game Bar still opens with Win+G.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -243,7 +267,9 @@
    "id": "keyboard_fast",
    "category": "juegos",
    "name": "Repetición de teclas más rápida",
+   "name_en": "Faster key repeat",
    "description": "Baja el retardo antes de que una tecla mantenida empiece a repetirse al mínimo de Windows (250 ms en vez de 500 ms) con la velocidad de repetición al máximo. Se nota al escribir y en menús.",
+   "description_en": "Lowers the delay before a held key starts repeating to the Windows minimum (250 ms instead of 500 ms), with the repeat rate at maximum. You notice it when typing and in menus.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -274,7 +300,9 @@
    "id": "mmcss_games",
    "category": "juegos",
    "name": "Prioridad de multimedia (MMCSS) para juegos",
+   "name_en": "Multimedia priority (MMCSS) for games",
    "description": "Sube la prioridad de GPU y CPU que Windows asigna a las tareas registradas como juego.",
+   "description_en": "Raises the GPU and CPU priority that Windows gives to tasks registered as games.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -320,7 +348,9 @@
    "id": "priority_sep",
    "category": "juegos",
    "name": "Prioridad al programa en primer plano (Win32PrioritySeparation)",
+   "name_en": "Priority to the foreground program (Win32PrioritySeparation)",
    "description": "Da intervalos de CPU más cortos y variables favoreciendo la ventana activa (valor 0x26). Experimental: sin benchmarks sólidos.",
+   "description_en": "Gives shorter, variable CPU time slices that favor the active window (value 0x26). Experimental: no solid benchmarks.",
    "level": 3,
    "risk": "bajo",
    "evidence": "baja",
@@ -341,7 +371,9 @@
    "id": "mpo_off",
    "category": "juegos",
    "name": "Desactivar Multiplane Overlay (MPO)",
+   "name_en": "Turn off Multiplane Overlay (MPO)",
    "description": "Solo como arreglo: soluciona parpadeos y tirones en algunos equipos NVIDIA/AMD con varios monitores. No aumenta FPS.",
+   "description_en": "Only as a fix: it solves flickering and stutters on some NVIDIA/AMD PCs with multiple monitors. It doesn't increase FPS.",
    "level": 0,
    "risk": "medio",
    "evidence": "media",
@@ -356,6 +388,7 @@
    ],
    "reboot": true,
    "warning": "Aplícalo solo si tienes parpadeo o stutter en el escritorio/navegador.",
+   "warning_en": "Apply it only if you have flickering or stutter on the desktop/browser.",
    "sources": [
     "https://github.com/valleyofdoom/PC-Tuning"
    ]
@@ -364,7 +397,9 @@
    "id": "fso_off",
    "category": "juegos",
    "name": "Desactivar optimizaciones de pantalla completa (global)",
+   "name_en": "Turn off fullscreen optimizations (global)",
    "description": "Fuerza la pantalla completa exclusiva clásica. Resultados mixtos: en algunos juegos antiguos ayuda, en otros empeora.",
+   "description_en": "Forces classic exclusive fullscreen. Mixed results: it helps in some older games and makes others worse.",
    "level": 0,
    "risk": "medio",
    "evidence": "baja",
@@ -403,7 +438,9 @@
    "id": "power_ultimate",
    "category": "energia",
    "name": "Plan de energía de máximo rendimiento",
+   "name_en": "Ultimate Performance power plan",
    "description": "Crea y activa un plan basado en 'Máximo rendimiento' (sin aparcar núcleos, sin ahorro agresivo). Reduce micro-latencias.",
+   "description_en": "Creates and activates a plan based on 'Ultimate Performance' (no core parking, no aggressive power saving). Reduces micro-latencies.",
    "level": 2,
    "risk": "medio",
    "evidence": "media",
@@ -419,6 +456,7 @@
    ],
    "laptop": "skip",
    "warning": "Aumenta el consumo eléctrico y la temperatura en reposo.",
+   "warning_en": "Increases power use and temperature at idle.",
    "sources": [
     "https://www.howtogeek.com/368781/how-to-enable-ultimate-performance-power-plan-in-windows-10/"
    ]
@@ -427,7 +465,9 @@
    "id": "power_mode_best",
    "category": "energia",
    "name": "Modo de energía 'Mejor rendimiento' (portátiles)",
+   "name_en": "'Best performance' power mode (laptops)",
    "description": "Activa el modo 'Mejor rendimiento' del control deslizante de energía de Windows. Es la forma segura de subir rendimiento en portátiles.",
+   "description_en": "Turns on 'Best performance' in the Windows power mode slider. It is the safe way to get more performance on laptops.",
    "level": 2,
    "risk": "bajo",
    "evidence": "media",
@@ -442,13 +482,16 @@
     }
    ],
    "laptop": "only",
-   "warning": "Con batería, la duración baja. Lo ideal es usarlo enchufado."
+   "warning": "Con batería, la duración baja. Lo ideal es usarlo enchufado.",
+   "warning_en": "On battery, battery life drops. Ideally, use it plugged in."
   },
   {
    "id": "core_parking_off",
    "category": "energia",
    "name": "Desactivar aparcamiento de núcleos (corriente alterna)",
+   "name_en": "Turn off core parking (AC power)",
    "description": "Mantiene todos los núcleos de la CPU disponibles en el plan actual cuando estás enchufado.",
+   "description_en": "Keeps all CPU cores available in the current plan when you are plugged in.",
    "level": 3,
    "risk": "medio",
    "evidence": "baja",
@@ -468,7 +511,9 @@
    "id": "power_throttling_off",
    "category": "energia",
    "name": "Desactivar Power Throttling (EcoQoS)",
+   "name_en": "Turn off Power Throttling (EcoQoS)",
    "description": "Impide que Windows ralentice procesos en segundo plano para ahorrar energía (útil con streaming/OBS + juego).",
+   "description_en": "Stops Windows from slowing down background processes to save power (useful with streaming/OBS + game).",
    "level": 3,
    "risk": "medio",
    "evidence": "baja",
@@ -488,7 +533,9 @@
    "id": "pcie_aspm_off",
    "category": "energia",
    "name": "Sin ahorro de energía en PCIe ni en discos (enchufado)",
+   "name_en": "No power saving on PCIe or disks (plugged in)",
    "description": "Apaga el reposo del bus PCI Express (ASPM), que duerme la gráfica, el SSD NVMe y la tarjeta de red cuando están inactivos, y evita que Windows apague los discos. Quita la espera al despertarlos y es un arreglo conocido para cuelgues tipo 'la GPU se cayó del bus'. No sube los FPS medios. Solo modo enchufado.",
+   "description_en": "Turns off PCI Express bus sleep (ASPM), which puts the graphics card, the NVMe SSD and the network card to sleep when they are idle, and stops Windows from turning off the disks. It removes the wait when they wake up and is a known fix for 'GPU has fallen off the bus' type crashes. It doesn't raise average FPS. Plugged-in mode only.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -511,6 +558,7 @@
     }
    ],
    "warning": "El PC gasta unos pocos vatios más en reposo.",
+   "warning_en": "The PC uses a few more watts at idle.",
    "sources": [
     "https://forums.developer.nvidia.com/t/pcie-errors-after-enabling-aspm-power-saving-gpu-has-fallen-off-the-bus/257440",
     "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/pci-express-settings-link-state-power-management"
@@ -520,7 +568,9 @@
    "id": "hibernation_off",
    "category": "energia",
    "name": "Desactivar hibernación e Inicio rápido",
+   "name_en": "Turn off hibernation and Fast startup",
    "description": "Libera varios GB del disco (hiberfil.sys) y hace que 'Apagar' sea un apagado completo (evita problemas de drivers acumulados).",
+   "description_en": "Frees several GB of disk space (hiberfil.sys) and makes 'Shut down' a full shutdown (avoids accumulated driver problems).",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -540,7 +590,9 @@
    "id": "visual_fx",
    "category": "rendimiento",
    "name": "Efectos visuales en modo rendimiento",
+   "name_en": "Visual effects in performance mode",
    "description": "Quita animaciones, sombras y transiciones (mantiene el suavizado de fuentes). Se nota sobre todo en PCs y portátiles modestos. Parte del cambio se aplica al cerrar sesión o reiniciar.",
+   "description_en": "Removes animations, shadows and transitions (keeps font smoothing). Most noticeable on modest PCs and laptops. Part of the change applies when you sign out or restart.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -601,7 +653,9 @@
    "id": "transparency_off",
    "category": "rendimiento",
    "name": "Desactivar transparencias",
+   "name_en": "Turn off transparency effects",
    "description": "Quita los efectos de transparencia/acrílico de la barra de tareas y menús.",
+   "description_en": "Removes the transparency/acrylic effects from the taskbar and menus.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -619,7 +673,9 @@
    "id": "menu_delay",
    "category": "rendimiento",
    "name": "Menús más rápidos",
+   "name_en": "Faster menus",
    "description": "Reduce el retardo al abrir submenús de 400 ms a 100 ms.",
+   "description_en": "Cuts the delay when opening submenus from 400 ms to 100 ms.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -640,7 +696,9 @@
    "id": "startup_delay_off",
    "category": "rendimiento",
    "name": "Quitar retardo de programas de inicio",
+   "name_en": "Remove the startup program delay",
    "description": "Windows espera unos segundos antes de lanzar los programas de inicio; esto lo elimina.",
+   "description_en": "Windows waits a few seconds before launching startup programs; this removes that wait.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -665,7 +723,9 @@
    "id": "bg_apps_off",
    "category": "rendimiento",
    "name": "Bloquear apps de la Tienda en segundo plano",
+   "name_en": "Block Store apps in the background",
    "description": "Impide que las apps de Microsoft Store se ejecuten en segundo plano (menos RAM y CPU ocupadas).",
+   "description_en": "Stops Microsoft Store apps from running in the background (less RAM and CPU in use).",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -685,13 +745,16 @@
      "value": 0
     }
    ],
-   "warning": "Las apps de la Tienda (p. ej. WhatsApp de la Store) dejarán de mostrar notificaciones con la app cerrada."
+   "warning": "Las apps de la Tienda (p. ej. WhatsApp de la Store) dejarán de mostrar notificaciones con la app cerrada.",
+   "warning_en": "Store apps (e.g. WhatsApp from the Store) will stop showing notifications while the app is closed."
   },
   {
    "id": "last_access_off",
    "category": "rendimiento",
    "name": "No registrar la última fecha de acceso (NTFS)",
+   "name_en": "Don't record the last access date (NTFS)",
    "description": "Evita una escritura extra en disco cada vez que se lee un archivo.",
+   "description_en": "Avoids an extra disk write every time a file is read.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -709,7 +772,9 @@
    "id": "ntfs_8dot3_off",
    "category": "rendimiento",
    "name": "No crear nombres cortos 8.3 (NTFS)",
+   "name_en": "Don't create 8.3 short names (NTFS)",
    "description": "Windows crea un segundo nombre estilo MS-DOS (PROGRA~1) por cada archivo nuevo. Microsoft recomienda desactivarlo: acelera las carpetas con muchos archivos (cachés de juegos, shaders, descargas).",
+   "description_en": "Windows creates a second MS-DOS style name (PROGRA~1) for every new file. Microsoft recommends turning it off: it speeds up folders with many files (game caches, shaders, downloads).",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -723,6 +788,7 @@
     }
    ],
    "warning": "Solo afecta a archivos nuevos. Algún instalador muy antiguo (de los 90) podría necesitarlo.",
+   "warning_en": "Only affects new files. A very old installer (from the 90s) might need it.",
    "sources": [
     "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-8dot3name"
    ]
@@ -731,7 +797,9 @@
    "id": "folder_discovery_off",
    "category": "rendimiento",
    "name": "Carpetas grandes abren al instante (sin 'Trabajando en ello…')",
+   "name_en": "Large folders open instantly (no 'Working on it…')",
    "description": "El Explorador analiza el contenido de cada carpeta para decidir cómo mostrarla (fotos, música…). En carpetas grandes como Descargas eso causa la barra verde de 'Trabajando en ello'. Con esto todas se abren como carpeta general. Solo afecta a carpetas que aún no tienen vista guardada.",
+   "description_en": "File Explorer scans the contents of each folder to decide how to show it (pictures, music…). In large folders like Downloads, that causes the green 'Working on it…' bar. With this, all folders open as general folders. Only affects folders that don't have a saved view yet.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -754,7 +822,9 @@
    "id": "search_index_off",
    "category": "rendimiento",
    "name": "Desactivar indexación de Windows Search",
+   "name_en": "Turn off Windows Search indexing",
    "description": "Detiene el indexador que lee el disco en segundo plano.",
+   "description_en": "Stops the indexer that reads the disk in the background.",
    "level": 3,
    "risk": "medio",
    "evidence": "baja",
@@ -765,13 +835,16 @@
      "start": "disabled"
     }
    ],
-   "warning": "La búsqueda del menú Inicio y de Outlook será más lenta."
+   "warning": "La búsqueda del menú Inicio y de Outlook será más lenta.",
+   "warning_en": "Search in the Start menu and in Outlook will be slower."
   },
   {
    "id": "sysmain_off",
    "category": "rendimiento",
    "name": "Desactivar SysMain (Superfetch)",
+   "name_en": "Turn off SysMain (Superfetch)",
    "description": "Precarga de apps en RAM. En SSD apenas aporta y genera actividad en segundo plano.",
+   "description_en": "Preloads apps into RAM. On an SSD it adds very little and creates background activity.",
    "level": 3,
    "risk": "medio",
    "evidence": "baja",
@@ -783,13 +856,16 @@
     }
    ],
    "requires": "ssd",
-   "warning": "No lo apliques si Windows está instalado en un disco duro mecánico (HDD)."
+   "warning": "No lo apliques si Windows está instalado en un disco duro mecánico (HDD).",
+   "warning_en": "Don't apply it if Windows is installed on a mechanical hard drive (HDD)."
   },
   {
    "id": "telemetry_off",
    "category": "privacidad",
    "name": "Reducir telemetría de Windows",
+   "name_en": "Reduce Windows telemetry",
    "description": "Desactiva el servicio de telemetría (DiagTrack), el ID de publicidad y las experiencias personalizadas.",
+   "description_en": "Turns off the telemetry service (DiagTrack), the advertising ID and tailored experiences.",
    "level": 1,
    "risk": "bajo",
    "evidence": "baja",
@@ -841,7 +917,9 @@
    "id": "activity_off",
    "category": "privacidad",
    "name": "Desactivar historial de actividad",
+   "name_en": "Turn off activity history",
    "description": "Windows deja de registrar y subir tu actividad (no afecta al historial del portapapeles).",
+   "description_en": "Windows stops recording and uploading your activity (doesn't affect clipboard history).",
    "level": 1,
    "risk": "bajo",
    "evidence": "baja",
@@ -873,7 +951,9 @@
    "id": "ads_off",
    "category": "privacidad",
    "name": "Sin anuncios, sugerencias ni apps promocionadas",
+   "name_en": "No ads, suggestions or promoted apps",
    "description": "Evita que Windows instale apps patrocinadas (Candy Crush, etc.) y muestre 'consejos' y sugerencias.",
+   "description_en": "Stops Windows from installing sponsored apps (Candy Crush, etc.) and showing 'tips' and suggestions.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -940,7 +1020,9 @@
    "id": "web_search_off",
    "category": "privacidad",
    "name": "Quitar resultados de Bing del menú Inicio",
+   "name_en": "Remove Bing results from the Start menu",
    "description": "La búsqueda del Inicio solo busca en tu PC: más rápida y sin enviar lo que escribes.",
+   "description_en": "Start menu search only searches your PC: faster, and it doesn't send what you type.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -959,7 +1041,9 @@
    "id": "delivery_opt_off",
    "category": "privacidad",
    "name": "Desactivar Optimización de distribución (P2P)",
+   "name_en": "Turn off Delivery Optimization (P2P)",
    "description": "Windows deja de subir actualizaciones a otros PCs por internet usando tu conexión.",
+   "description_en": "Windows stops uploading updates to other PCs over the internet using your connection.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -977,7 +1061,9 @@
    "id": "copilot_off",
    "category": "privacidad",
    "name": "Desactivar Copilot y Recall",
+   "name_en": "Turn off Copilot and Recall",
    "description": "Apaga la captura de pantallas de Recall (IA) y el Copilot integrado de Windows. La app nueva de Copilot de la Tienda no hace caso a esta opción: si no la usas, quítala en Herramientas → Apps preinstaladas.",
+   "description_en": "Turns off Recall's screen captures (AI) and the Copilot built into Windows. The new Copilot app from the Store ignores this option: if you don't use it, remove it in Tools → Preinstalled apps.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1010,7 +1096,9 @@
    "id": "widgets_off",
    "category": "privacidad",
    "name": "Desactivar Widgets / Noticias e intereses",
+   "name_en": "Turn off Widgets / News and interests",
    "description": "Elimina el panel de widgets, que mantiene procesos de navegador (WebView2) abiertos. Si Windows bloquea la directiva en tu PC, al menos quita el botón de la barra de tareas para que no se cargue.",
+   "description_en": "Removes the widgets panel, which keeps browser processes (WebView2) open. If Windows blocks the policy on your PC, it at least removes the taskbar button so the panel doesn't load.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -1047,7 +1135,9 @@
    "id": "wer_off",
    "category": "privacidad",
    "name": "Desactivar Informe de errores de Windows",
+   "name_en": "Turn off Windows Error Reporting",
    "description": "No genera ni envía informes cuando una app se cierra inesperadamente.",
+   "description_en": "Doesn't create or send reports when an app closes unexpectedly.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -1070,7 +1160,9 @@
    "id": "telemetry_tasks_off",
    "category": "privacidad",
    "name": "Desactivar tareas programadas de telemetría",
+   "name_en": "Turn off telemetry scheduled tasks",
    "description": "Apaga las tareas que recogen y suben datos de uso: el 'Compatibility Appraiser' (CompatTelRunner, conocido por picos de CPU y disco), el Programa de mejora de la experiencia y los diagnósticos de disco y de opiniones.",
+   "description_en": "Turns off the tasks that collect and upload usage data: the 'Compatibility Appraiser' (CompatTelRunner, known for CPU and disk spikes), the Customer Experience Improvement Program, and the disk and feedback diagnostics.",
    "level": 1,
    "risk": "bajo",
    "evidence": "baja",
@@ -1093,7 +1185,9 @@
    "id": "more_tasks_off",
    "category": "privacidad",
    "name": "Desactivar más tareas en segundo plano",
+   "name_en": "Turn off more background tasks",
    "description": "Apaga tareas que se despiertan solas y gastan CPU o disco: otro inventario de apps (vuelve a lanzar CompatTelRunner), la cola de informes de error, las de Mapas, la prueba WinSAT del mantenimiento y el diagnóstico de energía (una traza de 60 segundos).",
+   "description_en": "Turns off tasks that wake up on their own and use CPU or disk: another app inventory (it launches CompatTelRunner again), the error report queue, the Maps tasks, the WinSAT test from maintenance and the power diagnostics (a 60-second trace).",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -1112,7 +1206,9 @@
    "id": "nags_off",
    "category": "privacidad",
    "name": "Sin avisos de 'termina de configurar Windows'",
+   "name_en": "No 'finish setting up Windows' prompts",
    "description": "Quita la pantalla de 'Saquemos aún más partido a Windows' tras las actualizaciones, la bienvenida de novedades, los avisos de la cuenta Microsoft y las recomendaciones de apps en el menú Inicio.",
+   "description_en": "Removes the 'Let's make Windows even better' screen after updates, the what's-new welcome, the Microsoft account notifications and the app recommendations in the Start menu.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1155,7 +1251,9 @@
    "id": "input_collection_off",
    "category": "privacidad",
    "name": "No enviar lo que escribes ni tus opiniones",
+   "name_en": "Don't send what you type or your feedback",
    "description": "Windows deja de recoger muestras de lo que tecleas y escribes a mano para 'personalizar' el teclado, y deja de pedirte opiniones.",
+   "description_en": "Windows stops collecting samples of what you type and handwrite to 'personalize' the keyboard, and stops asking for your feedback.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1194,7 +1292,9 @@
    "id": "ms_apps_telemetry_off",
    "category": "privacidad",
    "name": "Sin telemetría de Office, PowerShell y .NET",
+   "name_en": "No Office, PowerShell or .NET telemetry",
    "description": "Office deja de enviar datos de uso y PowerShell 7 y las herramientas de .NET dejan de mandar estadísticas. No cambia cómo funcionan.",
+   "description_en": "Office stops sending usage data, and PowerShell 7 and the .NET tools stop sending statistics. It doesn't change how they work.",
    "level": 1,
    "risk": "bajo",
    "evidence": "baja",
@@ -1237,7 +1337,9 @@
    "id": "location_off",
    "category": "privacidad",
    "name": "Desactivar la ubicación",
+   "name_en": "Turn off location",
    "description": "Ninguna app ni Windows puede saber dónde estás.",
+   "description_en": "Neither apps nor Windows can know where you are.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1250,13 +1352,16 @@
      "value": "Deny"
     }
    ],
-   "warning": "El Tiempo, Mapas y 'Buscar mi dispositivo' no podrán usar tu ubicación."
+   "warning": "El Tiempo, Mapas y 'Buscar mi dispositivo' no podrán usar tu ubicación.",
+   "warning_en": "Weather, Maps and 'Find my device' won't be able to use your location."
   },
   {
    "id": "edge_debloat",
    "category": "privacidad",
    "name": "Edge sin barra lateral, compras ni recomendaciones",
+   "name_en": "Edge without sidebar, shopping or recommendations",
    "description": "Quita de Edge la barra lateral con Copilot, el asistente de compras, Microsoft Rewards, las recomendaciones y la bienvenida, y le impide enviar datos de navegación para personalizar anuncios.",
+   "description_en": "Removes the Copilot sidebar, the shopping assistant, Microsoft Rewards, the recommendations and the welcome screen from Edge, and stops it from sending browsing data to personalize ads.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1319,6 +1424,7 @@
     }
    ],
    "warning": "Edge mostrará 'Tu organización administra el explorador': es normal, así se aplican estos ajustes.",
+   "warning_en": "Edge will show 'Your browser is managed by your organization': that's normal, it's how these settings are applied.",
    "sources": [
     "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies"
    ]
@@ -1327,7 +1433,9 @@
    "id": "edge_bg_off",
    "category": "privacidad",
    "name": "Edge no se queda abierto en segundo plano",
+   "name_en": "Edge doesn't stay open in the background",
    "description": "Por defecto Edge deja procesos abiertos al arrancar Windows ('Aumento de inicio') y al cerrarlo. Esto los quita: menos RAM y CPU ocupadas aunque no uses Edge.",
+   "description_en": "By default, Edge leaves processes open when Windows starts ('Startup boost') and after you close it. This removes them: less RAM and CPU in use even if you don't use Edge.",
    "level": 1,
    "risk": "bajo",
    "evidence": "baja",
@@ -1348,6 +1456,7 @@
     }
    ],
    "warning": "Si usas Edge a diario, tardará un segundo más en abrirse.",
+   "warning_en": "If you use Edge every day, it will take a second longer to open.",
    "sources": [
     "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#startupboostenabled",
     "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#backgroundmodeenabled"
@@ -1357,7 +1466,9 @@
    "id": "services_trim",
    "category": "servicios",
    "name": "Servicios innecesarios a 'Manual'",
+   "name_en": "Unneeded services set to 'Manual'",
    "description": "Mapas sin conexión, seguimiento de vínculos, modo demo de tiendas, fax y registro remoto pasan a manual/desactivado. Arrancan solos si algo los necesita.",
+   "description_en": "Offline maps, link tracking, store demo mode, fax and remote registry are set to manual/disabled. They start on their own if something needs them.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -1398,7 +1509,9 @@
    "id": "services_trim_more",
    "category": "servicios",
    "name": "Más servicios de Windows a 'Manual'",
+   "name_en": "More Windows services set to 'Manual'",
    "description": "Recolector de diagnósticos, control parental, programa Insider, pagos NFC, enlace con el teléfono, asistente de compatibilidad y actualizadores de Edge pasan a manual. Siguen arrancando solos si algo los pide.",
+   "description_en": "Diagnostics collector, parental controls, the Insider program, NFC payments, phone link, compatibility assistant and Edge updaters are set to manual. They still start on their own if something asks for them.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -1452,7 +1565,9 @@
    "id": "svchost_split",
    "category": "servicios",
    "name": "Agrupar procesos svchost",
+   "name_en": "Group svchost processes",
    "description": "Con mucha RAM, Windows separa cada servicio en su propio svchost.exe. Agruparlos reduce el número de procesos.",
+   "description_en": "With a lot of RAM, Windows splits each service into its own svchost.exe. Grouping them reduces the number of processes.",
    "level": 3,
    "risk": "bajo",
    "evidence": "baja",
@@ -1472,7 +1587,9 @@
    "id": "spooler_off",
    "category": "servicios",
    "name": "Desactivar impresión (si no tienes impresora)",
+   "name_en": "Turn off printing (if you don't have a printer)",
    "description": "Detiene y desactiva la cola de impresión y las notificaciones de impresora. Libera un servicio que siempre está en marcha y cierra una vía habitual de ataques (PrintNightmare).",
+   "description_en": "Stops and disables the print spooler and printer notifications. It frees a service that is always running and closes a common attack path (PrintNightmare).",
    "level": 0,
    "risk": "medio",
    "evidence": "baja",
@@ -1488,13 +1605,16 @@
      "start": "disabled"
     }
    ],
-   "warning": "No podrás imprimir ni guardar como PDF con 'Microsoft Print to PDF' hasta revertirlo."
+   "warning": "No podrás imprimir ni guardar como PDF con 'Microsoft Print to PDF' hasta revertirlo.",
+   "warning_en": "You won't be able to print or save as PDF with 'Microsoft Print to PDF' until you revert it."
   },
   {
    "id": "services_trim_extra",
    "category": "servicios",
    "name": "Servicios de dispositivos y ubicación a 'Manual'",
+   "name_en": "Device and location services set to 'Manual'",
    "description": "Dispositivos conectados (CDP), geolocalización, Cartera de Windows y el antiguo AllJoyn dejan de arrancar con Windows. Arrancan solos cuando una app los pide.",
+   "description_en": "Connected Devices (CDP), geolocation, Windows Wallet and the old AllJoyn no longer start with Windows. They start on their own when an app asks for them.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -1528,7 +1648,9 @@
    "id": "xbox_services_off",
    "category": "servicios",
    "name": "Desactivar servicios de Xbox (si no usas Xbox ni Game Pass)",
+   "name_en": "Turn off Xbox services (if you don't use Xbox or Game Pass)",
    "description": "Desactiva el inicio de sesión de Xbox Live, el guardado en la nube de Xbox, la red de Xbox y los accesorios de Xbox. Normalmente no se ejecutan solos: esto evita que se activen.",
+   "description_en": "Turns off Xbox Live sign-in, Xbox cloud saves, Xbox networking and Xbox accessories. They don't usually run on their own: this stops them from being started.",
    "level": 0,
    "risk": "medio",
    "evidence": "baja",
@@ -1554,13 +1676,16 @@
      "start": "disabled"
     }
    ],
-   "warning": "Game Pass, la app Xbox, los guardados en la nube de juegos de Microsoft y la configuración de mandos Xbox dejarán de funcionar hasta revertirlo."
+   "warning": "Game Pass, la app Xbox, los guardados en la nube de juegos de Microsoft y la configuración de mandos Xbox dejarán de funcionar hasta revertirlo.",
+   "warning_en": "Game Pass, the Xbox app, cloud saves for Microsoft games and Xbox controller settings will stop working until you revert it."
   },
   {
    "id": "file_sharing_off",
    "category": "servicios",
    "name": "Desactivar compartir archivos (si no compartes carpetas)",
+   "name_en": "Turn off file sharing (if you don't share folders)",
    "description": "Desactiva el servicio Servidor (LanmanServer), que se ejecuta siempre para que otros equipos de tu red entren a tus carpetas e impresoras compartidas. Si no compartes nada, no hace falta. Tú sigues pudiendo entrar a carpetas de otros equipos.",
+   "description_en": "Turns off the Server service (LanmanServer), which always runs so other PCs on your network can access your shared folders and printers. If you don't share anything, you don't need it. You can still access folders on other PCs.",
    "level": 0,
    "risk": "medio",
    "evidence": "baja",
@@ -1572,13 +1697,16 @@
     }
    ],
    "reboot": true,
-   "warning": "Nadie podrá abrir carpetas ni impresoras compartidas desde este PC hasta revertirlo."
+   "warning": "Nadie podrá abrir carpetas ni impresoras compartidas desde este PC hasta revertirlo.",
+   "warning_en": "No one will be able to open shared folders or printers from this PC until you revert it."
   },
   {
    "id": "dns_cloudflare",
    "category": "red",
    "name": "DNS rápido (Cloudflare 1.1.1.1)",
+   "name_en": "Fast DNS (Cloudflare 1.1.1.1)",
    "description": "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida.",
+   "description_en": "Changes the DNS of your active adapters to Cloudflare. It can speed up loading websites and launchers; it doesn't change your in-game ping.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1592,13 +1720,16 @@
      "prev_default": ""
     }
    ],
-   "warning": "Al revertir, cada adaptador vuelve al DNS que tenía (el tuyo fijo o el automático del router)."
+   "warning": "Al revertir, cada adaptador vuelve al DNS que tenía (el tuyo fijo o el automático del router).",
+   "warning_en": "When you revert it, each adapter goes back to the DNS it had (your fixed one or the router's automatic one)."
   },
   {
    "id": "nic_power_off",
    "category": "red",
    "name": "Tarjeta de red sin ahorro de energía",
+   "name_en": "Network card without power saving",
    "description": "Desactiva Green Ethernet, Energy-Efficient Ethernet, Gigabit Lite y el modo de ahorro de la tarjeta de red. Con ellos la conexión entra en reposo y al despertar da picos de ping, y Gigabit Lite puede limitar la velocidad. Solo cambia lo que tu tarjeta tenga.",
+   "description_en": "Turns off Green Ethernet, Energy-Efficient Ethernet, Gigabit Lite and the network card's power saving mode. With them on, the connection goes to sleep and causes ping spikes when it wakes up, and Gigabit Lite can limit the speed. It only changes what your card has.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1613,6 +1744,7 @@
     }
    ],
    "warning": "La conexión se corta 2–3 segundos al aplicarlo y al revertirlo.",
+   "warning_en": "The connection drops for 2–3 seconds when you apply it and when you revert it.",
    "sources": [
     "https://www.dell.com/support/kbdoc/en-us/000134483/",
     "https://stealthoptional.com/article/gigabit-lite-what-should-you-enable-disable-it"
@@ -1622,7 +1754,9 @@
    "id": "nic_irq_mod_off",
    "category": "red",
    "name": "Sin moderación de interrupciones en la tarjeta de red",
+   "name_en": "No interrupt moderation on the network card",
    "description": "La tarjeta avisa al procesador de cada paquete en cuanto llega, en vez de agruparlos. Intel lo recomienda cuando importa la latencia. La mejora es de décimas de milisegundo: no esperes ver menos ping, pero los paquetes del juego se procesan antes.",
+   "description_en": "The card notifies the processor of each packet as soon as it arrives, instead of grouping them. Intel recommends it when latency matters. The improvement is tenths of a millisecond: don't expect to see lower ping, but game packets are processed sooner.",
    "level": 3,
    "risk": "bajo",
    "evidence": "baja",
@@ -1637,6 +1771,7 @@
     }
    ],
    "warning": "Usa algo más de CPU con descargas grandes. La conexión se corta 2–3 segundos al aplicarlo.",
+   "warning_en": "Uses somewhat more CPU with large downloads. The connection drops for 2–3 seconds when you apply it.",
    "sources": [
     "https://edc.intel.com/content/www/us/en/design/products/ethernet/adapters-and-devices-user-guide/interrupt-moderation-rate"
    ]
@@ -1645,7 +1780,9 @@
    "id": "trim_on",
    "category": "estabilidad",
    "name": "TRIM activado para SSD",
+   "name_en": "TRIM on for SSDs",
    "description": "Garantiza que Windows avise al SSD de los bloques borrados. Sin TRIM el SSD se vuelve más lento y se desgasta antes. Es el valor por defecto, pero algunos programas lo apagan.",
+   "description_en": "Makes sure Windows tells the SSD about deleted blocks. Without TRIM, the SSD gets slower and wears out sooner. It's the default, but some programs turn it off.",
    "level": 1,
    "risk": "bajo",
    "evidence": "alta",
@@ -1666,7 +1803,9 @@
    "id": "wu_no_auto_reboot",
    "category": "estabilidad",
    "name": "Windows Update no reinicia el PC solo",
+   "name_en": "Windows Update doesn't restart the PC on its own",
    "description": "Pide a Windows Update que no reinicie el PC mientras hay una sesión abierta. En Windows Home y Pro, Windows puede no respetarlo siempre: configura también tus 'Horas activas' en Windows Update para ir sobre seguro.",
+   "description_en": "Asks Windows Update not to restart the PC while someone is signed in. On Windows Home and Pro, Windows may not always respect it: also set your 'Active hours' in Windows Update to be safe.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1687,7 +1826,9 @@
    "id": "wu_drivers_off",
    "category": "estabilidad",
    "name": "Windows Update no cambia tus drivers",
+   "name_en": "Windows Update doesn't change your drivers",
    "description": "Evita que Windows Update sustituya el driver de tu gráfica u otros por versiones genéricas o antiguas, una causa típica de pantallazos, tirones y juegos que dejan de abrir.",
+   "description_en": "Stops Windows Update from replacing your graphics driver or others with generic or older versions, a common cause of blue screens, stutters and games that stop opening.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1701,6 +1842,7 @@
     }
    ],
    "warning": "Actualiza tus drivers desde la sección Drivers de Optimaizer o desde la web del fabricante.",
+   "warning_en": "Update your drivers from the Drivers section of Optimaizer or from the manufacturer's website.",
    "sources": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#excludewudriversinqualityupdate"
    ]
@@ -1709,7 +1851,9 @@
    "id": "fast_startup_off",
    "category": "estabilidad",
    "name": "Desactivar el Inicio rápido",
+   "name_en": "Turn off Fast startup",
    "description": "Con el Inicio rápido, 'Apagar' en realidad hiberna el núcleo de Windows y los drivers nunca se reinician del todo. Desactivarlo hace un arranque limpio cada vez: menos fallos raros acumulados y las actualizaciones se aplican bien.",
+   "description_en": "With Fast startup, 'Shut down' actually hibernates the Windows kernel, and drivers never fully restart. Turning it off gives you a clean boot every time: fewer odd glitches building up, and updates install properly.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1723,6 +1867,7 @@
     }
    ],
    "warning": "Encender el PC desde apagado tarda unos segundos más.",
+   "warning_en": "Turning the PC on from a shutdown takes a few seconds longer.",
    "sources": [
     "https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail"
    ]
@@ -1731,7 +1876,9 @@
    "id": "wake_timers_off",
    "category": "estabilidad",
    "name": "El PC no se enciende solo de madrugada",
+   "name_en": "The PC doesn't turn itself on in the middle of the night",
    "description": "Desactiva los temporizadores de reactivación: Windows ya no despierta el PC de la suspensión para mantenimiento o actualizaciones. Las tareas se hacen la próxima vez que lo uses.",
+   "description_en": "Turns off wake timers: Windows no longer wakes the PC from sleep for maintenance or updates. Those tasks run the next time you use it.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1758,7 +1905,9 @@
    "id": "usb_suspend_off",
    "category": "estabilidad",
    "name": "No dormir los puertos USB (enchufado)",
+   "name_en": "Don't put USB ports to sleep (plugged in)",
    "description": "Windows apaga los USB que cree inactivos para ahorrar energía. Es la causa habitual de ratones, teclados o cascos que se desconectan un segundo. Solo cambia el modo enchufado.",
+   "description_en": "Windows turns off USB ports it thinks are idle to save power. It's the usual cause of mice, keyboards or headsets that disconnect for a second. Only changes plugged-in mode.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1777,7 +1926,9 @@
    "id": "hvci_off",
    "category": "seguridad",
    "name": "Desactivar Integridad de memoria (HVCI / VBS)",
+   "name_en": "Turn off Memory integrity (VBS/HVCI)",
    "description": "El ajuste con más impacto medido: entre 4% y 10% más FPS de media en juegos limitados por CPU, sobre todo en portátiles y PCs de marca que lo traen activado.",
+   "description_en": "The tweak with the biggest measured impact: between 4% and 10% more average FPS in CPU-limited games, especially on laptops and brand-name PCs that ship with it on.",
    "level": 3,
    "risk": "alto",
    "evidence": "alta",
@@ -1793,6 +1944,7 @@
    "reboot": true,
    "confirm": true,
    "warning": "Reduce la protección frente a malware de kernel. Algunos anticheats (Vanguard de Valorant, FACEIT) pueden exigirlo activado. Microsoft lo considera aceptable para jugar, pero tú decides.",
+   "warning_en": "Reduces protection against kernel malware. Some anti-cheats (Valorant's Vanguard, FACEIT) may require it on. Microsoft considers turning it off acceptable for gaming, but it's your call.",
    "sources": [
     "https://www.tomshardware.com/news/windows-11-gaming-benchmarks-performance-vbs-hvci-security",
     "https://www.computerbase.de/2023-03/windows-11-vbs-hvci-spiele-benchmarks/",
@@ -1803,7 +1955,9 @@
    "id": "vmp_off",
    "category": "seguridad",
    "name": "Desactivar Plataforma de máquina virtual",
+   "name_en": "Turn off Virtual Machine Platform",
    "description": "Apaga la Plataforma de máquina virtual si no usas máquinas virtuales. Junto con HVCI completa la ganancia de VBS (~3% adicional en algunas pruebas). Si tienes Hyper-V, Sandbox o la integridad de memoria activos, el hipervisor sigue arrancando.",
+   "description_en": "Turns off Virtual Machine Platform if you don't use virtual machines. Together with HVCI, it completes the VBS gain (~3% more in some tests). If you have Hyper-V, Sandbox or memory integrity on, the hypervisor still starts.",
    "level": 0,
    "risk": "alto",
    "evidence": "media",
@@ -1820,6 +1974,7 @@
    "reboot": true,
    "confirm": true,
    "warning": "Rompe WSL2, Docker, BlueStacks/emuladores Android basados en Hyper-V y máquinas virtuales.",
+   "warning_en": "Breaks WSL2, Docker, Hyper-V-based BlueStacks/Android emulators and virtual machines.",
    "sources": [
     "https://digitaltrends.com/computing/are-windows-11-security-features-killing-gaming-performance"
    ]
@@ -1828,7 +1983,9 @@
    "id": "dark_mode",
    "category": "interfaz",
    "name": "Modo oscuro",
+   "name_en": "Dark mode",
    "description": "Tema oscuro para Windows y las apps.",
+   "description_en": "Dark theme for Windows and apps.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1853,7 +2010,9 @@
    "id": "show_ext",
    "category": "interfaz",
    "name": "Mostrar extensiones de archivo",
+   "name_en": "Show file extensions",
    "description": "Ves '.exe', '.pdf', etc. Ayuda a detectar archivos maliciosos disfrazados.",
+   "description_en": "You see '.exe', '.pdf', etc. Helps you spot malicious files in disguise.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1872,7 +2031,9 @@
    "id": "show_hidden",
    "category": "interfaz",
    "name": "Mostrar archivos ocultos",
+   "name_en": "Show hidden files",
    "description": "Muestra carpetas como AppData.",
+   "description_en": "Shows folders like AppData.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1891,7 +2052,9 @@
    "id": "classic_menu",
    "category": "interfaz",
    "name": "Menú contextual clásico (Windows 11)",
+   "name_en": "Classic context menu (Windows 11)",
    "description": "Clic derecho muestra todas las opciones sin tener que pulsar 'Mostrar más opciones'.",
+   "description_en": "Right-click shows all options without having to click 'Show more options'.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1911,7 +2074,9 @@
    "id": "taskbar_left",
    "category": "interfaz",
    "name": "Barra de tareas alineada a la izquierda",
+   "name_en": "Taskbar aligned to the left",
    "description": "Coloca el botón Inicio en la esquina como en Windows 10.",
+   "description_en": "Puts the Start button in the corner, like in Windows 10.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1930,7 +2095,9 @@
    "id": "end_task",
    "category": "interfaz",
    "name": "'Finalizar tarea' en la barra de tareas",
+   "name_en": "'End task' on the taskbar",
    "description": "Clic derecho en un programa de la barra → Finalizar tarea. Ideal para juegos congelados.",
+   "description_en": "Right-click a program on the taskbar → End task. Ideal for frozen games.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1949,7 +2116,9 @@
    "id": "explorer_this_pc",
    "category": "interfaz",
    "name": "El Explorador abre en 'Este equipo'",
+   "name_en": "File Explorer opens to 'This PC'",
    "description": "En lugar de Inicio/Acceso rápido.",
+   "description_en": "Instead of Home/Quick access.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1967,7 +2136,9 @@
    "id": "clock_seconds",
    "category": "interfaz",
    "name": "Segundos en el reloj de la barra",
+   "name_en": "Seconds on the taskbar clock",
    "description": "Muestra los segundos en el reloj.",
+   "description_en": "Shows seconds on the clock.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1986,7 +2157,9 @@
    "id": "lockscreen_tips_off",
    "category": "interfaz",
    "name": "Pantalla de bloqueo sin anuncios",
+   "name_en": "Lock screen without ads",
    "description": "Quita 'datos curiosos' y sugerencias de la pantalla de bloqueo.",
+   "description_en": "Removes 'fun facts' and suggestions from the lock screen.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
