@@ -322,6 +322,25 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .tw .name { font-weight: 600; font-size: 14px; }
 .tw .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
 .tw .warning { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
+/* Tutorial de bienvenida, ayuda «?» y términos explicados */
+.tour { position: fixed; inset: 0; z-index: 60; }
+.tour-hole { position: fixed; border-radius: calc(var(--r) + 4px); box-shadow: 0 0 0 9999px #000000c4, 0 0 0 2px rgba(var(--acc-rgb), .9), 0 0 30px rgba(var(--acc-rgb), .35); transition: all .45s var(--ease); pointer-events: none; }
+.tour-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 18px 20px; opacity: 0; transform: translateY(6px); transition: opacity .25s var(--ease), transform .35s var(--spring), left .45s var(--ease), top .45s var(--ease); }
+.tour-card.in { opacity: 1; transform: none; }
+.tour-card h3 { margin: 2px 0 6px; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; }
+.tour-card p { margin: 0 0 16px; color: var(--soft); font-size: 13.5px; line-height: 1.5; }
+.tour-count { font: 700 10.5px var(--display); letter-spacing: 1.6px; text-transform: uppercase; color: var(--acc); }
+.tour-card .acts { display: flex; gap: 8px; align-items: center; }
+.tour-card .acts .sp { flex: 1; }
+.help-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 10px; vertical-align: middle; border-radius: 50%; border: 1px solid var(--line2); background: var(--s1); color: var(--muted); font: 700 12px var(--display); letter-spacing: 0; cursor: pointer; transition: color .2s, border-color .2s, background .2s; }
+.help-btn:hover, .help-btn:focus-visible { color: var(--text); border-color: rgba(var(--acc-rgb), .7); background: rgba(var(--acc-rgb), .12); }
+.help-btn.float { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 2; }
+#view-panel .hero { position: relative; }
+.term { border-bottom: 1px dotted currentColor; cursor: help; }
+.term:focus-visible { outline: 1px solid rgba(var(--acc-rgb), .7); outline-offset: 2px; border-radius: 2px; }
+.term-tip { position: fixed; z-index: 70; max-width: 300px; padding: 9px 12px; background: var(--s3); border: 1px solid var(--line2); border-radius: var(--r); color: var(--soft); font-size: 12.5px; line-height: 1.45; box-shadow: 0 10px 30px #0008; pointer-events: none; opacity: 0; transform: translateY(3px); transition: opacity .15s, transform .15s; }
+.term-tip.on { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .tour-hole, .tour-card { transition: none; } }
 /* Mediciones: pasos guiados (hecho / ahora / pendiente) y resumen en el Panel */
 .sect-sub { margin: -4px 0 10px; color: var(--muted); font-size: 13px; }
 .guide { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; counter-reset: g; }

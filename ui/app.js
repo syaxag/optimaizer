@@ -1748,6 +1748,7 @@ async function runBench(kind) {
       });
     } else {
       toast(kind === "before" ? "Listo: ya tenemos tu antes. Optimiza y luego mide el después." : "Medición guardada.");
+      if (kind === "before") setTimeout(() => window.tourOffer?.(), 1200); // el tutorial, una sola vez
     }
   } catch (e) {
     toast("No se pudo medir: " + e, true);
@@ -1802,6 +1803,7 @@ function benchWelcome() {
     await invoke("bench_consent", { allow: share }).catch(() => {});
     await loadBench();
     if (a.dataset.a === "1") runBench("before");
+    else setTimeout(() => window.tourOffer?.(), 600); // sin medir: el tutorial se ofrece igual, una sola vez
   });
 }
 

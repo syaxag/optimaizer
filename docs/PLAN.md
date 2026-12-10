@@ -183,6 +183,8 @@ Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. P
 5. **Cada sección dice en una línea para qué sirve y cuándo usarla,** y los términos (FPS, 1% bajo, latencia, HAGS, VBS, XMP) llevan su explicación al pasar el ratón.
    - Dónde: un archivo nuevo `ui/tour.js`, estilos en `ui/style.css`. Lo visto o saltado se guarda con el resto de preferencias.
 
+**Estado: hecha el 10 de diciembre de 2026, sin publicar.** El recorrido tiene 9 pasos (Panel, Mediciones, Optimizar, Modo Partida, Ajustes, Limpieza, Drivers y BIOS, Respaldo y el cierre) sobre la interfaz real, con «Saltar», «Atrás», flechas y Esc. Se ofrece una sola vez: al terminar la primera medición o, si eliges «Más tarde» en la bienvenida, justo después. Lo visto o saltado se guarda en el almacenamiento de la ventana de Optimaizer (no había un archivo de preferencias; si se borra, se ofrece otra vez). Cada sección tiene su «?» y Acerca de tiene «Ver el recorrido». FPS, 1% bajo, latencia, HAGS, VBS/HVCI e XMP/EXPO llevan su explicación al pasar el ratón o con el teclado, una vez por bloque de texto. Probado en la vista previa.
+
 ### 6.5 · Interfaz y animaciones
 
 1. **Un solo sistema de movimiento:** mismas duraciones y curvas en toda la app. Hoy hay unas 25 animaciones sueltas.

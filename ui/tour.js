@@ -1,0 +1,243 @@
+// Optimaizer · tutorial de bienvenida (opcional), ayuda «?» de cada sección y explicación de términos.
+// Se carga después de app.js y usa sus utilidades: $, $$, go, esc.
+"use strict";
+
+const TOUR_KEY = "optimaizer.tour"; // "done" o "skipped": no vuelve a ofrecerse solo
+
+/** Un paso por sección. `sel`: lo que se ilumina. El recorrido completo usa los que llevan `tour: true`. */
+const HELP = {
+  panel: { sel: "#view-panel .hero", tour: true, title: "Panel",
+    text: "Tu PC de un vistazo: la nota de optimización, tu equipo y qué te está quitando rendimiento, con lo que más pesa primero." },
+  mediciones: { sel: "#bench-guide", tour: true, title: "Mediciones",
+    text: "Mide tu PC antes y después de optimizar, y los FPS de tus juegos de verdad. Los pasos te dicen qué toca en cada momento." },
+  perfiles: { sel: "#profiles", tour: true, title: "Optimizar",
+    text: "Elige un perfil y aplícalo. Antes ves cada ajuste y si a tu PC le conviene; al terminar te decimos qué va a pasar y qué te toca a ti." },
+  juego: { sel: "#view-juego .view-head", tour: true, title: "Modo Partida",
+    text: "Un empujón mientras juegas: cierra lo que estorba y sube el rendimiento. Al terminar todo vuelve a como estaba. Puede activarse solo al abrir tus juegos." },
+  ajustes: { sel: "#view-ajustes .view-head", tour: true, title: "Ajustes",
+    text: "Todos los ajustes uno a uno, con lo que hacen, su riesgo y su efecto en tu PC. Para quien quiere decidir cada cosa." },
+  limpieza: { sel: "#view-limpieza .bigstat", tour: true, title: "Limpieza",
+    text: "Borra temporales y cachés que Windows vuelve a crear solo. Nunca toca tus documentos, fotos ni partidas guardadas." },
+  inicio: { sel: "#view-inicio .view-head", title: "Inicio de Windows",
+    text: "Los programas que arrancan con Windows. Desactivarlos no los desinstala: los abres cuando quieras y no gastan mientras juegas." },
+  apps: { sel: "#view-apps .view-head", title: "Apps preinstaladas",
+    text: "Apps que trae Windows y casi nadie usa. Quitarlas libera espacio y procesos; todas se reinstalan gratis desde Microsoft Store." },
+  drivers: { sel: "#view-drivers .view-head", tour: true, title: "Drivers y BIOS",
+    text: "Drivers nuevos desde Windows Update, el canal oficial. En «BIOS y RAM» ves lo que solo se cambia en la BIOS, como XMP para que tu RAM vaya a su velocidad." },
+  bios: { sel: "#view-bios .view-head", title: "BIOS y RAM",
+    text: "XMP o EXPO, TPM y Secure Boot se activan en la BIOS: Windows solo puede leerlos. Aquí ves cómo los tienes y dónde cambiarlos en tu placa." },
+  herramientas: { sel: "#view-herramientas .view-head", title: "Herramientas",
+    text: "Utilidades oficiales de Windows para comprobar y reparar el equipo, cada una con lo que hace y cuándo usarla." },
+  rycerz: { sel: "#view-rycerz .partner-hero", title: "Rycerz eSports",
+    text: "La colaboración con Rycerz eSports: el PC a punto para competir, sin nada que ponga en riesgo tu cuenta." },
+  respaldo: { sel: "#view-respaldo .view-head", tour: true, title: "Respaldo",
+    text: "Todo lo que aplica Optimaizer se puede deshacer aquí, uno a uno o todo junto, con tu valor original exacto." },
+};
+const TOUR_END = { title: "Eso es todo", text: "Si quieres repasar algo, el botón «?» de cada sección explica esa parte. En «Acerca de» puedes repetir este recorrido entero." };
+
+function tourSeen() {
+  try { return !!localStorage.getItem(TOUR_KEY); } catch { return true; }
+}
+function tourMark(v) {
+  try { localStorage.setItem(TOUR_KEY, v); } catch {}
+}
+
+/** Se ofrece una sola vez: al terminar la primera medición o si la dejas para más tarde. */
+function tourOffer() {
+  if (tourSeen() || document.querySelector(".modal-bg, .tour")) return;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="card glow modal"><h3>¿Te enseño Optimaizer en un minuto?</h3>
+    <div class="body">Un recorrido corto por cada parte: qué hace y cuándo usarla. Puedes saltarlo cuando quieras y repetirlo desde «Acerca de».</div>
+    <div class="acts"><button class="btn ghost" data-a="0">Ahora no</button><button class="btn primary" data-a="1">Sí, enséñame</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]");
+    if (!a) return;
+    bg.remove();
+    if (a.dataset.a === "1") tourStart();
+    else { tourMark("skipped"); toast("De acuerdo. Si cambias de idea, está en «Acerca de»."); }
+  });
+}
+
+/** Recorrido sobre la interfaz real: oscurece el resto, ilumina una parte y la explica. `only`: un solo paso (botón «?»). */
+function tourStart(only) {
+  document.querySelector(".tour")?.remove();
+  const steps = only ? [{ view: only, ...HELP[only] }]
+    : [...Object.entries(HELP).filter(([, h]) => h.tour).map(([view, h]) => ({ view, ...h })), { view: null, ...TOUR_END }];
+  let i = 0;
+  const root = document.createElement("div");
+  root.className = "tour";
+  root.innerHTML = `<div class="tour-hole"></div>
+    <div class="tour-card card glow" role="dialog" aria-modal="true" aria-labelledby="tour-t">
+      <div class="tour-count"></div><h3 id="tour-t"></h3><p></p>
+      <div class="acts"><button class="btn link" data-t="skip"></button><span class="sp"></span>
+        <button class="btn ghost" data-t="back">Atrás</button><button class="btn primary" data-t="next"></button></div></div>`;
+  document.body.appendChild(root);
+  const hole = root.querySelector(".tour-hole"), card = root.querySelector(".tour-card");
+  let target = null;
+
+  const place = () => {
+    const r = target?.getBoundingClientRect();
+    const vw = innerWidth, vh = innerHeight, pad = 8;
+    if (!r || !r.width) {
+      hole.style.cssText = `left:${vw / 2}px;top:${vh / 2}px;width:0;height:0`;
+      card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + "px";
+      card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + "px";
+      return;
+    }
+    const top = Math.max(4, r.top - pad), bottom = Math.min(vh - 4, r.bottom + pad);
+    hole.style.cssText = `left:${r.left - pad}px;top:${top}px;width:${r.width + pad * 2}px;height:${bottom - top}px`;
+    const h = card.offsetHeight, w = card.offsetWidth;
+    let y = bottom + 12;
+    if (y + h > vh - 12) y = top - h - 12;
+    if (y < 12) y = Math.min(vh - h - 12, Math.max(12, top + 12));
+    card.style.left = Math.min(vw - w - 12, Math.max(12, r.left)) + "px";
+    card.style.top = y + "px";
+  };
+
+  const show = async () => {
+    const s = steps[i];
+    card.classList.remove("in");
+    if (s.view && !$(`#view-${s.view}`)?.classList.contains("active")) {
+      go(s.view);
+      await new Promise((r) => setTimeout(r, 380)); // la transición entre secciones
+    }
+    target = s.sel ? $(s.sel) : null;
+    target?.scrollIntoView({ block: "center", behavior: "instant" });
+    root.querySelector(".tour-count").textContent = only ? "Ayuda" : `${i + 1} de ${steps.length}`;
+    root.querySelector("#tour-t").textContent = s.title;
+    card.querySelector("p").textContent = s.text;
+    root.querySelector('[data-t="back"]').hidden = only || i === 0;
+    root.querySelector('[data-t="skip"]').textContent = only ? "" : "Saltar";
+    root.querySelector('[data-t="skip"]').hidden = !!only || i === steps.length - 1;
+    root.querySelector('[data-t="next"]').textContent = only ? "Entendido" : i === steps.length - 1 ? "Terminar" : "Siguiente";
+    requestAnimationFrame(() => { place(); card.classList.add("in"); root.querySelector('[data-t="next"]').focus(); });
+  };
+
+  const close = (how) => {
+    removeEventListener("resize", place);
+    removeEventListener("keydown", key, true);
+    root.remove();
+    if (!only) {
+      tourMark(how);
+      if (how === "skipped") toast("Recorrido saltado. Puedes repetirlo desde «Acerca de».");
+    }
+  };
+  const move = (d) => {
+    if (i + d >= steps.length) return close("done");
+    if (i + d < 0) return;
+    i += d;
+    show();
+  };
+  const key = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(only ? "done" : "skipped"); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
+  };
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]");
+    if (!b) return;
+    if (b.dataset.t === "next") move(1);
+    else if (b.dataset.t === "back") move(-1);
+    else close("skipped");
+  });
+  addEventListener("resize", place);
+  addEventListener("keydown", key, true);
+  show();
+}
+
+// Botón «?» en la cabecera de cada sección: repite solo su paso.
+for (const view of Object.keys(HELP)) {
+  // En el Panel el título cambia con la nota, así que el botón va en la esquina de la tarjeta.
+  const h1 = view === "panel" ? $("#view-panel .hero") : $(`#view-${view} .view-head h1, #view-${view} .partner-hero h1`);
+  if (!h1) continue;
+  const b = document.createElement("button");
+  b.className = "help-btn";
+  b.type = "button";
+  b.textContent = "?";
+  b.title = "¿Para qué sirve esta sección?";
+  b.setAttribute("aria-label", "Ayuda de esta sección");
+  b.addEventListener("click", (e) => { e.stopPropagation(); tourStart(view); });
+  if (view === "panel") b.classList.add("float");
+  h1.append(b);
+}
+$("#tour-again")?.addEventListener("click", () => tourStart());
+
+// ───────────────────────── términos explicados al pasar el ratón ─────────────────────────
+const TERMS = [
+  [/FPS/, "FPS: fotogramas por segundo, cuántas imágenes dibuja tu PC cada segundo. Más FPS, imagen más fluida."],
+  [/1\s?% (?:más )?baj[oa]s?/i, "1% bajo: los FPS de los fotogramas más lentos (el 1% peor). Si es bajo notas tirones aunque la media sea alta."],
+  [/latencia/i, "Latencia: el tiempo entre que haces algo (un clic, una tecla) y lo ves en pantalla. Menos es mejor."],
+  [/HAGS/, "HAGS: programación de GPU acelerada por hardware. La gráfica organiza su propio trabajo; la necesita la Generación de fotogramas de NVIDIA."],
+  [/VBS|HVCI|Integridad de memoria/, "VBS / HVCI (Integridad de memoria): protegen Windows aislando partes del sistema, a cambio de algo de rendimiento. Algunos antitrampas, como Vanguard, la piden activa."],
+  [/XMP|EXPO|DOCP/, "XMP / EXPO / DOCP: perfiles de la RAM que se activan en la BIOS para que vaya a la velocidad con la que se vende. Sin ellos va más lenta."],
+];
+// Solo en textos explicativos: nunca dentro de botones, campos ni código.
+const TERM_AREAS = ".view-head .lead, #hero-lead, .sect-sub, .diag .t, .diag .d, .bench-table .k, .bench-table .h, .bench-note, .guide li, .howto span, .tw .desc, .fit, .next .blk";
+const TERM_RE = new RegExp(`(?<![\\w])(${TERMS.map(([r]) => r.source).join("|")})(?![\\w])`, "gi");
+
+function glossify(el) {
+  el.dataset.gl = "1";
+  const used = new Set($$(".term", el).map((t) => +t.dataset.k)); // una vez por término y bloque
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest("button, a, input, select, code, kbd, .term") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walk.nextNode()) nodes.push(walk.currentNode);
+  for (const node of nodes) {
+    const txt = node.nodeValue;
+    TERM_RE.lastIndex = 0;
+    let m, last = 0, frag = null;
+    while ((m = TERM_RE.exec(txt))) {
+      const k = TERMS.findIndex(([r]) => new RegExp(`^(?:${r.source})$`, r.flags).test(m[1]));
+      if (k < 0 || used.has(k)) continue;
+      used.add(k);
+      frag ||= document.createDocumentFragment();
+      frag.append(txt.slice(last, m.index));
+      const t = document.createElement("span");
+      t.className = "term";
+      t.tabIndex = 0;
+      t.dataset.k = k;
+      t.textContent = m[1];
+      frag.append(t);
+      last = m.index + m[1].length;
+    }
+    if (frag) { frag.append(txt.slice(last)); node.replaceWith(frag); }
+  }
+}
+let glPending = false;
+// Si un bloque ya revisado cambia de texto, se vuelve a revisar; los cambios propios se descartan.
+const glObs = new MutationObserver((ms) => {
+  for (const m of ms) {
+    const a = m.target.nodeType === 1 && m.target.closest(TERM_AREAS);
+    if (a) delete a.dataset.gl;
+  }
+  if (!glPending) { glPending = true; requestAnimationFrame(glossifyAll); }
+});
+function glossifyAll() {
+  glPending = false;
+  $$(TERM_AREAS).forEach((el) => { if (!el.dataset.gl) glossify(el); });
+  glObs.takeRecords();
+}
+glObs.observe(document.querySelector(".content") || document.body, { childList: true, subtree: true });
+glossifyAll();
+
+const tip = document.createElement("div");
+tip.className = "term-tip";
+tip.setAttribute("role", "tooltip");
+document.body.appendChild(tip);
+const showTip = (e) => {
+  const t = e.target.closest?.(".term");
+  if (!t) return;
+  tip.textContent = TERMS[+t.dataset.k][1];
+  tip.classList.add("on");
+  const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(innerWidth - w - 10, Math.max(10, r.left + r.width / 2 - w / 2)) + "px";
+  tip.style.top = (r.top - h - 8 < 10 ? r.bottom + 8 : r.top - h - 8) + "px";
+};
+const hideTip = (e) => { if (e.target.closest?.(".term")) tip.classList.remove("on"); };
+document.addEventListener("mouseover", showTip);
+document.addEventListener("focusin", showTip);
+document.addEventListener("mouseout", hideTip);
+document.addEventListener("focusout", hideTip);
