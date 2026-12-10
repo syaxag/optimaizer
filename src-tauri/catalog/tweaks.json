@@ -1683,8 +1683,8 @@
    "category": "red",
    "name": "DNS rápido (Cloudflare 1.1.1.1)",
    "name_en": "Fast DNS (Cloudflare 1.1.1.1)",
-   "description": "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida.",
-   "description_en": "Changes the DNS of your active adapters to Cloudflare. It can speed up loading websites and launchers; it doesn't change your in-game ping.",
+   "description": "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida. Cambia solo el DNS IPv4: si tu conexión usa IPv6, Windows puede seguir consultando el DNS de tu router.",
+   "description_en": "Changes the DNS of your active adapters to Cloudflare. It can speed up loading websites and launchers; it doesn't change your in-game ping. It changes IPv4 DNS only: if your connection uses IPv6, Windows may keep using your router's DNS.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1692,7 +1692,7 @@
     {
      "t": "ps",
      "apply": "Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and (Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue) } | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
-     "revert": "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue } | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } else { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
+     "revert": "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue } | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } elseif ((Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -EA SilentlyContinue).ServerAddresses -contains '1.1.1.1') { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
      "check": "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })",
      "read": "(Get-NetAdapter -Physical | ForEach-Object { [string]$_.InterfaceGuid + '=' + [string](Get-ItemProperty ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\' + $_.InterfaceGuid) -EA SilentlyContinue).NameServer }) -join ';'",
      "prev_default": ""

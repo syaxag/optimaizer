@@ -718,8 +718,12 @@ pub fn status_all() -> BTreeMap<String, Value> {
             "off"
         } else if hits == total || (t.any && backup.contains_key(&t.id)) {
             "on"
-        } else {
+        } else if backup.contains_key(&t.id) {
             "partial"
+        } else {
+            // Sin haberlo aplicado Optimaizer, que coincidan algunos valores es lo normal en Windows
+            // (p. ej. servicios que ya vienen en manual): no es «aplicado parcialmente».
+            "off"
         };
         // Falso aplicado: se pudo comprobar, no hay nada puesto y no está esperando un reinicio.
         let has_ps = t.actions.iter().any(|a| matches!(a, Action::Ps { .. }));

@@ -528,9 +528,10 @@ function renderTweaks() {
   $("#tw-list").innerHTML = items.map((t) => {
     const st = state.status[t.id]?.state || "off";
     const unsupported = tweakSupported(t);
-    return `<div class="tw ${st === "on" ? "on" : ""} ${unsupported && st !== "on" ? "disabled" : ""}">
+    const want = pendingTw.has(t.id) ? pendingTw.get(t.id) : st === "on"; // lo marcado manda sobre lo que hay, hasta aplicar o descartar
+    return `<div class="tw ${st === "on" ? "on" : ""} ${pendingTw.has(t.id) ? "pending" : ""} ${unsupported && st !== "on" ? "disabled" : ""}">
       <label class="switch" title="${st === "partial" ? T("Aplicado parcialmente") : ""}">
-        <input type="checkbox" data-tw="${t.id}" ${st === "on" ? "checked" : ""} ${unsupported && st !== "on" ? "disabled" : ""} /><span></span>
+        <input type="checkbox" data-tw="${t.id}" ${want ? "checked" : ""} ${unsupported && st !== "on" ? "disabled" : ""} /><span></span>
       </label>
       <div>
         <div class="name">${esc(t.name)} ${st === "partial" ? `<span class="badge care">${T("parcial")}</span>` : ""}</div>
@@ -544,6 +545,7 @@ function renderTweaks() {
   }).join("") || `<p class="muted">${f === "all" ? T("Sin resultados.") : T("No hay ajustes con este filtro aquí.")}</p>`;
   stagger($("#tw-list"));
   $$("[data-tw]").forEach((inp) => inp.addEventListener("change", () => toggleTweak(inp)));
+  renderTwPending();
 }
 $("#tw-search").addEventListener("input", renderTweaks);
 
@@ -573,25 +575,71 @@ async function applySafe(cat) {
     : reboot ? T("{n} ajustes activados — reinicia para que surtan efecto.", { n: list.length }) : T("{n} ajustes activados.", { n: list.length }), !!fails);
 }
 
+/** Cambios marcados que aún no se han aplicado: id → activar (true) o desactivar (false). Nada toca Windows hasta «Aplicar cambios». */
+const pendingTw = new Map();
+const twIsOn = (id) => state.status[id]?.state === "on";
+/** Barra de cambios pendientes (la comparten Ajustes e Inicio de Windows). */
+function pendingBar(box, on, off, apply, discard) {
+  const n = on + off;
+  box.hidden = !n;
+  if (!n) { box.innerHTML = ""; return; }
+  const parts = [];
+  if (on) parts.push(T(on === 1 ? "{n} para activar" : "{n} para activar", { n: on }));
+  if (off) parts.push(T(off === 1 ? "{n} para desactivar" : "{n} para desactivar", { n: off }));
+  box.innerHTML = `<span><b>${T(n === 1 ? "{n} cambio sin aplicar" : "{n} cambios sin aplicar", { n })}</b> <span class="muted">· ${parts.join(" · ")}</span></span>
+    <span class="row gap"><button class="btn sm" data-p="discard">${T("Descartar")}</button><button class="btn primary sm" data-p="apply">${icon("check")} ${T("Aplicar cambios")}</button></span>`;
+  box.querySelector('[data-p="apply"]').addEventListener("click", apply);
+  box.querySelector('[data-p="discard"]').addEventListener("click", discard);
+}
+function renderTwPending() {
+  const v = [...pendingTw.values()];
+  pendingBar($("#tw-pending"), v.filter(Boolean).length, v.filter((x) => !x).length, applyPendingTweaks, () => { pendingTw.clear(); renderTweaks(); });
+}
 async function toggleTweak(inp) {
   const t = state.catalog.tweaks.find((x) => x.id === inp.dataset.tw);
   const f = fit(t);
-  if (inp.checked && f.v === "bad" && !(await ask(T("{name}: no te conviene", { name: t.name }), f.why + "\n\n" + T("¿Aplicarlo igualmente? Se puede desactivar aquí mismo y vuelve tu valor original exacto."), T("Aplicar igualmente"), true))) { inp.checked = false; return; }
-  if (inp.checked && t.confirm && f.v !== "bad" && !(await ask(t.name, t.warning, T("Aplicar"), true))) { inp.checked = false; return; }
-  inp.disabled = true;
-  const r = await invoke(inp.checked ? "apply_tweak" : "revert_tweak", { id: t.id });
-  if (r.ok && r.restart_explorer) await invoke("restart_explorer");
-  toast(r.ok || r.unchanged ? `${t.name}: ${r.message}${r.ok && r.reboot ? T(" — reinicia para que surta efecto") : ""}` : T("Error: {m}", { m: r.message }), !r.ok && !r.unchanged);
+  // Los avisos se preguntan al marcar; el cambio en Windows espera al botón «Aplicar cambios».
+  if (inp.checked && f.v === "bad" && !(await ask(T("{name}: no te conviene", { name: t.name }), f.why + "\n\n" + T("¿Marcarlo igualmente? Se puede desactivar aquí mismo y vuelve tu valor original exacto."), T("Marcar igualmente"), true))) { inp.checked = false; return; }
+  if (inp.checked && t.confirm && f.v !== "bad" && !(await ask(t.name, t.warning, T("Marcar"), true))) { inp.checked = false; return; }
+  if (inp.checked === twIsOn(t.id)) pendingTw.delete(t.id); else pendingTw.set(t.id, inp.checked);
+  inp.closest(".tw")?.classList.toggle("pending", pendingTw.has(t.id));
+  renderTwPending();
+}
+async function applyPendingTweaks() {
+  if (state.busy || !pendingTw.size) return;
+  state.busy = true;
+  const bar = $("#tw-pending");
+  bar.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  const todo = [...pendingTw.entries()];
+  let okN = 0, explorer = false, reboot = false;
+  const failed = [];
+  try {
+    for (const [id, on] of todo) {
+      const t = state.catalog.tweaks.find((x) => x.id === id);
+      bar.querySelector("b").textContent = T("Aplicando {i} de {n}: {name}", { i: okN + failed.length + 1, n: todo.length, name: t?.name || id });
+      const r = await invoke(on ? "apply_tweak" : "revert_tweak", { id }).catch((e) => ({ ok: false, message: String(e) }));
+      if (r.ok || r.unchanged) { okN++; pendingTw.delete(id); explorer ||= !!(r.ok && r.restart_explorer); reboot ||= !!(r.ok && r.reboot); }
+      else failed.push([t?.name || id, r.message]);
+    }
+    if (explorer) await invoke("restart_explorer").catch(() => {});
+  } finally { state.busy = false; }
   await refreshStatus();
+  // Lo que falló deja de estar pendiente: el interruptor vuelve a mostrar lo que Windows tiene de verdad.
+  pendingTw.clear();
   renderTweaks();
   renderScore();
+  if (failed.length) showResult(T("Aplicar cambios"), { level: "warn", summary: T("{ok} aplicados, {f} no se pudieron aplicar", { ok: okN, f: failed.length }), rows: failed, note: "" });
+  else toast(T(okN === 1 ? "{n} cambio aplicado" : "{n} cambios aplicados", { n: okN }) + (reboot ? T(" — reinicia para que surta efecto") : ""));
 }
 
 async function refreshStatus(wait = false) {
   state.status = await invoke("get_tweak_status");
   syncMotion(state.status);
   // El diagnóstico del Panel (plan de energía, HAGS, VBS…) también cambia al aplicar o revertir.
-  const p = invoke("get_system_info").then((s) => { state.sys = s; renderPanel(); renderScore(); }).catch(() => {});
+  const p = invoke("get_system_info").then((s) => {
+    state.sys = s; renderPanel(); renderScore();
+    if (!state.bios && /i[3579]-(?:[6-9]\d{3}|10\d{3})/i.test(s.cpu || "")) invoke("bios_info").then((b) => { state.bios = b; renderPanel(); renderScore(); }).catch(() => {});
+  }).catch(() => {});
   if (wait) await p;
 }
 
@@ -861,6 +909,7 @@ $("#clean-btn").addEventListener("click", async () => {
 
 // ───────────────────────── inicio de Windows ─────────────────────────
 let startupItems = null;
+const pendingSt = new Map(); // id → arrancar (true) o no (false), sin aplicar todavía
 async function loadStartup(quiet = false) {
   if (!quiet || !startupItems) $("#startup-list").innerHTML = loading(T("Leyendo programas de inicio…"));
   startupItems = await invoke("list_startup");
@@ -871,21 +920,40 @@ function renderStartup() {
   filterBar($("#st-filter"), "st", [["all", T("Todos"), all.length], ["on", T("Arrancan con Windows"), on], ["off", T("Desactivados"), all.length - on]], renderStartup);
   const items = all.filter((i) => filters.st === "all" || (filters.st === "on") === !!i.enabled);
   $("#startup-list").innerHTML = items.length ? items.map((i) => `
-    <div class="tw ${i.enabled ? "on" : ""}">
-      <label class="switch"><input type="checkbox" data-st="${esc(i.id)}" ${i.enabled ? "checked" : ""} /><span></span></label>
+    <div class="tw ${i.enabled ? "on" : ""} ${pendingSt.has(i.id) ? "pending" : ""}">
+      <label class="switch"><input type="checkbox" data-st="${esc(i.id)}" ${(pendingSt.has(i.id) ? pendingSt.get(i.id) : i.enabled) ? "checked" : ""} /><span></span></label>
       <div><div class="name">${esc(i.name)}</div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
         <div class="meta"><span class="badge">${esc(i.source)}</span><span class="badge">${esc(i.scope)}</span></div></div>
       <div class="muted small">${i.enabled ? T("Arranca con Windows") : T("Desactivado")}</div>
     </div>`).join("") : `<p class="muted">${all.length ? T("No hay programas con este filtro.") : T("No hay programas de inicio.")}</p>`;
   stagger($("#startup-list"));
-  $$("[data-st]").forEach((inp) => inp.addEventListener("change", async () => {
-    inp.disabled = true;
-    try {
-      await invoke("set_startup", { id: inp.dataset.st, enabled: inp.checked });
-      toast(inp.checked ? T("Se iniciará con Windows") : T("Ya no se iniciará con Windows"));
-      loadStartup(true);
-    } catch (e) { inp.checked = !inp.checked; inp.disabled = false; toast(String(e), true); }
+  // Los interruptores solo marcan el cambio: se aplica con el botón.
+  $$("[data-st]").forEach((inp) => inp.addEventListener("change", () => {
+    const it = all.find((x) => x.id === inp.dataset.st);
+    if (!it) return;
+    if (inp.checked === !!it.enabled) pendingSt.delete(it.id); else pendingSt.set(it.id, inp.checked);
+    inp.closest(".tw")?.classList.toggle("pending", pendingSt.has(it.id));
+    renderStPending();
   }));
+  renderStPending();
+}
+function renderStPending() {
+  const v = [...pendingSt.values()];
+  pendingBar($("#st-pending"), v.filter(Boolean).length, v.filter((x) => !x).length, applyPendingStartup, () => { pendingSt.clear(); renderStartup(); });
+}
+async function applyPendingStartup() {
+  const bar = $("#st-pending");
+  bar.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  let okN = 0;
+  const failed = [];
+  for (const [id, enabled] of [...pendingSt.entries()]) {
+    try { await invoke("set_startup", { id, enabled }); okN++; }
+    catch (e) { failed.push([(startupItems || []).find((x) => x.id === id)?.name || id, String(e)]); }
+  }
+  pendingSt.clear();
+  await loadStartup(true);
+  if (failed.length) showResult(T("Aplicar cambios"), { level: "warn", summary: T("{ok} aplicados, {f} no se pudieron aplicar", { ok: okN, f: failed.length }), rows: failed, note: "" });
+  else toast(T(okN === 1 ? "{n} cambio aplicado" : "{n} cambios aplicados", { n: okN }));
 }
 $("#startup-refresh").addEventListener("click", () => loadStartup());
 
@@ -903,7 +971,20 @@ function updateRam() {
 
 // ───────────────────────── RAM ─────────────────────────
 /** Velocidad de la RAM frente a la de sus módulos (XMP/EXPO). La usan el Panel y la vista RAM. */
+/** Intel de 6.ª a 10.ª generación en placas B/H: la plataforma limita la RAM aunque XMP esté activo. Devuelve el tope (MT/s) o 0. */
+function intelRamCap(cpu = "", board = "") {
+  const m = cpu.match(/i([3579])-(\d{4,5})/i);
+  if (!m || !/\b[BH]\d{3}/i.test(board) || /\b[ZXW]\d{3}/i.test(board)) return 0;
+  const gen = m[2].length === 5 ? +m[2].slice(0, 2) : +m[2][0];
+  if (gen === 6 || gen === 7) return gen === 6 ? 2133 : 2400;
+  if (gen === 8 || gen === 9) return 2666;
+  if (gen === 10) return +m[1] >= 7 ? 2933 : 2666;
+  return 0;
+}
 function ramSpeedCheck(s) {
+  const cap = intelRamCap(s.cpu, state.bios?.board);
+  if (cap && s.ram_configured && s.ram_configured >= cap - 50 && (!s.ram_rated || s.ram_rated > s.ram_configured))
+    return { lvl: "good", t: T("RAM a {now} MT/s: el máximo de tu placa", { now: s.ram_configured }), d: T("Tu procesador y tu placa (chipset B o H) limitan la RAM a {cap} MT/s aunque el módulo sea más rápido. No hay nada que activar.", { cap }) };
   // Portátiles: la velocidad la fija el fabricante (sin perfil XMP/EXPO en la BIOS). Avisar ahí sería falso.
   if (s.is_laptop) return s.ram_configured ? { lvl: "good", t: T("RAM a {now} MT/s", { now: s.ram_configured }), d: T("En portátiles la velocidad de la RAM la fija el fabricante: no hay XMP/EXPO que activar.") } : null;
   const JEDEC = [2133, 2400, 2666, 4800];
@@ -1340,7 +1421,9 @@ async function loadBios() {
   const rated = known.length ? Math.min(...known) : spd > conf + 100 ? spd : null;
   // Sin modelo reconocido: por encima del máximo estándar (DDR4-3200, DDR5-5600) solo se llega con XMP/EXPO.
   const overStd = conf > (ram[0]?.ddr === "DDR5" ? 5600 : ram[0]?.ddr === "DDR4" ? 3200 : 99999);
-  const xmpOn = rated && conf > 0 ? conf >= rated - 100 : overStd ? true : null;
+  const capI = intelRamCap(b.cpu, b.board);
+  const capped = !!capI && conf >= capI - 50 && (!rated || rated > conf); // la placa no deja pasar de ahí
+  const xmpOn = capped ? true : rated && conf > 0 ? conf >= rated - 100 : overStd ? true : null;
   const profile = amd && ram[0]?.ddr === "DDR5" ? "EXPO" : "XMP";
   const gain = rated && conf > 0 && !xmpOn ? Math.round((rated / conf - 1) * 100) : 0;
   const lap = isLaptop();
@@ -1352,6 +1435,7 @@ async function loadBios() {
     lap ? card(null, T("Velocidad de la RAM"), `${conf} <small>MT/s</small>`, T("En portátiles la velocidad de la RAM la fija el fabricante: no hay perfil XMP/EXPO que activar en la BIOS."), "ram", T("De fábrica"))
     : card(xmpOn, T("Perfil {p} de la RAM", { p: profile }), rated ? `${conf} <small>${T("de {r} MT/s", { r: rated })}</small>` : `${conf} <small>MT/s</small>`,
       xmpOn === false ? T("Tu RAM está a velocidad básica: actívalo para ganar un {gain}% de ancho de banda (más FPS mínimos en juegos que dependen de CPU).", { gain })
+        : capped ? T("Tu procesador y tu placa (chipset B o H) limitan la RAM a {cap} MT/s aunque el módulo sea más rápido. No hay nada que activar.", { cap: capI })
         : xmpOn ? (rated ? T("Tu memoria ya funciona a la velocidad para la que se fabricó.") : T("Funciona por encima de la velocidad estándar: el perfil está activo."))
         : ram.length ? T("No pudimos leer para qué velocidad se fabricó tu RAM. Mira la etiqueta del módulo: si dice más de {c} MT/s, activa {p} en la BIOS.", { c: conf, p: profile }) : T("Windows no informa de los módulos de RAM en este PC."), "ram"),
     card(b.tpm === 2 ? true : b.tpm ? false : false, "TPM 2.0", b.tpm === 2 ? "TPM 2.0" : b.tpm === 1 ? "TPM 1.2" : T("No detectado"),

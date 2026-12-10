@@ -304,7 +304,7 @@
         <div class="view-head">
           <div>
             <h1>Todos los <em>ajustes</em></h1>
-            <p class="lead">Activa o desactiva cada ajuste por separado. Al desactivar vuelve tu valor original exacto.</p>
+            <p class="lead">Marca los ajustes que quieras activar o desactivar y pulsa <b>Aplicar cambios</b>: nada cambia en Windows hasta entonces. Al desactivar vuelve tu valor original exacto.</p>
           </div>
           <input id="tw-search" class="search" placeholder="Buscar ajuste…" />
         </div>
@@ -313,6 +313,7 @@
         <div id="tw-intro" class="cat-intro"></div>
         <div id="tw-bulk" class="tw-bulk"></div>
         <div id="tw-list" class="stack"></div>
+        <div id="tw-pending" class="pending-bar" hidden></div>
       </section>
 
       <!-- LIMPIEZA -->
@@ -343,6 +344,7 @@
         </div>
         <div id="st-filter" class="filters" role="radiogroup" aria-label="Filtrar por estado"></div>
         <div id="startup-list" class="stack"></div>
+        <div id="st-pending" class="pending-bar" hidden></div>
       </section>
 
       <!-- APPS -->
