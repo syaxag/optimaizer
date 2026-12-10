@@ -431,7 +431,7 @@ async function toggleTweak(inp) {
   inp.disabled = true;
   const r = await invoke(inp.checked ? "apply_tweak" : "revert_tweak", { id: t.id });
   if (r.ok && r.restart_explorer) await invoke("restart_explorer");
-  toast(r.ok ? `${t.name}: ${r.message}${r.reboot ? " — reinicia para que surta efecto" : ""}` : `Error: ${r.message}`, !r.ok);
+  toast(r.ok || r.unchanged ? `${t.name}: ${r.message}${r.ok && r.reboot ? " — reinicia para que surta efecto" : ""}` : `Error: ${r.message}`, !r.ok && !r.unchanged);
   await refreshStatus();
   renderTweaks();
   renderScore();
@@ -1183,6 +1183,9 @@ async function loadBench() {
   renderBench();
   const sw = $("#share-bench");
   if (sw) sw.checked = state.bench?.consent === true;
+  // Quien aceptó el texto antiguo y no el ampliado sigue compartiendo solo hardware y mediciones.
+  const note = $("#share-note");
+  if (note) note.hidden = !(state.bench?.consent === true && state.bench?.extended === false);
 }
 
 function renderBench() {
@@ -1415,7 +1418,26 @@ async function benchOnStart() {
   const st = state.bench;
   if (!st || state.gameActive || document.querySelector(".modal-bg")) return;
   if (st.consent == null) return benchWelcome();
-  if (st.after_due && st.before) runBench("after");
+  if (st.after_due && st.before) return runBench("after");
+  if (st.consent === true && st.extended == null) benchExtendedAsk();
+}
+
+/** Una sola vez, a quien ya compartía con el texto antiguo: el permiso nuevo incluye ajustes aplicados y fallos. */
+function benchExtendedAsk() {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="card glow modal"><h3>Novedad en lo que puedes compartir</h3>
+    <div class="body">Hasta ahora compartías tu hardware y las mediciones de la prueba antes/después. Ahora también puedes compartir <b>qué ajustes aplicaste</b> y, si alguno falla, <b>el nombre del ajuste y el error que dio Windows</b>. Así sabemos qué ajustes funcionan de verdad y arreglamos fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos.</div>
+    <div class="acts"><button class="btn ghost" data-a="0">Seguir como hasta ahora</button><button class="btn primary" data-a="1">Compartir también esto</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("click", async (e) => {
+    const a = e.target.closest("[data-a]");
+    if (!a) return;
+    bg.remove();
+    await invoke("bench_extended", { allow: a.dataset.a === "1" }).catch(() => {});
+    await loadBench();
+    toast(a.dataset.a === "1" ? "Gracias: ayudará a mejorar Optimaizer." : "Seguirás compartiendo solo el hardware y las mediciones.");
+  });
 }
 
 function benchWelcome() {
@@ -1424,7 +1446,7 @@ function benchWelcome() {
   bg.innerHTML = `<div class="card glow modal"><h3>Bienvenido a Optimaizer</h3>
     <div class="body">Antes de cambiar nada, medimos cómo está tu PC ahora. Cuando lo optimices lo volveremos a medir para que veas la diferencia real, con números.</div>
     <label class="consent"><input type="checkbox" id="consent-share" /><div><b>Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports</b>
-      <span>Solo se envía tu hardware (CPU, GPU, RAM, Windows) y las mediciones, para demostrar que los ajustes funcionan. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.</span></div></label>
+      <span>Se envía tu hardware (CPU, GPU, RAM, Windows), las mediciones, qué ajustes aplicaste y, si alguno falla, el nombre del ajuste y el error que dio Windows. Sirve para saber qué ajustes funcionan de verdad y para arreglar fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.</span></div></label>
     <div class="acts"><button class="btn ghost" data-a="0">Más tarde</button><button class="btn primary" data-a="1">${icon("gauge")} Medir ahora (~35 s)</button></div></div>`;
   document.body.appendChild(bg);
   bg.addEventListener("click", async (e) => {
@@ -1501,7 +1523,8 @@ async function mockInvoke(cmd, args) {
   const mock = {
     app_version: () => ({ version: "0.2.0", portable: false }),
     bench_status: () => (MOCK_BENCH.consent === undefined ? { consent: null } : MOCK_BENCH),
-    bench_consent: () => { MOCK_BENCH.consent = args.allow; },
+    bench_consent: () => { MOCK_BENCH.consent = args.allow; MOCK_BENCH.extended = args.allow; },
+    bench_extended: () => { MOCK_BENCH.extended = args.allow; },
     bench_run: async () => {
       await new Promise((r) => setTimeout(r, 3000));
       const r = { at: Date.now() / 1000, version: "0.2.5", applied: 0, cpu_single: 881, cpu_multi: 8720, mem_bw: 49.8, mem_lat: 72, stall_p99: 38, stall_max: 410, stalls_s: 6.2, idle_cpu: 4.1, ram_used: 7.9, processes: 236, services: 141, startup: 11, boot_s: 31.4, power_plan: "Equilibrado" };

@@ -15,6 +15,7 @@ use crate::{ps, startup, tweaks, win};
 
 /// Dirección del servicio que recibe los resultados y los publica en el Discord del equipo.
 pub const ENDPOINT: &str = "https://optimaizer-bench.vercel.app/api/bench";
+const FALLO_ENDPOINT: &str = "https://optimaizer-bench.vercel.app/api/fallo";
 /// Clave pública de la app: no es secreta, solo filtra peticiones que no vienen de Optimaizer.
 const APP_KEY: &str = "optimaizer-bench-v1";
 
@@ -56,8 +57,12 @@ pub struct Medicion {
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Store {
     pub install_id: String,
-    /// None = aún no ha elegido; Some(true) = comparte resultados anónimos.
+    /// None = aún no ha elegido; Some(true) = comparte resultados anónimos (hardware y mediciones).
     pub consent: Option<bool>,
+    /// Permiso ampliado (desde 0.4): también qué ajustes aplicó y los fallos de los ajustes.
+    /// None = no se le ha preguntado (quien aceptó el texto viejo sigue enviando solo lo de antes).
+    #[serde(default)]
+    pub extended: Option<bool>,
     pub before: Option<Medicion>,
     pub after: Option<Medicion>,
     /// Falta medir el "después" tras aplicar un perfil.
@@ -284,9 +289,10 @@ fn measure(version: &str, fps: (Option<f64>, Option<f64>, Option<u32>)) -> Medic
 /// Estado para la interfaz, incluido si toca medir el "después" ahora.
 pub fn status() -> Value {
     let s = load();
-    let due = s.pending_after && s.pending_since.map_or(true, |since| now().saturating_sub(uptime_s()) > since);
+    let due = s.pending_after && s.pending_since.is_none_or(|since| now().saturating_sub(uptime_s()) > since);
     serde_json::json!({
         "consent": s.consent,
+        "extended": s.extended,
         "before": s.before,
         "after": s.after,
         "pending_after": s.pending_after,
@@ -297,10 +303,100 @@ pub fn status() -> Value {
     })
 }
 
+/// Permiso con el texto actual: cubre a la vez las mediciones y lo ampliado.
 pub fn set_consent(allow: bool) -> Result<(), String> {
     let mut s = load();
     s.consent = Some(allow);
+    s.extended = Some(allow);
     save(&s)
+}
+
+/// Respuesta de quien ya compartía con el texto viejo a la pregunta por el permiso ampliado.
+pub fn set_extended(allow: bool) -> Result<(), String> {
+    let mut s = load();
+    s.extended = Some(allow);
+    save(&s)
+}
+
+/// Quita del texto de un error lo que podría identificar a la persona: su carpeta, su usuario y el nombre del PC.
+fn anonymize(text: &str) -> String {
+    // Minúsculas solo ASCII: no cambia la longitud en bytes, así las posiciones valen para el texto original.
+    fn replace_ci(text: &str, needle: &str, tag: &str) -> String {
+        if needle.chars().count() < 3 {
+            return text.to_string();
+        }
+        let (lo, nl) = (text.to_ascii_lowercase(), needle.to_ascii_lowercase());
+        let mut res = String::new();
+        let mut last = 0;
+        for (i, _) in lo.match_indices(&nl) {
+            res.push_str(&text[last..i]);
+            res.push_str(tag);
+            last = i + nl.len();
+        }
+        res.push_str(&text[last..]);
+        res
+    }
+    let mut out = replace_ci(text, &std::env::var("USERPROFILE").unwrap_or_default(), "%CARPETA_USUARIO%");
+    // Cualquier otra carpeta de perfil, también en su forma corta (C:\Users\NOMBRE~1\…).
+    let mut res = String::new();
+    let mut rest = out.as_str();
+    while let Some(i) = rest.to_ascii_lowercase().find("\\users\\") {
+        let start = i + "\\users\\".len();
+        res.push_str(&rest[..start]);
+        let tail = &rest[start..];
+        if tail.starts_with('%') {
+            rest = tail; // ya anonimizada
+            continue;
+        }
+        let end = tail.find(['\\', '/', '\'', '"', '\r', '\n']).unwrap_or(tail.len());
+        res.push_str("%USUARIO%");
+        rest = &tail[end..];
+    }
+    res.push_str(rest);
+    out = res;
+    out = replace_ci(&out, &std::env::var("USERNAME").unwrap_or_default(), "%USUARIO%");
+    out = replace_ci(&out, &std::env::var("COMPUTERNAME").unwrap_or_default(), "%EQUIPO%");
+    out.chars().take(400).collect()
+}
+
+/// Fallos ya informados en esta sesión: el mismo ajuste con el mismo error se manda una sola vez.
+static SENT_FAILURES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Informa de un ajuste que falló, solo si la persona aceptó el permiso ampliado. Nunca bloquea ni falla hacia fuera.
+pub fn report_failure(tweak: &str, op: &str, error: &str) {
+    let s = load();
+    if s.consent != Some(true) || s.extended != Some(true) || s.install_id.is_empty() {
+        return;
+    }
+    let error = anonymize(error);
+    let key = format!("{tweak}|{op}|{error}");
+    {
+        let mut sent = SENT_FAILURES.lock().unwrap();
+        if sent.contains(&key) {
+            return;
+        }
+        sent.push(key);
+    }
+    let body = serde_json::json!({
+        "id": s.install_id, "tweak": tweak, "op": op, "error": error,
+        "build": win::os_build(), "version": env!("CARGO_PKG_VERSION"), "admin": win::is_admin(),
+    });
+    let _ = post(FALLO_ENDPOINT, &body, &format!("fallo-{tweak}"));
+}
+
+/// Envía un JSON al servidor con PowerShell (usa el proxy y los certificados de Windows).
+fn post(url: &str, body: &Value, tag: &str) -> Result<(), String> {
+    let path = std::env::temp_dir().join(format!("optimaizer-{tag}.json"));
+    std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())?;
+    let script = format!(
+        "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n\
+         $b=[IO.File]::ReadAllBytes('{}')\n\
+         Invoke-RestMethod -Uri '{url}' -Method Post -ContentType 'application/json; charset=utf-8' -Headers @{{'x-optimaizer-key'='{APP_KEY}'}} -Body $b -TimeoutSec 20 | Out-Null\n'ok'",
+        path.display().to_string().replace('\'', "''")
+    );
+    let res = ps::run(&script);
+    let _ = std::fs::remove_file(&path);
+    res.map(|_| ())
 }
 
 /// Bloqueo entre procesos: si Optimaizer se abrió dos veces (a mano y solo tras reiniciar), mide solo uno.
@@ -443,23 +539,34 @@ pub fn send(kind: &str, sys: &Value) -> Result<(), String> {
         },
         "result": r,
         "before": if kind == "after" { serde_json::to_value(&before).unwrap_or_default() } else { Value::Null },
+        // Qué ajustes tiene aplicados: solo con el permiso ampliado.
+        "tweaks": if s.extended == Some(true) { serde_json::to_value(tweaks::applied_ids()).unwrap_or_default() } else { Value::Null },
     });
-    let path = std::env::temp_dir().join(format!("optimaizer-bench-{kind}.json"));
-    std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())?;
-    let script = format!(
-        "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n\
-         $b=[IO.File]::ReadAllBytes('{}')\n\
-         Invoke-RestMethod -Uri '{ENDPOINT}' -Method Post -ContentType 'application/json; charset=utf-8' -Headers @{{'x-optimaizer-key'='{APP_KEY}'}} -Body $b -TimeoutSec 20 | Out-Null\n'ok'",
-        path.display().to_string().replace('\'', "''")
-    );
-    let res = ps::run(&script);
-    let _ = std::fs::remove_file(&path);
-    res.map(|_| ())
+    post(ENDPOINT, &body, &format!("bench-{kind}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Los errores que se informan no deben llevar la carpeta, el usuario ni el nombre del PC.
+    #[test]
+    fn failure_text_is_anonymized() {
+        let user = std::env::var("USERNAME").unwrap();
+        let prof = std::env::var("USERPROFILE").unwrap();
+        let pc = std::env::var("COMPUTERNAME").unwrap();
+        let raw = format!(
+            "No se pudo escribir {prof}\\AppData\\x.tmp ({}) en {pc}: acceso denegado. Ver C:\\Users\\OTRAPE~1\\a y C:\\USERS\\Ana Pérez",
+            user.to_uppercase()
+        );
+        let out = anonymize(&raw);
+        let lo = out.to_lowercase();
+        assert!(!lo.contains(&user.to_lowercase()) && !lo.contains(&pc.to_lowercase()), "{out}");
+        assert!(!out.contains("OTRAPE") && !out.contains("Ana"), "{out}");
+        assert!(out.contains("%CARPETA_USUARIO%") && out.contains("acceso denegado"), "{out}");
+        // Caracteres no ASCII no rompen nada.
+        assert_eq!(anonymize("Ünïcödé İ ok"), "Ünïcödé İ ok");
+    }
 
     #[test]
     fn micro_benchmarks_give_sane_numbers() {

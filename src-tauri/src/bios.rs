@@ -66,7 +66,7 @@ fn speed_from_code(n: u32) -> u32 {
 }
 
 fn valid_speed(n: u32) -> bool {
-    (2133..=9600).contains(&n) && (n % 100 == 0 || [2133, 2666, 2933, 3466].contains(&n))
+    (2133..=9600).contains(&n) && (n.is_multiple_of(100) || [2133, 2666, 2933, 3466].contains(&n))
 }
 
 /// Velocidad para la que se fabricó el módulo (MT/s), leída de su modelo. Cubre los formatos de ADATA/XPG,

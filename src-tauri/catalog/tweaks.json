@@ -152,7 +152,7 @@
    "id": "sticky_keys_off",
    "category": "juegos",
    "name": "Sin aviso de Teclas especiales al pulsar Shift 5 veces",
-   "description": "Evita que salte la ventana de Teclas especiales en mitad de una partida. Se aplica al cerrar sesión o reiniciar.",
+   "description": "Evita que salte la ventana de Teclas especiales en mitad de una partida.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -178,13 +178,16 @@
      "kind": "string",
      "value": "122"
     }
+   ],
+   "live": [
+    "sticky"
    ]
   },
   {
    "id": "mouse_accel_off",
    "category": "juegos",
    "name": "Desactivar aceleración del ratón",
-   "description": "Quita 'Mejorar precisión del puntero' para que el movimiento sea 1:1 (puntería consistente fuera de juegos con raw input). Se aplica al cerrar sesión o reiniciar.",
+   "description": "Quita 'Mejorar precisión del puntero' para que el movimiento sea 1:1 (puntería consistente fuera de juegos con raw input).",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -210,6 +213,9 @@
      "kind": "string",
      "value": "0"
     }
+   ],
+   "live": [
+    "mouse"
    ]
   },
   {
@@ -237,7 +243,7 @@
    "id": "keyboard_fast",
    "category": "juegos",
    "name": "Repetición de teclas más rápida",
-   "description": "Baja el retardo antes de que una tecla mantenida empiece a repetirse al mínimo de Windows (250 ms en vez de 500 ms) con la velocidad de repetición al máximo. Se nota al escribir y en menús; se aplica al cerrar sesión.",
+   "description": "Baja el retardo antes de que una tecla mantenida empiece a repetirse al mínimo de Windows (250 ms en vez de 500 ms) con la velocidad de repetición al máximo. Se nota al escribir y en menús.",
    "level": 2,
    "risk": "bajo",
    "evidence": "calidad",
@@ -256,6 +262,9 @@
      "kind": "string",
      "value": "31"
     }
+   ],
+   "live": [
+    "keyboard"
    ],
    "sources": [
     "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfoa"
@@ -610,7 +619,7 @@
    "id": "menu_delay",
    "category": "rendimiento",
    "name": "Menús más rápidos",
-   "description": "Reduce el retardo al abrir submenús de 400 ms a 100 ms. Se nota al cerrar sesión o reiniciar.",
+   "description": "Reduce el retardo al abrir submenús de 400 ms a 100 ms.",
    "level": 1,
    "risk": "bajo",
    "evidence": "calidad",
@@ -622,6 +631,9 @@
      "kind": "string",
      "value": "100"
     }
+   ],
+   "live": [
+    "menu"
    ]
   },
   {

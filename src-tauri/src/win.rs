@@ -76,7 +76,7 @@ extern "system" {
 
 /// Decodifica la salida de una herramienta de consola de Windows: UTF-16LE (sfc), UTF-8 o la página OEM (dism, net, ipconfig en español).
 pub fn decode_console(bytes: &[u8]) -> String {
-    if bytes.len() >= 4 && bytes.len() % 2 == 0 && bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count() * 3 > bytes.len() {
+    if bytes.len() >= 4 && bytes.len().is_multiple_of(2) && bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count() * 3 > bytes.len() {
         let u: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         return String::from_utf16_lossy(&u).replace('\0', "");
     }
@@ -330,4 +330,14 @@ pub fn style_titlebar(hwnd: isize) {
     set(35, 0x0012_0E0C); // DWMWA_CAPTION_COLOR  = #0c0e12 (formato 0x00BBGGRR)
     set(36, 0x00F1_ECE8); // DWMWA_TEXT_COLOR     = #e8ecf1
     set(34, 0x002C_2520); // DWMWA_BORDER_COLOR   = #20252c
+}
+
+/// Número de compilación de Windows (p. ej. 26100), o 0 si no se puede leer.
+pub fn os_build() -> u32 {
+    winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|k| k.get_value::<String, _>("CurrentBuild"))
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
 }

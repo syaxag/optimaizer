@@ -5,6 +5,7 @@ mod bench;
 mod bios;
 mod cleaner;
 mod game;
+mod live;
 mod ps;
 mod startup;
 mod system;
@@ -43,12 +44,23 @@ async fn apply_tweak(id: String) -> Result<tweaks::ApplyResult, String> {
     if r.ok {
         let _ = bench::mark_applied(""); // el "después" se medirá tras el próximo reinicio
     }
+    failure_report(&r, "apply");
     Ok(r)
 }
 
 #[tauri::command]
 async fn revert_tweak(id: String) -> Result<tweaks::ApplyResult, String> {
-    bg(move || tweaks::revert(&id)).await
+    let r = bg(move || tweaks::revert(&id)).await?;
+    failure_report(&r, "revert");
+    Ok(r)
+}
+
+/// Si un ajuste falló, lo informa en segundo plano (solo con el permiso ampliado; ver bench::report_failure).
+fn failure_report(r: &tweaks::ApplyResult, op: &'static str) {
+    if !r.ok && !r.unchanged {
+        let (id, msg) = (r.id.clone(), r.message.clone());
+        std::thread::spawn(move || bench::report_failure(&id, op, &msg));
+    }
 }
 
 #[tauri::command]
@@ -303,6 +315,11 @@ fn bench_consent(allow: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn bench_extended(allow: bool) -> Result<(), String> {
+    bench::set_extended(allow)
+}
+
+#[tauri::command]
 async fn bench_run(
     app: tauri::AppHandle,
     kind: String,
@@ -334,42 +351,6 @@ async fn bench_send(kind: String, sys: Value) -> Result<(), String> {
 #[tauri::command]
 fn reboot_now() -> Result<(), String> {
     ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", "Optimaizer: reiniciando para aplicar cambios"]).map(|_| ())
-}
-
-/// Pruebas de solo lectura contra el Windows real: `cargo test -- --ignored --nocapture`.
-/// No aplican ni borran nada.
-#[cfg(test)]
-mod smoke {
-    use super::*;
-
-    #[test]
-    fn catalog_is_valid() {
-        let c = tweaks::catalog();
-        assert!(c.tweaks.len() >= 40);
-        for t in &c.tweaks {
-            assert!(c.categories.iter().any(|k| k.id == t.category), "{} sin categoría", t.id);
-            assert!(t.level <= 3 && !t.actions.is_empty(), "{}", t.id);
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn read_only_against_this_pc() {
-        let info = system::info();
-        println!("SYSTEM {}", info);
-        let st = tweaks::status_all();
-        let on: Vec<_> = st.iter().filter(|(_, v)| v["state"] != "off").map(|(k, v)| format!("{k}={}", v["state"])).collect();
-        println!("STATUS ({} ajustes) activos: {:?}", st.len(), on);
-        for s in cleaner::scan() {
-            println!("CLEAN {:<12} {:>8} MB {:>6} archivos", s.id, s.bytes / 1_048_576, s.files);
-        }
-        for i in startup::list() {
-            println!("STARTUP {:<30} enabled={} [{}]", i.name, i.enabled, i.source);
-        }
-        let procs = game::list_processes();
-        println!("PROCS {}", procs.as_array().map(|a| a.len()).unwrap_or(0));
-        println!("PERSIST {:?}", game::list_persistent());
-    }
 }
 
 fn main() {
@@ -418,6 +399,7 @@ fn main() {
             reboot_to_firmware,
             bench_status,
             bench_consent,
+            bench_extended,
             bench_run,
             bench_mark,
             bench_reboot_and_measure,
@@ -482,4 +464,40 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error al iniciar Optimaizer");
+}
+
+/// Pruebas de solo lectura contra el Windows real: `cargo test -- --ignored --nocapture`.
+/// No aplican ni borran nada.
+#[cfg(test)]
+mod smoke {
+    use super::*;
+
+    #[test]
+    fn catalog_is_valid() {
+        let c = tweaks::catalog();
+        assert!(c.tweaks.len() >= 40);
+        for t in &c.tweaks {
+            assert!(c.categories.iter().any(|k| k.id == t.category), "{} sin categoría", t.id);
+            assert!(t.level <= 3 && !t.actions.is_empty(), "{}", t.id);
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn read_only_against_this_pc() {
+        let info = system::info();
+        println!("SYSTEM {}", info);
+        let st = tweaks::status_all();
+        let on: Vec<_> = st.iter().filter(|(_, v)| v["state"] != "off").map(|(k, v)| format!("{k}={}", v["state"])).collect();
+        println!("STATUS ({} ajustes) activos: {:?}", st.len(), on);
+        for s in cleaner::scan() {
+            println!("CLEAN {:<12} {:>8} MB {:>6} archivos", s.id, s.bytes / 1_048_576, s.files);
+        }
+        for i in startup::list() {
+            println!("STARTUP {:<30} enabled={} [{}]", i.name, i.enabled, i.source);
+        }
+        let procs = game::list_processes();
+        println!("PROCS {}", procs.as_array().map(|a| a.len()).unwrap_or(0));
+        println!("PERSIST {:?}", game::list_persistent());
+    }
 }

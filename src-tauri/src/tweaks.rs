@@ -60,6 +60,9 @@ pub struct Tweak {
     pub warning: String,
     #[serde(default)]
     pub sources: Vec<String>,
+    /// Grupos que se aplican al momento en la sesión abierta (ver live.rs): "mouse", "keyboard", "menu", "sticky".
+    #[serde(default)]
+    pub live: Vec<String>,
     pub actions: Vec<Action>,
 }
 
@@ -360,8 +363,8 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
             let (root, sub) = split_path(path)?;
             if *existed {
                 let v = RegValue { bytes: hex_decode(hex)?, vtype: vtype_from(*vtype) };
-                let (key, _) = root.create_subkey(&sub).map_err(|e| deny(e))?;
-                key.set_raw_value(name, &v).map_err(|e| deny(e))
+                let (key, _) = root.create_subkey(&sub).map_err(deny)?;
+                key.set_raw_value(name, &v).map_err(deny)
             } else {
                 reg_set(path, name, "", &Value::Null)?;
                 if let Some(stop) = key_from {
@@ -378,10 +381,7 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
             }
             Ok(())
         }
-        (Action::Svc { .. }, Some(_)) => Ok(()),
-        (Action::Svc { name, .. }, None) => Err(format!(
-            "{name}: Optimaizer no cambió este servicio (ya estaba así). Si lo necesitas, cámbialo en Servicios (services.msc)"
-        )),
+        (Action::Svc { .. }, _) => Ok(()),
         (Action::Ps { revert, prev_default, .. }, p) => {
             let prev_val = match p {
                 Some(Prev::Ps { value }) if !value.trim().is_empty() => value.trim().to_string(),
@@ -402,12 +402,14 @@ pub struct ApplyResult {
     pub message: String,
     pub reboot: bool,
     pub restart_explorer: bool,
+    /// No se hizo nada porque no había nada que hacer (p. ej. desmarcar un ajuste que Optimaizer no aplicó).
+    pub unchanged: bool,
 }
 
 pub fn apply(id: &str) -> ApplyResult {
     match find(id) {
         Ok(t) => apply_tweak(&t),
-        Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false },
+        Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false },
     }
 }
 
@@ -429,12 +431,15 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
             }
         }
         if let Err(e) = save_backup(&backup) {
-            return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false };
+            return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false };
         }
     }
     let errors: Vec<String> = t.actions.iter().filter_map(|a| apply_action(a).err()).collect();
     // Con caminos alternativos basta con que uno funcione.
     let ok = errors.is_empty() || (t.any && errors.len() < t.actions.len());
+    if ok && !t.live.is_empty() {
+        crate::live::refresh(&t.live);
+    }
     ApplyResult {
         id: id.into(),
         ok,
@@ -447,13 +452,14 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
         },
         reboot: t.reboot,
         restart_explorer: t.restart_explorer,
+        unchanged: false,
     }
 }
 
 pub fn revert(id: &str) -> ApplyResult {
     match find(id) {
         Ok(t) => revert_tweak(&t),
-        Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false },
+        Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false },
     }
 }
 
@@ -462,6 +468,17 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
     let _g = BACKUP_LOCK.lock().unwrap();
     let mut backup = load_backup();
     let entry = backup.get(id).cloned();
+    if entry.is_none() {
+        // Optimaizer no aplicó este ajuste: el PC ya venía así. No se toca nada de lo que puso el usuario u otro programa.
+        return ApplyResult {
+            id: id.into(),
+            ok: false,
+            message: "Tu PC ya estaba así antes de Optimaizer, así que no hay nada que deshacer. No se cambió nada.".into(),
+            reboot: false,
+            restart_explorer: false,
+            unchanged: true,
+        };
+    }
     let mut errors = vec![];
     for (i, a) in t.actions.iter().enumerate() {
         let p = entry.as_ref().and_then(|e| e.prev.get(i));
@@ -479,17 +496,21 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
     if errors.is_empty() {
         backup.remove(id);
         let _ = save_backup(&backup);
+        if !t.live.is_empty() {
+            crate::live::refresh(&t.live);
+        }
     }
     ApplyResult {
         id: id.into(),
         ok: errors.is_empty(),
         message: if errors.is_empty() {
-            if entry.is_some() { "Restaurado al estado original".into() } else { "Restaurado a valores por defecto".into() }
+            "Restaurado al estado original".into()
         } else {
             errors.join(" · ")
         },
         reboot: t.reboot,
         restart_explorer: t.restart_explorer,
+        unchanged: false,
     }
 }
 
@@ -603,6 +624,27 @@ fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
+    /// Desmarcar un ajuste que Optimaizer nunca aplicó no debe tocar nada (antes borraba los valores del usuario).
+    #[test]
+    fn revert_without_backup_changes_nothing() {
+        const BASE: &str = r"Software\OptimaizerSelfTestNoBackup";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let _ = hkcu.delete_subkey_all(BASE);
+        let (k, _) = hkcu.create_subkey(BASE).unwrap();
+        k.set_value("Mine", &"del usuario").unwrap();
+        let t: Tweak = serde_json::from_value(serde_json::json!({
+            "id": "selftest_nobackup", "category": "juegos", "name": "test", "description": "", "level": 0,
+            "risk": "bajo", "actions": [
+                {"t":"reg","path":r"HKCU\Software\OptimaizerSelfTestNoBackup","name":"Mine","kind":"string","value":"del usuario"}
+            ]
+        })).unwrap();
+        assert!(!load_backup().contains_key("selftest_nobackup"));
+        let r = revert_tweak(&t);
+        assert!(!r.ok && r.unchanged, "{}", r.message);
+        assert_eq!(k.get_value::<String, _>("Mine").unwrap(), "del usuario");
+        hkcu.delete_subkey_all(BASE).unwrap();
+    }
+
     /// Aplica y revierte un ajuste sobre una clave de prueba en HKCU (no toca Windows).
     #[test]
     fn apply_then_revert_restores_exactly() {
@@ -644,3 +686,7 @@ mod tests {
         hkcu.delete_subkey_all(BASE).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "ida_y_vuelta.rs"]
+mod ida_y_vuelta;
