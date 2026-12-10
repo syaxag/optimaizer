@@ -501,7 +501,13 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show_main(app),
-                    "stop" => end_game_mode(app, "tray"),
+                    "stop" => {
+                        if game::is_active() {
+                            end_game_mode(app, "tray")
+                        } else {
+                            show_main(app) // solo esperando a tus juegos: no hay nada que desactivar
+                        }
+                    }
                     "quit" => {
                         if game::is_active() {
                             game::stop();
