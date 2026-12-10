@@ -98,6 +98,8 @@ pub fn start(pid: Option<u32>) -> Value {
     } else if let Some(prev) = active_plan() {
         let target = if plan_exists(OUR_PLAN) { OUR_PLAN } else { HIGH_PLAN };
         if prev != target && ps::exec("powercfg.exe", &["/setactive", target]).is_ok() {
+            // También en disco: si el PC se apaga o la app se cierra en plena partida, se restaura al volver a abrirla.
+            let _ = std::fs::write(plan_file(), &prev);
             *PREV_PLAN.lock().unwrap() = Some(prev);
             steps.push("Plan de energía de alto rendimiento activado temporalmente".into());
         } else if prev == target {
@@ -123,9 +125,25 @@ pub fn start(pid: Option<u32>) -> Value {
     serde_json::json!({ "active": true, "steps": steps })
 }
 
+fn plan_file() -> std::path::PathBuf {
+    crate::tweaks::data_dir().join("plan-antes-de-partida.txt")
+}
+
+/// Al abrir la app: si quedó un Modo Partida a medias (apagón, cierre forzado, actualización), devuelve el plan original.
+pub fn restore_leftover_plan() {
+    if let Ok(prev) = std::fs::read_to_string(plan_file()) {
+        let prev = prev.trim();
+        if prev.len() == 36 && prev.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            let _ = ps::exec("powercfg.exe", &["/setactive", prev]);
+        }
+        let _ = std::fs::remove_file(plan_file());
+    }
+}
+
 pub fn stop() -> Value {
     ACTIVE.store(false, Ordering::SeqCst);
     let mut steps = vec![];
+    let _ = std::fs::remove_file(plan_file());
     if let Some(prev) = PREV_PLAN.lock().unwrap().take() {
         if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {
             steps.push("Plan de energía original restaurado".to_string());

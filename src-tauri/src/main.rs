@@ -145,6 +145,20 @@ fn hide_to_tray(window: tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
 }
 
+/// Durante la prueba de FPS la ventana va al frente y encima de las demás: si queda tapada o minimizada,
+/// Windows frena su dibujo y los FPS saldrían más bajos de lo real.
+#[tauri::command]
+fn bench_focus(window: tauri::WebviewWindow, on: bool) {
+    if on {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_focus();
+    } else {
+        let _ = window.set_always_on_top(false);
+    }
+}
+
 const TRAY_ID: &str = "optimaizer";
 
 fn set_tray(app: &tauri::AppHandle, visible: bool) {
@@ -289,9 +303,15 @@ fn bench_consent(allow: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn bench_run(app: tauri::AppHandle, kind: String, fps_avg: Option<f64>, fps_low: Option<f64>) -> Result<Value, String> {
+async fn bench_run(
+    app: tauri::AppHandle,
+    kind: String,
+    fps_avg: Option<f64>,
+    fps_low: Option<f64>,
+    fps_ver: Option<u32>,
+) -> Result<Value, String> {
     let version = app.package_info().version.to_string();
-    bg(move || bench::run(&kind, &version, (fps_avg, fps_low))).await?
+    bg(move || bench::run(&kind, &version, (fps_avg, fps_low, fps_ver))).await?
 }
 
 #[tauri::command]
@@ -379,6 +399,7 @@ fn main() {
             game_mode_start,
             game_mode_stop,
             hide_to_tray,
+            bench_focus,
             relaunch_admin,
             kill_process,
             open_url,
@@ -408,6 +429,8 @@ fn main() {
             updates::verify_update_download
         ])
         .setup(|app| {
+            // Si el Modo Partida quedó a medias la última vez, devuelve el plan de energía original.
+            std::thread::spawn(game::restore_leftover_plan);
             use tauri::Manager;
             if let Some(w) = app.get_webview_window("main") {
                 if let Ok(h) = w.hwnd() {

@@ -47,6 +47,10 @@ pub struct Tweak {
     /// Si es true, nunca se marca automáticamente: el usuario debe elegirlo a mano.
     #[serde(default)]
     pub confirm: bool,
+    /// Si es true, basta con que funcione una de sus acciones (son caminos alternativos para lo mismo):
+    /// las que Windows u otro programa bloquee no hacen fallar el ajuste.
+    #[serde(default)]
+    pub any: bool,
     #[serde(default)]
     pub min_build: u32,
     /// Requisito de hardware, p. ej. "ssd"
@@ -191,7 +195,7 @@ fn reg_set(path: &str, name: &str, kind: &str, value: &Value) -> Result<(), Stri
 fn deny(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
         if crate::win::is_admin() {
-            "Windows protege este valor y no deja cambiarlo ni siendo administrador".into()
+            "este valor está bloqueado (por Windows, el antivirus o una directiva) y no se puede cambiar ni siendo administrador".into()
         } else {
             "acceso denegado (ejecuta Optimaizer como administrador)".into()
         }
@@ -292,12 +296,24 @@ fn backup_file() -> PathBuf {
 }
 
 fn load_backup() -> BTreeMap<String, BackupEntry> {
-    std::fs::read_to_string(backup_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let Ok(s) = std::fs::read_to_string(backup_file()) else { return BTreeMap::new() };
+    match serde_json::from_str(&s) {
+        Ok(b) => b,
+        Err(_) => {
+            // Archivo dañado (apagón a mitad de guardar…): se aparta en vez de sobrescribirlo, para no perder los originales.
+            let _ = std::fs::rename(backup_file(), data_dir().join(format!("backup.danado-{}.json", now())));
+            BTreeMap::new()
+        }
+    }
 }
 
 fn save_backup(b: &BTreeMap<String, BackupEntry>) -> Result<(), String> {
     let s = serde_json::to_string_pretty(b).map_err(|e| e.to_string())?;
-    std::fs::write(backup_file(), s).map_err(|e| format!("No se pudo guardar la copia de seguridad: {e}"))
+    // Escribe en un temporal y lo renombra: si se corta la luz a mitad, el archivo anterior sigue entero.
+    let tmp = data_dir().join("backup.json.tmp");
+    std::fs::write(&tmp, s)
+        .and_then(|_| std::fs::rename(&tmp, backup_file()))
+        .map_err(|e| format!("No se pudo guardar la copia de seguridad: {e}"))
 }
 
 fn snapshot(action: &Action) -> Prev {
@@ -323,8 +339,10 @@ fn apply_action(a: &Action) -> Result<(), String> {
     match a {
         Action::Reg { path, name, kind, value } => reg_set(path, name, kind, value),
         Action::Svc { name, start } => {
-            if svc_start(name).is_none() {
-                return Ok(()); // el servicio no existe en este Windows: nada que hacer
+            match svc_start(name) {
+                None => return Ok(()), // el servicio no existe en este Windows: nada que hacer
+                Some(4) if start == "manual" => return Ok(()), // ya está deshabilitado: más estricto que lo pedido
+                _ => {}
             }
             set_svc_start(name, start_code(start))?;
             if start == "disabled" {
@@ -353,8 +371,17 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
             }
         }
         (Action::Reg { path, name, .. }, _) => reg_set(path, name, "", &Value::Null),
-        (Action::Svc { name, .. }, Some(Prev::Svc { start: Some(code) })) => set_svc_start(name, *code),
-        (Action::Svc { .. }, _) => Ok(()),
+        (Action::Svc { name, .. }, Some(Prev::Svc { start: Some(code) })) => {
+            set_svc_start(name, *code)?;
+            if *code == 2 {
+                let _ = ps::exec("sc.exe", &["start", name]); // estaba en automático: que vuelva a funcionar ya
+            }
+            Ok(())
+        }
+        (Action::Svc { .. }, Some(_)) => Ok(()),
+        (Action::Svc { name, .. }, None) => Err(format!(
+            "{name}: Optimaizer no cambió este servicio (ya estaba así). Si lo necesitas, cámbialo en Servicios (services.msc)"
+        )),
         (Action::Ps { revert, prev_default, .. }, p) => {
             let prev_val = match p {
                 Some(Prev::Ps { value }) if !value.trim().is_empty() => value.trim().to_string(),
@@ -388,18 +415,36 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
     let id = t.id.as_str();
     let _g = BACKUP_LOCK.lock().unwrap();
     let mut backup = load_backup();
-    if !backup.contains_key(id) {
-        let prev = t.actions.iter().map(snapshot).collect();
-        backup.insert(id.to_string(), BackupEntry { applied_at: now(), prev });
+    let missing = backup.get(id).map(|e| e.prev.len() < t.actions.len()).unwrap_or(true);
+    if missing {
+        match backup.get_mut(id) {
+            // Una versión nueva añadió acciones a un ajuste ya aplicado: guarda el original solo de las nuevas.
+            Some(e) => {
+                let from = e.prev.len();
+                e.prev.extend(t.actions[from..].iter().map(snapshot));
+            }
+            None => {
+                let prev = t.actions.iter().map(snapshot).collect();
+                backup.insert(id.to_string(), BackupEntry { applied_at: now(), prev });
+            }
+        }
         if let Err(e) = save_backup(&backup) {
             return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false };
         }
     }
     let errors: Vec<String> = t.actions.iter().filter_map(|a| apply_action(a).err()).collect();
+    // Con caminos alternativos basta con que uno funcione.
+    let ok = errors.is_empty() || (t.any && errors.len() < t.actions.len());
     ApplyResult {
         id: id.into(),
-        ok: errors.is_empty(),
-        message: if errors.is_empty() { "Aplicado".into() } else { errors.join(" · ") },
+        ok,
+        message: if errors.is_empty() {
+            "Aplicado".into()
+        } else if ok {
+            "Aplicado (parte de los valores están bloqueados en este PC; se usó otro camino)".into()
+        } else {
+            errors.join(" · ")
+        },
         reboot: t.reboot,
         restart_explorer: t.restart_explorer,
     }
@@ -420,9 +465,16 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
     let mut errors = vec![];
     for (i, a) in t.actions.iter().enumerate() {
         let p = entry.as_ref().and_then(|e| e.prev.get(i));
+        if entry.is_some() && p.is_none() {
+            continue; // acción añadida en una versión posterior y nunca aplicada: no hay nada que deshacer
+        }
         if let Err(e) = revert_action(a, p) {
             errors.push(e);
         }
+    }
+    // Un valor bloqueado tampoco se pudo cambiar al aplicar: no hay nada que deshacer en él.
+    if t.any && errors.len() < t.actions.len() && crate::win::is_admin() {
+        errors.clear();
     }
     if errors.is_empty() {
         backup.remove(id);
@@ -468,7 +520,7 @@ pub fn status_all() -> BTreeMap<String, Value> {
         for (i, a) in t.actions.iter().enumerate() {
             let m = match a {
                 Action::Reg { path, name, kind, value } => Some(reg_matches(path, name, kind, value)),
-                Action::Svc { name, start } => svc_start(name).map(|c| c == start_code(start)),
+                Action::Svc { name, start } => svc_start(name).map(|c| c == start_code(start) || (c == 4 && start == "manual")),
                 Action::Ps { .. } => ps_results.get(&format!("{}#{}", t.id, i)).copied(),
             };
             if let Some(m) = m {
@@ -480,7 +532,7 @@ pub fn status_all() -> BTreeMap<String, Value> {
         }
         let state = if total == 0 || hits == 0 {
             "off"
-        } else if hits == total {
+        } else if hits == total || (t.any && backup.contains_key(&t.id)) {
             "on"
         } else {
             "partial"
@@ -499,7 +551,7 @@ pub fn applied_ids() -> Vec<String> {
 }
 
 pub fn restart_explorer() {
-    let _ = ps::run("Stop-Process -Name explorer -Force; Start-Sleep -Milliseconds 800; if (-not (Get-Process explorer -EA SilentlyContinue)) { Start-Process explorer.exe }");
+    let _ = ps::run("Stop-Process -Name explorer -Force; for($i=0; $i -lt 25 -and -not (Get-Process explorer -EA SilentlyContinue); $i++){ Start-Sleep -Milliseconds 200 }; if (-not (Get-Process explorer -EA SilentlyContinue)) { Start-Process explorer.exe }");
 }
 
 /// Crea un punto de restauración del sistema (requiere administrador).

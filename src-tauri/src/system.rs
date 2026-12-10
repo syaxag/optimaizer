@@ -66,9 +66,10 @@ pub fn info() -> Value {
     obj.insert("ram_avail".into(), Value::from(avail));
     obj.insert("ram_load".into(), Value::from(load));
     // Velocidad anunciada del kit (la más baja de los módulos), leída del modelo: sirve para saber si XMP/EXPO está apagado.
+    // Basta con un módulo reconocido: los de un mismo PC suelen ser del mismo kit.
     let rated = obj.get("ram_parts").and_then(|p| p.as_array()).and_then(|a| {
-        a.iter().map(|p| p.as_str().and_then(crate::bios::rated_speed)).collect::<Option<Vec<u32>>>()
-    }).and_then(|v| v.into_iter().min());
+        a.iter().filter_map(|p| p.as_str().and_then(crate::bios::rated_speed)).min()
+    });
     obj.insert("ram_rated".into(), serde_json::json!(rated));
     obj.insert("is_admin".into(), Value::from(win::is_admin()));
     if let Some((hz, max, w, h)) = win::display_refresh() {

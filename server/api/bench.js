@@ -23,7 +23,7 @@ const METRICS = {
   mem_lat: ["Memoria · latencia", "ns", "low", 0, 100000],
 };
 
-const clean = (v, n = 80) => String(v ?? "").replace(/[`@<>*_~|\\]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
+const clean = (v, n = 80) => String(v ?? "").replace(/https?:\/\/\S*/gi, "").replace(/[`@<>*_~|\\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 
 function validResult(r) {
   if (!r || typeof r !== "object") return false;
@@ -73,15 +73,19 @@ module.exports = async (req, res) => {
 
   const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "?";
   const now = Date.now();
+  // Limpieza: las IP sin envíos en la última hora se olvidan.
+  if (hits.size > 500) for (const [k, v] of hits) if (!v.some((t) => now - t < 3600_000)) hits.delete(k);
   const list = (hits.get(ip) || []).filter((t) => now - t < 3600_000);
   if (list.length >= 6) return res.status(429).json({ error: "rate" });
   list.push(now);
   hits.set(ip, list);
 
-  let body = req.body;
+  let body;
+  try { body = req.body; } catch { body = null; } // JSON mal formado
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = null; } }
   if (!body || JSON.stringify(body).length > MAX_BODY) return res.status(400).json({ error: "body" });
-  const { kind, id, hw = {}, result, before, profile } = body;
+  const { kind, id, result, before, profile } = body;
+  const hw = body.hw && typeof body.hw === "object" ? body.hw : {};
   if (!["before", "after"].includes(kind) || !/^[a-z0-9]{8,16}$/.test(String(id))) return res.status(400).json({ error: "fields" });
   if (!validResult(result) || (kind === "after" && !validResult(before))) return res.status(400).json({ error: "result" });
 
@@ -107,11 +111,17 @@ module.exports = async (req, res) => {
     timestamp: new Date().toISOString(),
   };
 
-  const r = await fetch(webhook, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: "Optimaizer · Benchmarks", embeds: [embed], allowed_mentions: { parse: [] } }),
-  });
+  let r;
+  try {
+    r = await fetch(webhook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "Optimaizer · Benchmarks", embeds: [embed], allowed_mentions: { parse: [] } }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return res.status(502).json({ error: "discord" });
+  }
   if (!r.ok) return res.status(502).json({ error: "discord", status: r.status });
   return res.status(200).json({ ok: true });
 };

@@ -452,7 +452,7 @@ fn winget_upgrade() -> Result<String, String> {
     if run_timed("winget.exe", &["--version"], 1).map(|(c, _)| c != 0).unwrap_or(true) {
         return Err("winget no está disponible. Instala o actualiza 'Instalador de aplicación' desde Microsoft Store.".into());
     }
-    let (_, out) = run_timed(
+    let (code, out) = run_timed(
         "winget.exe",
         &["upgrade", "--all", "--silent", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
         60,
@@ -460,6 +460,10 @@ fn winget_upgrade() -> Result<String, String> {
     let lo = out.to_lowercase();
     let ok = lo.lines().filter(|l| l.contains("successfully installed") || l.contains("instalado correctamente") || l.contains("se instaló correctamente")).count();
     let failed = lo.lines().filter(|l| l.contains("installer failed") || l.contains("error del instalador") || l.contains("no se pudo instalar")).count();
+    // 0x8A15002B = "no hay actualizaciones aplicables": no es un error.
+    if ok == 0 && failed == 0 && code != 0 && code as u32 != 0x8A15_002B {
+        return Err(format!("winget no pudo buscar actualizaciones (código {code:#x}). Comprueba tu conexión. {}", crate::ps::last_lines(&out, 2)));
+    }
     if ok == 0 && failed == 0 {
         return Ok("Todo al día: no hay actualizaciones pendientes.".into());
     }

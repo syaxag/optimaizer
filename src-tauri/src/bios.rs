@@ -53,16 +53,106 @@ fn secure_boot() -> Option<bool> {
         .map(|v| v == 1)
 }
 
-/// Velocidad anunciada (MT/s) a partir del modelo del módulo, p. ej. AX5U6000C4816G → 6000,
-/// CMK32GX5M2B6000C36 → 6000, F4-3600C16D → 3600, KF560C36BBE → 6000, CP2K16G56C46U5 → 5600.
+/// Velocidades "raras" que se abrevian en los modelos (26 → 2666, 293 → 2933…).
+fn speed_from_code(n: u32) -> u32 {
+    match n {
+        21 | 213 => 2133,
+        26 | 266 => 2666,
+        29 | 293 => 2933,
+        34 | 346 => 3466,
+        n if n < 100 => n * 100,
+        n => n * 10,
+    }
+}
+
+fn valid_speed(n: u32) -> bool {
+    (2133..=9600).contains(&n) && (n % 100 == 0 || [2133, 2666, 2933, 3466].contains(&n))
+}
+
+/// Velocidad para la que se fabricó el módulo (MT/s), leída de su modelo. Cubre los formatos de ADATA/XPG,
+/// Corsair, G.Skill, Kingston (FURY, HyperX, ValueRAM), Crucial, Patriot, TeamGroup y los módulos de fábrica
+/// de Samsung, SK Hynix y Micron. Ej.: AX4U320016G16A → 3200, KF560C36BBE → 6000, HMA81GU6CJR8N-XN → 3200.
 pub fn rated_speed(part: &str) -> Option<u32> {
     let p = part.trim().to_uppercase();
     let b = p.as_bytes();
-    // Kingston FURY: KF + generación + 2 dígitos de velocidad (KF560… = DDR5-6000, KF432… = DDR4-3200)
-    if p.starts_with("KF") && b.len() > 5 && b[2..5].iter().all(u8::is_ascii_digit) {
-        return Some(((b[3] - b'0') as u32 * 10 + (b[4] - b'0') as u32) * 100);
+    let digits = |from: usize, n: usize| -> Option<u32> {
+        let d = b.get(from..from + n)?;
+        d.iter().all(u8::is_ascii_digit).then(|| p[from..from + n].parse().ok()).flatten()
+    };
+    // Kingston FURY (KF) y HyperX (HX): generación + 2 cifras de velocidad (KF560… = 6000, HX426… = 2666)
+    if (p.starts_with("KF") || p.starts_with("HX")) && digits(2, 3).is_some() {
+        return Some(speed_from_code(digits(3, 2)?));
     }
-    // Números de 4 cifras que son velocidades de memoria
+    // Kingston ValueRAM: KVR32N22S8 → 3200, KVR26S19S8 → 2666
+    if p.starts_with("KVR") {
+        if let Some(n) = digits(3, 2) {
+            return Some(speed_from_code(n));
+        }
+    }
+    // ADATA/XPG: AX4U3200…, AD4U2666…, AX5U6000… (la velocidad va pegada a la capacidad)
+    if (p.starts_with("AX") || p.starts_with("AD")) && b.len() > 8 && b[3] == b'U' {
+        if let Some(n) = digits(4, 4).filter(|n| valid_speed(*n)) {
+            return Some(n);
+        }
+    }
+    // SK Hynix de fábrica: HMA81GU6CJR8N-XN → 3200
+    if p.starts_with("HMA") {
+        if let Some(code) = p.rsplit('-').next() {
+            let n = match code.get(..2) {
+                Some("XN") => 3200,
+                Some("WM") => 2933,
+                Some("VK") => 2666,
+                Some("UH") => 2400,
+                Some("TF") => 2133,
+                _ => 0,
+            };
+            if n > 0 {
+                return Some(n);
+            }
+        }
+    }
+    // Samsung DDR4 de fábrica: M378A1K43DB2-CWE → 3200
+    if p.starts_with('M') && p.get(4..5) == Some("A") {
+        if let Some(code) = p.rsplit('-').next() {
+            let n = match code.get(..3) {
+                Some("CWE") => 3200,
+                Some("CVF") => 2933,
+                Some("CTD") => 2666,
+                Some("CRC") => 2400,
+                Some("CPB") => 2133,
+                _ => 0,
+            };
+            if n > 0 {
+                return Some(n);
+            }
+        }
+    }
+    // Micron de fábrica: MTA8ATF1G64AZ-3G2E1 → 3200, -2G6 → 2666
+    if p.starts_with("MTA") {
+        if let Some(i) = p.rfind('-') {
+            if b.get(i + 2) == Some(&b'G') {
+                if let (Some(x), Some(y)) = (digits(i + 1, 1), digits(i + 3, 1)) {
+                    return Some(speed_from_code(x * 10 + y));
+                }
+            }
+        }
+    }
+    // Crucial DDR4: CT16G4DFRA32A → 3200, CT8G4DFS8266 → 2666
+    if p.starts_with("CT") && p.contains("G4") {
+        let base = p.split('.').next().unwrap_or(&p); // CT16G4DFRA32A.C16FP → CT16G4DFRA32A
+        let t = &base[base.len().saturating_sub(3)..];
+        if t.ends_with('A') {
+            if let Ok(n) = t[..2].parse::<u32>() {
+                return Some(speed_from_code(n));
+            }
+        } else if let Ok(n) = t.parse::<u32>() {
+            let n = speed_from_code(n);
+            if valid_speed(n) {
+                return Some(n);
+            }
+        }
+    }
+    // Cifras seguidas: un número de 4 cifras que sea una velocidad (F4-3600C16, CMK32GX5M2B6000C36, TF3D416G3200HC16)
     let mut i = 0;
     while i < b.len() {
         if b[i].is_ascii_digit() {
@@ -72,7 +162,14 @@ pub fn rated_speed(part: &str) -> Option<u32> {
             }
             if i - start == 4 {
                 let n: u32 = p[start..i].parse().unwrap_or(0);
-                if (2133..=9600).contains(&n) && (n % 100 == 0 || [2133, 2666, 2933, 3466].contains(&n)) {
+                if valid_speed(n) {
+                    return Some(n);
+                }
+            }
+            // Patriot y otras: 3 cifras + C + latencia (PVS416G320C6 → 3200)
+            if i - start == 3 && b.get(i) == Some(&b'C') && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                let n = speed_from_code(p[start..i].parse().unwrap_or(0));
+                if valid_speed(n) {
                     return Some(n);
                 }
             }
@@ -90,6 +187,7 @@ pub fn rated_speed(part: &str) -> Option<u32> {
             }
         }
     }
+    // Si el modelo trae la velocidad en texto (p. ej. "DDR4 3200"), el bucle de arriba ya la encontró.
     None
 }
 
@@ -147,6 +245,21 @@ mod tests {
         assert_eq!(rated_speed("CP2K16G56C46U5"), Some(5600)); // Crucial Pro
         assert_eq!(rated_speed("CMK16GX4M2B3200C16"), Some(3200));
         assert_eq!(rated_speed("M323R2GA3BB0-CQKOD"), None); // módulo OEM sin velocidad en el nombre
+        assert_eq!(rated_speed("AX4U320016G16A-BT60"), Some(3200)); // ADATA XPG DDR4 (velocidad pegada)
+        assert_eq!(rated_speed("AD4U266638G19-B"), Some(2666));
+        assert_eq!(rated_speed("DDR4 3200"), Some(3200));
+        assert_eq!(rated_speed("KF426C16BB/8"), Some(2666));
+        assert_eq!(rated_speed("HX432C16FB3/8"), Some(3200)); // HyperX
+        assert_eq!(rated_speed("KVR32N22S8/8"), Some(3200)); // ValueRAM
+        assert_eq!(rated_speed("PVS416G320C6K"), Some(3200)); // Patriot
+        assert_eq!(rated_speed("TF3D416G3200HC16F01"), Some(3200)); // TeamGroup
+        assert_eq!(rated_speed("CT16G4DFRA32A.C16FP"), Some(3200)); // Crucial con sufijo de lote
+        assert_eq!(rated_speed("CT16G4DFRA32A"), Some(3200));
+        assert_eq!(rated_speed("CT8G4DFS8266"), Some(2666));
+        assert_eq!(rated_speed("HMA81GU6CJR8N-XN"), Some(3200)); // SK Hynix
+        assert_eq!(rated_speed("M378A1K43DB2-CWE"), Some(3200)); // Samsung
+        assert_eq!(rated_speed("MTA8ATF1G64AZ-3G2E1"), Some(3200)); // Micron
+        assert_eq!(rated_speed("MTA8ATF1G64AZ-2G6E1"), Some(2666));
         assert_eq!(rated_speed(""), None);
     }
 

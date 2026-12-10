@@ -650,3 +650,7 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .tw-bulk:empty { display: none; }
 .tw-bulk .muted { display: inline-flex; align-items: center; gap: 6px; }
 .tw-bulk .i { width: 14px; height: 14px; }
+.bench-wait { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; font-size: 13px; color: var(--muted); }
+[hidden] { display: none !important; }
+.bench-wait b { color: var(--acc); }
+.bench-wait .btn { margin-left: auto; }

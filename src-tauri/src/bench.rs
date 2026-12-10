@@ -48,6 +48,9 @@ pub struct Medicion {
     /// Prueba de render (WebGL en segundo plano, sin límite de Hz): FPS medios y del 1% más lento.
     pub fps_avg: Option<f64>,
     pub fps_low: Option<f64>,
+    /// Versión de la prueba de FPS (1 = la primera, sin este campo). Solo se comparan FPS de la misma versión.
+    #[serde(default)]
+    pub fps_ver: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -236,7 +239,7 @@ fn round(v: f64, d: i32) -> f64 {
     (v * m).round() / m
 }
 
-fn measure(version: &str, fps: (Option<f64>, Option<f64>)) -> Medicion {
+fn measure(version: &str, fps: (Option<f64>, Option<f64>, Option<u32>)) -> Medicion {
     let state: Value = ps::run(STATE_PS).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     // Reposo: sin nuestra propia carga, cuánto CPU consume el resto del PC.
     win::cpu_usage();
@@ -272,6 +275,7 @@ fn measure(version: &str, fps: (Option<f64>, Option<f64>)) -> Medicion {
         power_plan: state["power_plan"].as_str().unwrap_or("").to_string(),
         fps_avg: fps.0.filter(|v| v.is_finite() && *v > 0.0).map(|v| round(v, 1)),
         fps_low: fps.1.filter(|v| v.is_finite() && *v > 0.0).map(|v| round(v, 1)),
+        fps_ver: fps.0.filter(|v| v.is_finite() && *v > 0.0).map(|_| fps.2.unwrap_or(1)),
     }
 }
 
@@ -322,7 +326,7 @@ impl Drop for RunLock {
 }
 
 /// Mide y guarda. `kind` = "before" o "after". `fps` = resultado de la prueba de render de la interfaz.
-pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>)) -> Result<Value, String> {
+pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>, Option<u32>)) -> Result<Value, String> {
     let _g = BUSY.try_lock().map_err(|_| "Ya se está midiendo.".to_string())?;
     let _lock = RunLock::take()?;
     let r = measure(version, fps);
@@ -412,11 +416,21 @@ pub fn send(kind: &str, sys: &Value) -> Result<(), String> {
     if s.consent != Some(true) {
         return Ok(());
     }
-    let r = match kind {
+    let mut r = match kind {
         "before" => s.before.clone(),
         _ => s.after.clone(),
     }
     .ok_or("No hay resultado que enviar")?;
+    let mut before = s.before.clone();
+    // FPS de versiones distintas de la prueba no son comparables: no se envían.
+    if kind == "after" && before.as_ref().map(|b| b.fps_ver) != Some(r.fps_ver) {
+        r.fps_avg = None;
+        r.fps_low = None;
+        if let Some(b) = before.as_mut() {
+            b.fps_avg = None;
+            b.fps_low = None;
+        }
+    }
     let body = serde_json::json!({
         "kind": kind,
         "id": s.install_id,
@@ -428,7 +442,7 @@ pub fn send(kind: &str, sys: &Value) -> Result<(), String> {
             "laptop": sys["is_laptop"], "disk": sys["disk_type"],
         },
         "result": r,
-        "before": if kind == "after" { serde_json::to_value(&s.before).unwrap_or_default() } else { Value::Null },
+        "before": if kind == "after" { serde_json::to_value(&before).unwrap_or_default() } else { Value::Null },
     });
     let path = std::env::temp_dir().join(format!("optimaizer-bench-{kind}.json"));
     std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())?;

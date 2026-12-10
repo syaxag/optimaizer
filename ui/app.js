@@ -304,7 +304,7 @@ $("#pp-apply").addEventListener("click", async () => {
   if (!ids.length) return toast("No hay ajustes marcados");
   const risky = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter((t) => t.confirm);
   if (risky.length && !(await ask("Ajustes de riesgo alto", risky.map((t) => `• ${t.name}\n  ${t.warning}`).join("\n\n"), "Aplicar igualmente", true))) return;
-  if (!state.bench?.before && await ask("Mide tu PC antes de optimizar", "Así podrás ver la diferencia real después, FPS incluidos. Tarda unos 30 segundos.", "Medir primero", false, "Optimizar sin medir")) {
+  if (!state.bench?.before && await ask("Mide tu PC antes de optimizar", "Así podrás ver la diferencia real después, FPS incluidos. Tarda unos 35 segundos.", "Medir primero", false, "Optimizar sin medir")) {
     await runBench("before");
   }
   state.busy = true;
@@ -329,11 +329,12 @@ $("#pp-apply").addEventListener("click", async () => {
       const res = await invoke("clean_junk", { ids: cleanIds });
       log(`[ OK ] Liberado: ${fmtBytes(res.reduce((a, r) => a + r.freed, 0))}`, "ok");
       state.scan = [];
+      $("#m-junk").textContent = fmtBytes(0);
     }
     if (explorer) { await invoke("restart_explorer"); log("[ OK ] Explorador reiniciado", "ok"); }
     log(`<b>Listo.</b> ${ids.length - fails} ajustes aplicados${fails ? `, ${fails} con errores` : ""}.`, "info");
     if (ids.length > fails) {
-      await invoke("bench_mark", { profile: state.selectedProfile || "" }).catch(() => {});
+      await invoke("bench_mark", { profile: PROFILES[state.selectedProfile - 1]?.name || "" }).catch(() => {});
       await loadBench();
     }
     if (state.bench?.before && ids.length > fails) {
@@ -351,6 +352,7 @@ $("#pp-apply").addEventListener("click", async () => {
     $("#pp-apply").disabled = false;
     await refreshStatus();
     renderScore();
+    if (state.selectedProfile) selectProfile(state.selectedProfile);
   }
 });
 
@@ -437,6 +439,8 @@ async function toggleTweak(inp) {
 
 async function refreshStatus() {
   state.status = await invoke("get_tweak_status");
+  // El diagnóstico del Panel (plan de energía, HAGS, VBS…) también cambia al aplicar o revertir.
+  invoke("get_system_info").then((s) => { state.sys = s; renderPanel(); renderScore(); }).catch(() => {});
 }
 
 // ───────────────────────── panel ─────────────────────────
@@ -466,8 +470,8 @@ function renderPanel() {
   else if (s.hvci_running === false) item("good", "Integridad de memoria desactivada", "No hay penalización por VBS/HVCI.");
   const plan = (s.power_name || "").toLowerCase();
   const perfPlan = /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan);
-  if (s.is_laptop) item("good", `Plan de energía: ${s.power_name || "?"}`, "En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado).");
-  else item(perfPlan ? "good" : "warn", `Plan de energía: ${s.power_name || "?"}`, perfPlan ? "Plan de alto rendimiento activo: la CPU no baja frecuencias." : "Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos.", perfPlan ? "" : btn("perfiles", "Optimizar"));
+  if (s.is_laptop) item("good", `Plan de energía: ${esc(s.power_name || "?")}`, "En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado).");
+  else item(perfPlan ? "good" : "warn", `Plan de energía: ${esc(s.power_name || "?")}`, perfPlan ? "Plan de alto rendimiento activo: la CPU no baja frecuencias." : "Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos.", perfPlan ? "" : btn("perfiles", "Optimizar"));
   if (s.game_dvr === 1) item("warn", "Grabación en segundo plano activada", "La Game Bar puede estar capturando vídeo mientras juegas.", btn("perfiles", "Optimizar"));
   if (s.hags !== 2) item("warn", "Programación de GPU por hardware (HAGS) desactivada", "Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia.", btn("ajustes", "Activar"));
   const JEDEC = [2133, 2400, 2666, 4800];
@@ -485,7 +489,7 @@ function renderPanel() {
   else if (s.refresh_hz >= 100) item("good", `Pantalla a ${s.refresh_hz} Hz`, "Tu monitor ya funciona a su frecuencia máxima.");
   for (const g of driverAges()) {
     if (g.days > 180) item("warn", `Driver de ${g.short} de hace ${Math.round(g.days / 30)} meses`, "Los drivers nuevos traen mejoras de rendimiento para juegos recientes y corrigen fallos. Descárgalo solo de la web oficial.", `<button class="btn sm" data-url="${g.url}">Descargar</button>`);
-    else item("good", `Driver de ${g.short} reciente`, `Versión ${g.version}, del ${g.date}.`);
+    else item("good", `Driver de ${g.short} reciente`, `Versión ${esc(g.version)}, del ${esc(g.date)}.`);
   }
   if (s.disk_total && s.disk_free / s.disk_total < 0.12) item("warn", "Poco espacio libre en el disco", "Menos del 12% libre puede causar tirones al cargar.", btn("limpieza", "Limpiar"));
   if (s.disk_type === "HDD") item("warn", "Windows está en un disco duro mecánico", "Un SSD es la mejora que más se nota en tiempos de carga y tirones.");
@@ -641,6 +645,11 @@ async function updateRam() {
 async function loadProcs() {
   $("#proc-list").innerHTML = loading("Buscando ventanas abiertas…");
   const procs = await invoke("list_game_processes");
+  // El juego elegido ya no está abierto: no se debe activar el Modo Partida sobre un PID viejo.
+  if (state.selectedPid && !procs.some((p) => p.Id === state.selectedPid) && !state.gameActive) {
+    state.selectedPid = null;
+    $("#gm-state").textContent = "";
+  }
   $("#proc-list").innerHTML = procs.map((p) => `
     <div class="proc ${state.selectedPid === p.Id ? "selected" : ""}" data-pid="${p.Id}">
       <div class="pic">${esc((p.ProcessName || "?")[0])}</div>
@@ -660,7 +669,7 @@ async function loadProcs() {
   }));
   $$("[data-kill]").forEach((b) => b.addEventListener("click", async () => {
     if (!(await ask("Cerrar programa", "Se cerrará este programa. Perderás lo que no hayas guardado.", "Cerrar", true))) return;
-    try { await invoke("kill_process", { pid: +b.dataset.kill }); toast("Programa cerrado"); loadProcs(); } catch (e) { toast(String(e), true); }
+    try { await invoke("kill_process", { pid: +b.dataset.kill }); if (state.selectedPid === +b.dataset.kill) state.selectedPid = null; toast("Programa cerrado"); loadProcs(); } catch (e) { toast(String(e), true); }
   }));
   $$("[data-persist]").forEach((b) => b.addEventListener("click", async () => {
     try { await invoke("set_persistent_priority", { exe: b.dataset.persist, enabled: true }); toast(`${b.dataset.persist} se abrirá siempre con prioridad alta`); loadPersistent(); }
@@ -725,6 +734,7 @@ function setGameUI(active, steps = [], msg = "") {
 $("#gm-hide").addEventListener("click", () => invoke("hide_to_tray").catch((e) => toast(String(e), true)));
 window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
   const why = e.payload?.reason === "game_closed" ? "Se cerró el juego: Modo Partida desactivado y todo restaurado." : "Modo Partida desactivado desde la bandeja. Todo restaurado.";
+  state.selectedPid = null;
   setGameUI(false, e.payload?.steps || [], why);
   go("juego");
   toast(why);
@@ -810,7 +820,7 @@ function ageTag(d) {
   const days = ageDays(d);
   if (isNaN(days)) return `<span class="age">Sin fecha</span>`;
   const y = days / 365;
-  const txt = y >= 1 ? `${y.toFixed(1).replace(".0", "")} años` : (Math.max(1, Math.round(days / 30)) === 1 ? "1 mes" : `${Math.round(days / 30)} meses`);
+  const txt = y >= 1 ? (y < 1.05 ? "1 año" : `${y.toFixed(1).replace(".0", "")} años`) : (Math.max(1, Math.round(days / 30)) === 1 ? "1 mes" : `${Math.round(days / 30)} meses`);
   return `<span class="age ${y >= 3 ? "old" : days < 180 ? "new" : ""}">${txt}</span>`;
 }
 async function loadDrivers() {
@@ -877,6 +887,12 @@ async function installDrivers() {
   try {
     const r = await invoke("install_driver_updates", { ids });
     const names = Object.fromEntries((state.drvUpdates || []).map((d) => [d.id, d.model || d.title]));
+    r.items = Array.isArray(r?.items) ? r.items : [];
+    if (!r.items.length) {
+      showResult("Actualizar drivers", { level: "ok", summary: "Esos drivers ya no están pendientes: Windows Update los instaló o los retiró desde la última búsqueda.", rows: [], note: "" });
+      state.drivers = null; $("#drv-scan").click(); loadDrivers();
+      return;
+    }
     const ok = r.items.filter((i) => i.code === 2 || i.code === 3).length;
     showResult("Actualizar drivers", {
       level: ok === r.items.length ? "ok" : ok ? "warn" : "bad",
@@ -910,11 +926,15 @@ async function loadBios() {
   }
   const b = state.bios, amd = /amd/i.test(b.cpu || "");
   const ram = b.ram || [];
-  const rated = ram.length && ram.every((m) => m.rated) ? Math.min(...ram.map((m) => m.rated)) : null;
   const conf = ram.length ? Math.min(...ram.map((m) => m.configured || m.jedec)) : 0;
-  const xmpOn = rated ? conf >= rated - 100 : null;
+  // Velocidad de fábrica: la del modelo (basta un módulo reconocido); si no, la que declara el propio módulo cuando es mayor que la actual.
+  const known = ram.map((m) => m.rated).filter(Boolean), spd = Math.max(0, ...ram.map((m) => m.jedec || 0));
+  const rated = known.length ? Math.min(...known) : spd > conf + 100 ? spd : null;
+  // Sin modelo reconocido: por encima del máximo estándar (DDR4-3200, DDR5-5600) solo se llega con XMP/EXPO.
+  const overStd = conf > (ram[0]?.ddr === "DDR5" ? 5600 : ram[0]?.ddr === "DDR4" ? 3200 : 99999);
+  const xmpOn = rated && conf > 0 ? conf >= rated - 100 : overStd ? true : null;
   const profile = amd && ram[0]?.ddr === "DDR5" ? "EXPO" : "XMP";
-  const gain = rated && !xmpOn ? Math.round((rated / conf - 1) * 100) : 0;
+  const gain = rated && conf > 0 && !xmpOn ? Math.round((rated / conf - 1) * 100) : 0;
   const card = (ok, title, value, desc, icn) => `
     <div class="card bios-card ${ok === true ? "good" : ok === false ? "warn" : ""}">
       <div class="row between"><div class="row gap">${icon(icn)}<h3 style="margin:0">${title}</h3></div><span class="tag">${ok === true ? "Activado" : ok === false ? "Desactivado" : "Sin datos"}</span></div>
@@ -922,7 +942,8 @@ async function loadBios() {
   $("#bios-status").innerHTML = [
     card(xmpOn, `Perfil ${profile} de la RAM`, rated ? `${conf} <small>de ${rated} MT/s</small>` : `${conf} <small>MT/s</small>`,
       xmpOn === false ? `Tu RAM está a velocidad básica: actívalo para ganar un ${gain}% de ancho de banda (más FPS mínimos en juegos que dependen de CPU).`
-        : xmpOn ? "Tu memoria ya funciona a la velocidad para la que se fabricó." : "Tus módulos no indican su velocidad en el modelo: mira la etiqueta de la RAM.", "ram"),
+        : xmpOn ? (rated ? "Tu memoria ya funciona a la velocidad para la que se fabricó." : "Funciona por encima de la velocidad estándar: el perfil está activo.")
+        : ram.length ? `No pudimos leer para qué velocidad se fabricó tu RAM. Mira la etiqueta del módulo: si dice más de ${conf} MT/s, activa ${profile} en la BIOS.` : "Windows no informa de los módulos de RAM en este PC.", "ram"),
     card(b.tpm === 2 ? true : b.tpm ? false : false, "TPM 2.0", b.tpm === 2 ? "TPM 2.0" : b.tpm === 1 ? "TPM 1.2" : "No detectado",
       "Lo exigen Windows 11 y antitrampas como Riot Vanguard (Valorant), FACEIT y Call of Duty.", "lock"),
     card(b.secure_boot, "Secure Boot", b.secure_boot ? "Activo" : b.firmware === "UEFI" ? "Inactivo" : "Modo BIOS antiguo",
@@ -940,7 +961,7 @@ async function loadBios() {
     <div class="tr th bios-row"><span>Componente</span><span>Modelo</span><span>Detalle</span></div>
     <div class="tr bios-row"><span class="mut">Placa base</span><span class="nm">${esc(b.board_maker || "?")} ${esc(b.board || "")}</span><span class="mut">BIOS ${esc(b.bios || "?")} · ${esc(b.bios_date || "")} · ${esc(b.firmware)}</span></div>
     <div class="tr bios-row"><span class="mut">Procesador</span><span class="nm">${esc(b.cpu || "?")}</span><span class="mut">TPM ${amd ? "AMD fTPM" : "Intel PTT"}</span></div>
-    ${ram.map((m) => `<div class="tr bios-row"><span class="mut">RAM ${esc(m.slot)}</span><span class="nm">${esc(m.maker)} ${esc(m.part)}</span><span class="mut">${m.gb} GB ${esc(m.ddr)} · funciona a ${m.configured} MT/s${m.rated ? ` · fabricada para ${m.rated} MT/s` : ""}</span></div>`).join("")}
+    ${ram.map((m) => `<div class="tr bios-row"><span class="mut">RAM ${esc(m.slot)}</span><span class="nm">${esc(m.maker)} ${esc(m.part)}</span><span class="mut">${m.gb} GB ${esc(m.ddr)} ${m.configured ? ` · funciona a ${m.configured} MT/s` : ""}${m.rated ? ` · fabricada para ${m.rated} MT/s` : ""}</span></div>`).join("")}
   </div>`;
 
   const g = BIOS_GUIDE[boardKey(b.board_maker)];
@@ -1010,7 +1031,9 @@ async function loadApplied() {
     <button class="btn sm" data-revert="${t.id}">Revertir</button></div>`).join("")
     : '<div class="card muted">Todavía no has aplicado ningún ajuste con Optimaizer.</div>';
   $$("[data-revert]").forEach((b) => b.addEventListener("click", async () => {
-    const r = await invoke("revert_tweak", { id: b.dataset.revert });
+    if (b.disabled) return;
+    b.disabled = true;
+    const r = await invoke("revert_tweak", { id: b.dataset.revert }).catch((e) => ({ ok: false, message: String(e) }));
     if (r.ok && r.restart_explorer) await invoke("restart_explorer");
     toast(r.message, !r.ok);
     await refreshStatus();
@@ -1019,11 +1042,16 @@ async function loadApplied() {
   }));
 }
 $("#revert-all").addEventListener("click", async () => {
+  const btn = $("#revert-all");
+  if (btn.disabled) return;
   const ids = await invoke("applied_tweaks");
   if (!ids.length) return toast("No hay nada que revertir");
   if (!(await ask("Revertir todo", `Se restaurarán ${ids.length} ajustes a su valor original.`, "Revertir todo", true))) return;
+  btn.disabled = true;
   let fails = 0, explorer = false;
-  for (const id of ids) { const r = await invoke("revert_tweak", { id }); if (!r.ok) fails++; explorer ||= r.restart_explorer; }
+  try {
+    for (const id of ids) { const r = await invoke("revert_tweak", { id }).catch(() => ({ ok: false })); if (!r.ok) fails++; explorer ||= r.ok && r.restart_explorer; }
+  } finally { btn.disabled = false; }
   if (explorer) await invoke("restart_explorer");
   toast(fails ? `${fails} ajustes no se pudieron revertir` : "Todo restaurado. Reinicia para completar.", !!fails);
   await refreshStatus();
@@ -1047,6 +1075,11 @@ async function checkForUpdate(manual = false) {
   renderFoot();
   if (!u) { if (manual) toast("Ya tienes la última versión de Optimaizer."); return; }
   if (state.gameActive && !manual) return; // nunca interrumpir una partida
+  // Nunca cerrar la app en mitad de una medición, un perfil, un driver o una herramienta: se reintenta en 2 minutos.
+  if (!manual && (state.busy || state.benchRunning || document.querySelector(".modal-bg") || document.querySelector(".loader"))) {
+    if (!state.updRetry) state.updRetry = setTimeout(() => { state.updRetry = null; checkForUpdate(false); }, 120000);
+    return;
+  }
   showUpdate(u, manual);
 }
 
@@ -1157,9 +1190,9 @@ function renderBench() {
   if (!el) return;
   const st = state.bench;
   if (!st) { el.innerHTML = `<div class="muted">No se pudo leer la prueba de rendimiento.</div>`; return; }
-  const b = st.before, a = st.after;
+  const [b, a] = benchPair(st.before, st.after);
   if (!b) {
-    el.innerHTML = `<div class="bench-top"><div class="txt">Mide tu PC <b>antes</b> de optimizar y otra vez <b>después</b>: verás con números qué ha mejorado de verdad, FPS incluidos. Tarda unos 30 segundos.</div>
+    el.innerHTML = `<div class="bench-top"><div class="txt">Mide tu PC <b>antes</b> de optimizar y otra vez <b>después</b>: verás con números qué ha mejorado de verdad, FPS incluidos. Tarda unos 35 segundos.</div>
       <div class="acts"><button class="btn primary" data-bench="before">${icon("gauge")} Medir el antes</button></div></div>`;
   } else {
     const idx = a ? benchIndex(b, a) : null;
@@ -1201,7 +1234,9 @@ function renderBench() {
   }));
 }
 
-const FPS_SECS = 10, FPS_WARM = 3, FPS_MS = (FPS_SECS + FPS_WARM) * 1000;
+// v2: los fotogramas se agrupan en tandas y se toma la mediana de 3 pasadas (v1 esperaba a la GPU en cada
+// fotograma: en gráficas rápidas medía más la espera que el dibujo y variaba mucho entre pasadas).
+const FPS_VER = 2, FPS_WARM = 3, FPS_SEG = 4, FPS_RUNS = 3, FPS_MS = (FPS_WARM + FPS_SEG * FPS_RUNS) * 1000;
 const BENCH_STEPS = [[0, "Prueba de render · FPS"], ...[[0, "Leyendo el estado de Windows"], [2500, "Midiendo la carga en reposo"], [5500, "Midiendo cortes del procesador"], [11800, "Midiendo el procesador"], [15500, "Midiendo la memoria"]].map(([t, n]) => [t + FPS_MS, n])];
 
 const FPS_VS = "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
@@ -1225,8 +1260,11 @@ if(t<50.){vec3 p=ro+rd*t,n=nor(p);c=lit(p,n,rd);vec3 rr=reflect(rd,n);float t2=m
 if(t2<50.){vec3 p2=p+n*.02+rr*t2;c2=lit(p2,nor(p2),rr);}c=mix(c,c2,p.y<.01?.22:.4);c=mix(c,sky(rd),1.-exp(-.003*t*t));}
 gl_FragColor=vec4(pow(c,vec3(.4545)),1.);}`;
 
-/** Prueba de render: dibuja la escena a 1920×1080 sin límite de Hz. Cada fotograma espera a que la GPU termine
- *  (readPixels), así se mide lo que tarda de verdad. Devuelve FPS medios y del 1% de fotogramas más lentos. */
+/** Prueba de render: dibuja la escena a 1920×1080 sin límite de Hz. Tras 3 s de calentamiento hace 3 pasadas de 4 s
+ *  y se queda con la mediana (ni un pico de turbo ni un programa que se despierta a mitad cambian el resultado).
+ *  Las pasadas con la ventana oculta o tapada no cuentan: Windows frena su dibujo. Los fotogramas se dibujan
+ *  en tandas de ~8 ms y se espera a la GPU al final de cada tanda (readPixels): así se mide lo que tarda la GPU en
+ *  dibujar y no la comunicación con ella. Devuelve FPS medios y del 1% de fotogramas más lentos. */
 async function fpsTest(canvas, onTick) {
   canvas.width = 1920; canvas.height = 1080;
   const gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, powerPreference: "high-performance" });
@@ -1242,31 +1280,72 @@ async function fpsTest(canvas, onTick) {
   gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   gl.viewport(0, 0, 1920, 1080);
   gl.uniform2f(gl.getUniformLocation(pr, "R"), 1920, 1080);
-  const uT = gl.getUniformLocation(pr, "T"), px = new Uint8Array(4), times = [];
-  const t0 = performance.now();
-  let hudAt = t0, hudFrames = 0;
+  const uT = gl.getUniformLocation(pr, "T"), px = new Uint8Array(4);
+  const warm = [], segs = Array.from({ length: FPS_RUNS }, () => ({ frames: 0, ms: 0, times: [], hidden: false }));
+  const t0 = performance.now(), mStart = t0 + FPS_WARM * 1000;
+  let batch = 1, hudAt = t0, hudFrames = 0;
   for (;;) {
     // Bloques de ~40 ms: entre bloque y bloque la ventana se pinta y se ve la escena.
     let last = performance.now();
     const end = last + 40;
     while (last < end) {
-      gl.uniform1f(uT, (last - t0) / 1000); // la escena avanza con el reloj: misma ruta para todos los PCs
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      for (let i = 0; i < batch; i++) {
+        gl.uniform1f(uT, (last - t0) / 1000 + i * 0.002); // la escena avanza con el reloj: misma ruta para todos los PCs
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      const now = performance.now();
-      if (now - t0 > FPS_WARM * 1000) times.push(now - last);
-      last = now; hudFrames++;
+      const now = performance.now(), dt = now - last;
+      if (last >= mStart) {
+        const sg = segs[Math.min(FPS_RUNS - 1, Math.floor((last - mStart) / (FPS_SEG * 1000)))];
+        sg.frames += batch; sg.ms += dt; sg.times.push(dt / batch);
+        if (document.visibilityState !== "visible") sg.hidden = true;
+      } else if (batch === 1) warm.push(dt);
+      last = now; hudFrames += batch;
     }
     if (gl.isContextLost()) return null;
+    // Al final del calentamiento: tandas de ~8 ms según lo que tarda un fotograma en esta GPU.
+    if (batch === 1 && last >= mStart - 1000 && warm.length >= 10) {
+      const med = [...warm].sort((x, y) => x - y)[warm.length >> 1];
+      batch = Math.max(1, Math.min(16, Math.round(8 / med)));
+    }
     if (last - hudAt > 400) { onTick?.(hudFrames * 1000 / (last - hudAt)); hudAt = last; hudFrames = 0; }
     if (last - t0 > FPS_MS) break;
     await new Promise((r) => setTimeout(r, 0));
   }
-  if (times.length < 20) return null;
-  const mean = times.reduce((a, b) => a + b, 0) / times.length;
-  const sorted = [...times].sort((a, b) => a - b);
-  const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
-  return { avg: Math.round(10000 / mean) / 10, low: Math.round(10000 / p99) / 10 };
+  const res = segs.filter((sg) => sg.times.length >= 10 && !sg.hidden).map((sg) => {
+    const sorted = [...sg.times].sort((x, y) => x - y);
+    const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+    return { avg: Math.round(10000 * sg.frames / sg.ms) / 10, low: Math.round(10000 / p99) / 10 };
+  });
+  if (!res.length) return segs.some((sg) => sg.hidden) ? { hidden: true } : null;
+  const mid = [...res].sort((x, y) => x.avg - y.avg)[(res.length - 1) >> 1];
+  return { ...mid, runs: res.map((r) => r.avg), ver: FPS_VER };
+}
+
+/** Espera a que el PC esté en reposo (CPU por debajo del 15% unos segundos) antes de medir: justo después de
+ *  arrancar Windows siguen cargando programas y eso bajaría el resultado. Se puede saltar con "Medir ya". */
+async function waitIdle(bg, maxMs) {
+  const box = bg.querySelector(".bench-wait");
+  let skip = false, calm = 0;
+  box.querySelector("button").addEventListener("click", () => { skip = true; });
+  const t0 = performance.now();
+  while (!skip && performance.now() - t0 < maxMs) {
+    let cpu = null;
+    try { cpu = (await invoke("live_stats")).cpu; } catch { return; }
+    calm = cpu != null && cpu < 15 ? calm + 1 : 0;
+    if (calm >= 5) break;
+    box.hidden = false;
+    box.querySelector("b").textContent = cpu != null ? `${fmtNum(cpu, 0)}%` : "—";
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  box.hidden = true;
+}
+
+/** Quita los FPS de la comparación si el antes y el después se midieron con versiones distintas de la prueba. */
+function benchPair(b, a) {
+  if (!b || !a || (b.fps_ver || 1) === (a.fps_ver || 1)) return [b, a];
+  const strip = (m) => ({ ...m, fps_avg: null, fps_low: null });
+  return [strip(b), strip(a)];
 }
 
 /** Mide el antes o el después con una ventana de progreso; al terminar envía el resultado si hay permiso. */
@@ -1276,11 +1355,13 @@ async function runBench(kind) {
   const bg = document.createElement("div");
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="card glow modal bench-run"><h3>Midiendo tu PC · ${kind === "before" ? "antes" : "después"}</h3>
-    <div class="body">No uses el PC mientras tanto: el ratón, juegos o descargas cambian el resultado. Tarda unos 30 segundos.</div>
+    <div class="body">No uses el PC mientras tanto: el ratón, juegos o descargas cambian el resultado. Tarda unos 35 segundos.</div>
+    <div class="bench-wait" hidden>Esperando a que el PC esté en reposo (CPU al <b>—</b>)… <button class="btn sm">Medir ya</button></div>
     <div class="fps-view"><canvas></canvas><div class="fps-hud"><b>—</b> FPS</div></div>
     <div class="meter"><div style="width:0%"></div></div>
     <ul class="steps">${BENCH_STEPS.map(([, t]) => `<li>${t}</li>`).join("")}</ul></div>`;
   document.body.appendChild(bg);
+  await waitIdle(bg, kind === "after" && state.bench?.after_due ? 180000 : 45000);
   const t0 = performance.now(), total = FPS_MS + 19000;
   const tick = setInterval(() => {
     const t = performance.now() - t0;
@@ -1291,15 +1372,19 @@ async function runBench(kind) {
   try {
     const hud = bg.querySelector(".fps-hud");
     let fps = null;
+    invoke("bench_focus", { on: true }).catch(() => {});
     try { fps = await fpsTest(bg.querySelector("canvas"), (f) => { hud.innerHTML = `<b>${fmtNum(f, 0)}</b> FPS`; }); } catch { fps = null; }
-    hud.innerHTML = fps ? `Media <b>${fmtNum(fps.avg, 0)}</b> FPS · 1% más bajos <b>${fmtNum(fps.low, 0)}</b>` : "Prueba de render no disponible en este PC";
+    invoke("bench_focus", { on: false }).catch(() => {});
+    hud.innerHTML = fps?.avg ? `Media <b>${fmtNum(fps.avg, 0)}</b> FPS · 1% más bajos <b>${fmtNum(fps.low, 0)}</b>`
+      : fps?.hidden ? "La ventana estuvo oculta: esta vez no se midieron los FPS" : "Prueba de render no disponible en este PC";
+    if (!fps?.avg) fps = null;
     hud.classList.add("done");
-    state.bench = await invoke("bench_run", { kind, fpsAvg: fps?.avg ?? null, fpsLow: fps?.low ?? null });
+    state.bench = await invoke("bench_run", { kind, fpsAvg: fps?.avg ?? null, fpsLow: fps?.low ?? null, fpsVer: fps ? FPS_VER : null });
     renderBench();
     if (state.bench.consent === true) invoke("bench_send", { kind, sys: state.sys }).catch(() => {});
     if (kind === "after" && state.bench.before && state.bench.after) {
-      const idx = benchIndex(state.bench.before, state.bench.after);
-      const B = state.bench.before, A = state.bench.after;
+      const [B, A] = benchPair(state.bench.before, state.bench.after);
+      const idx = benchIndex(B, A);
       const best = BENCH_ROWS.map(([k, name, , dir]) => [name, benchGain(k, dir, B[k], A[k]), benchDelta(B[k], A[k]), dir, k])
         .filter(([, g, dl, , k]) => g != null && dl != null && g > noiseOf(k)).sort((x, y) => y[1] - x[1]).slice(0, 4);
       const fpsDl = benchDelta(B.fps_avg, A.fps_avg);
@@ -1308,7 +1393,10 @@ async function runBench(kind) {
         level: idx >= 100 ? "ok" : "warn",
         summary: `${fpsTxt}Índice Optimaizer: 100 → ${fmtNum(idx, 0)} (${idx >= 100 ? "+" : ""}${fmtNum(idx - 100, 1)}%).`,
         rows: best.map(([n, , dl, dir]) => [n, `${fmtNum(Math.abs(dl) * 100, 0)}% ${dir === "low" ? "menos" : "más"}`]),
-        note: "Tienes el detalle completo en el Panel, en Antes y después.",
+        note: fpsDl != null && fpsDl < -noiseOf("fps_avg")
+          ? "Los FPS bajaron: suele pasar si al medir había programas cargando o descargando. Vuelve a medir el después desde el Panel con el PC en reposo; si siguen bajando, revierte los ajustes desde Respaldo."
+          : B.fps_avg == null && state.bench.before.fps_avg != null ? "La prueba de FPS mejoró en esta versión: pulsa Empezar de cero en el Panel para comparar los FPS."
+          : "Tienes el detalle completo en el Panel, en Antes y después.",
       });
     } else {
       toast(kind === "before" ? "Listo: ya tenemos tu antes. Optimiza y luego mide el después." : "Medición guardada.");
@@ -1337,7 +1425,7 @@ function benchWelcome() {
     <div class="body">Antes de cambiar nada, medimos cómo está tu PC ahora. Cuando lo optimices lo volveremos a medir para que veas la diferencia real, con números.</div>
     <label class="consent"><input type="checkbox" id="consent-share" /><div><b>Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports</b>
       <span>Solo se envía tu hardware (CPU, GPU, RAM, Windows) y las mediciones, para demostrar que los ajustes funcionan. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.</span></div></label>
-    <div class="acts"><button class="btn ghost" data-a="0">Más tarde</button><button class="btn primary" data-a="1">${icon("gauge")} Medir ahora (~30 s)</button></div></div>`;
+    <div class="acts"><button class="btn ghost" data-a="0">Más tarde</button><button class="btn primary" data-a="1">${icon("gauge")} Medir ahora (~35 s)</button></div></div>`;
   document.body.appendChild(bg);
   bg.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]");
@@ -1417,7 +1505,7 @@ async function mockInvoke(cmd, args) {
     bench_run: async () => {
       await new Promise((r) => setTimeout(r, 3000));
       const r = { at: Date.now() / 1000, version: "0.2.5", applied: 0, cpu_single: 881, cpu_multi: 8720, mem_bw: 49.8, mem_lat: 72, stall_p99: 38, stall_max: 410, stalls_s: 6.2, idle_cpu: 4.1, ram_used: 7.9, processes: 236, services: 141, startup: 11, boot_s: 31.4, power_plan: "Equilibrado" };
-      r.fps_avg = args.fpsAvg; r.fps_low = args.fpsLow;
+      r.fps_avg = args.fpsAvg; r.fps_low = args.fpsLow; r.fps_ver = args.fpsVer;
       MOCK_BENCH.after_due = false; MOCK_BENCH.waiting_reboot = false;
       if (args.kind === "before") { MOCK_BENCH.before = r; MOCK_BENCH.after = null; }
       else MOCK_BENCH.after = { ...r, applied: 24, stall_p99: 17, stalls_s: 1.1, idle_cpu: 1.3, ram_used: 6.4, processes: 188, services: 118, startup: 4, boot_s: 19.8, cpu_single: 889, cpu_multi: 8870, power_plan: "Alto rendimiento" };
@@ -1434,7 +1522,8 @@ async function mockInvoke(cmd, args) {
     clean_junk: (a) => a.ids.map((id) => ({ id, freed: 300e6, remaining: id === "browsers" ? 120e6 : 0, note: id === "browsers" ? "Chrome está abierto y usa estos archivos. Ciérralo y vuelve a limpiar." : "" })),
     list_startup: () => [{ id: "a|Discord", name: "Discord", command: "C:\\Users\\demo\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe", source: "Registro", scope: "Usuario", enabled: true }],
     memory_status: () => ({ total: 17179869184, avail: 8e9, load: 54 }),
-    live_stats: () => ({ cpu: 10 + Math.random() * 30, ram: 52 + Math.random() * 4 }),
+    bench_focus: () => {},
+    live_stats: () => ({ cpu: 3 + Math.random() * 9, ram: 52 + Math.random() * 4 }),
     list_game_processes: () => [{ Id: 1234, ProcessName: "cs2", MainWindowTitle: "Counter-Strike 2", Path: "C:\\Games\\cs2.exe", MemMB: 2900, Priority: "Normal" }],
     list_persistent_priorities: () => [],
     list_gpu_preferences: () => [],

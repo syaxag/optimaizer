@@ -32,7 +32,8 @@ pub fn list_installed() -> Value {
 
 /// Ejecuta un script de PowerShell sin ventana y con límite de tiempo (Windows Update puede tardar).
 fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
-    let full = format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; {script}");
+    // Stop: si Windows Update falla (sin internet…), el script termina con error en vez de decir "todo al día".
+    let full = format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; {script}");
     let wide: Vec<u8> = full.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let b64 = base64_encode(&wide);
     let mut child = Command::new("powershell.exe")
@@ -42,21 +43,25 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         .creation_flags(0x0800_0000)
         .spawn()
         .map_err(|e| format!("No se pudo iniciar PowerShell: {e}"))?;
+    // Se leen las salidas mientras corre: si se llenara el búfer, PowerShell se quedaría bloqueado hasta el límite de tiempo.
+    let mut so = child.stdout.take().ok_or("Sin salida de PowerShell")?;
+    let mut se = child.stderr.take().ok_or("Sin salida de PowerShell")?;
+    let t_out = std::thread::spawn(move || { let mut b = vec![]; let _ = std::io::Read::read_to_end(&mut so, &mut b); b });
+    let t_err = std::thread::spawn(move || { let mut b = vec![]; let _ = std::io::Read::read_to_end(&mut se, &mut b); b });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(mins * 60);
-    loop {
-        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
-            break;
+    let status = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            break st;
         }
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
             return Err(format!("Windows Update no respondió en {mins} minutos. Inténtalo más tarde."));
         }
         std::thread::sleep(std::time::Duration::from_millis(400));
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let text = win::decode_console(&out.stdout);
-    if !out.status.success() {
-        let err = win::decode_console(&out.stderr);
+    };
+    let text = win::decode_console(&t_out.join().unwrap_or_default());
+    if !status.success() {
+        let err = win::decode_console(&t_err.join().unwrap_or_default());
         return Err(ps::last_lines(if err.trim().is_empty() { &text } else { &err }, 2));
     }
     Ok(text.trim().to_string())
@@ -115,7 +120,7 @@ pub fn install_updates(ids: &[String]) -> Result<Value, String> {
             "$want=@({}); {SEARCH}
 $col=New-Object -ComObject Microsoft.Update.UpdateColl
 foreach($u in $res.Updates) {{ if($want -contains $u.Identity.UpdateID) {{ if(-not $u.EulaAccepted) {{ $u.AcceptEula() }}; [void]$col.Add($u) }} }}
-if($col.Count -eq 0) {{ ConvertTo-Json @() ; exit }}
+if($col.Count -eq 0) {{ [pscustomobject]@{{ reboot=$false; items=@() }} | ConvertTo-Json -Compress; exit }}
 $d=$s.CreateUpdateDownloader(); $d.Updates=$col; [void]$d.Download()
 $i=$s.CreateUpdateInstaller(); $i.Updates=$col; $ir=$i.Install()
 $o=@(); for($k=0; $k -lt $col.Count; $k++) {{ $o+=[pscustomobject]@{{ id=$col.Item($k).Identity.UpdateID; title=$col.Item($k).Title; code=[int]$ir.GetUpdateResult($k).ResultCode }} }}
