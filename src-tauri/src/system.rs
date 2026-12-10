@@ -35,7 +35,8 @@ if (-not $o.user.Trim()) { try { $o.user=[string](Get-LocalUser -Name $env:USERN
 if (-not $o.user.Trim()) { $o.user=$env:USERNAME }
 $d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1)
 $o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)
-try { $n=(Get-Partition -DriveLetter $env:SystemDrive.Substring(0,1)).DiskNumber; $o.disk_type=[string](Get-PhysicalDisk | Where-Object DeviceId -eq "$n").MediaType } catch { $o.disk_type='' }
+# Consultas CIM directas: los cmdlets Get-Partition / Get-PhysicalDisk / Get-NetAdapter tardan segundos en cargar al abrir.
+try { $st='root/Microsoft/Windows/Storage'; $n=(Get-CimInstance -Namespace $st -ClassName MSFT_Partition -Filter "DriveLetter='$($env:SystemDrive.Substring(0,1))'" -EA Stop | Select-Object -First 1).DiskNumber; $mt=[string](Get-CimInstance -Namespace $st -ClassName MSFT_PhysicalDisk -Filter "DeviceId='$n'" -EA Stop | Select-Object -First 1).MediaType; $o.disk_type=switch ($mt) { '3' {'HDD'} '4' {'SSD'} '5' {'SCM'} '0' {'Unspecified'} default {$mt} } } catch { $o.disk_type='' }
 try { $dg=Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -EA Stop; $o.hvci_running=[bool]($dg.SecurityServicesRunning -contains 2); $o.vbs_status=[int]$dg.VirtualizationBasedSecurityStatus; $o.mbec=[bool]($dg.AvailableSecurityProperties -contains 7) } catch { $o.hvci_running=$null; $o.vbs_status=$null; $o.mbec=$null }
 $o.hags=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -EA SilentlyContinue).HwSchMode
 $gm=(Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -EA SilentlyContinue).AutoGameModeEnabled
@@ -43,7 +44,7 @@ $o.game_mode= if ($null -eq $gm) { 1 } else { [int]$gm }
 $dvr=(Get-ItemProperty 'HKCU:\System\GameConfigStore' -EA SilentlyContinue).GameDVR_Enabled
 $o.game_dvr= if ($null -eq $dvr) { 1 } else { [int]$dvr }
 # Para las reglas de «En tu PC»: solo lectura, y nada de esto se comparte (bench.rs elige sus campos uno a uno).
-$o.wired_nic=[bool](Get-NetAdapter -Physical -EA SilentlyContinue | Where-Object { $_.PhysicalMediaType -eq '802.3' })
+$o.wired_nic=[bool](Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetAdapter -Filter "ConnectorPresent=TRUE AND NdisPhysicalMedium=14" -EA SilentlyContinue)
 $o.printers=@(Get-CimInstance Win32_Printer -EA SilentlyContinue | Where-Object { $_.Name -notmatch 'Microsoft|OneNote|Fax|PDF|XPS|AnyDesk|Send To' } | ForEach-Object { $_.Name })
 $o.xbox_app=Test-Path "$env:LOCALAPPDATA\Packages\Microsoft.GamingApp_8wekyb3d8bbwe"
 $o.vanguard=[bool](Get-Service vgc -EA SilentlyContinue)

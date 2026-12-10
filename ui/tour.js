@@ -60,8 +60,9 @@ function tourOffer() {
   });
 }
 
-/** Recorrido sobre la interfaz real: oscurece el resto, ilumina una parte y la explica. `only`: un solo paso (botón «?»). */
-function tourStart(only) {
+/** Recorrido sobre la interfaz real: oscurece el resto, ilumina una parte y la explica. `only`: un solo paso (botón «?»).
+ *  `forced`: la primera vez que se abre Optimaizer el recorrido es obligatorio (sin «Saltar» ni Esc); `onEnd` se llama al terminar. */
+function tourStart(only, { forced = false, onEnd } = {}) {
   document.querySelector(".tour")?.remove();
   const steps = only ? [{ view: only, ...HELP[only] }]
     : [...Object.entries(HELP).filter(([, h]) => h.tour).map(([view, h]) => ({ view, ...h })), { view: null, ...TOUR_END }];
@@ -110,7 +111,7 @@ function tourStart(only) {
     card.querySelector("p").textContent = s.text;
     root.querySelector('[data-t="back"]').hidden = only || i === 0;
     root.querySelector('[data-t="skip"]').textContent = only ? "" : T("Saltar");
-    root.querySelector('[data-t="skip"]').hidden = !!only || i === steps.length - 1;
+    root.querySelector('[data-t="skip"]').hidden = !!only || forced || i === steps.length - 1;
     root.querySelector('[data-t="next"]').textContent = only ? T("Entendido") : i === steps.length - 1 ? T("Terminar") : T("Siguiente");
     requestAnimationFrame(() => { place(); card.classList.add("in"); root.querySelector('[data-t="next"]').focus(); });
   };
@@ -123,6 +124,7 @@ function tourStart(only) {
       tourMark(how);
       if (how === "skipped") toast(T("Recorrido saltado. Puedes repetirlo desde «Acerca de»."));
     }
+    onEnd?.();
   };
   const move = (d) => {
     if (i + d >= steps.length) return close("done");
@@ -131,7 +133,7 @@ function tourStart(only) {
     show();
   };
   const key = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); close(only ? "done" : "skipped"); }
+    if (e.key === "Escape") { e.preventDefault(); if (!forced) close(only ? "done" : "skipped"); }
     else if (e.key === "ArrowRight") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
   };
@@ -140,7 +142,7 @@ function tourStart(only) {
     if (!b) return;
     if (b.dataset.t === "next") move(1);
     else if (b.dataset.t === "back") move(-1);
-    else close("skipped");
+    else if (!forced) close("skipped");
   });
   addEventListener("resize", place);
   addEventListener("keydown", key, true);
@@ -163,6 +165,11 @@ for (const view of Object.keys(HELP)) {
   h1.append(b);
 }
 $("#tour-again")?.addEventListener("click", () => tourStart());
+
+/** Primera vez en este PC (nunca vio el recorrido ni respondió a la bienvenida): el recorrido sale solo y entero. */
+function tourFirstRun() {
+  return !tourSeen() && state.bench?.consent == null;
+}
 
 // ───────────────────────── términos explicados al pasar el ratón ─────────────────────────
 const TERMS = [

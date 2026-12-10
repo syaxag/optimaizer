@@ -27,6 +27,7 @@ pub fn app_version(app: AppHandle) -> Value {
 
 #[tauri::command]
 pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result<Option<Value>, String> {
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))] // solo se reasigna en compilaciones de desarrollo
     let mut builder = app.updater_builder();
     // Solo en compilaciones de desarrollo: permite probar el flujo contra la release publicada.
     #[cfg(debug_assertions)]

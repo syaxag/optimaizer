@@ -10,11 +10,26 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const icon = (id) => `<svg class="i"><use href="#i-${id}" /></svg>`;
 const loading = (msg) => `<div class="card loading-card"><span class="loader"></span>${msg}</div>`;
 /** Marca los hijos de un contenedor para que entren escalonados. */
-// «Reducir animaciones»: el interruptor de Acerca de o el ajuste de Windows.
-const MOTION_KEY = "optimaizer.motion";
-try { if (localStorage.getItem(MOTION_KEY) === "reduce") document.documentElement.classList.add("reduce"); } catch {}
+// «Reducir animaciones»: el interruptor de Acerca de o, si no lo has tocado, el ajuste de Windows.
+// Excepción: si las animaciones de Windows las apagó Optimaizer («Efectos visuales en modo rendimiento»), la app
+// sigue animada: ese ajuste busca rendimiento en Windows, no quitar el movimiento de Optimaizer (dejaba el logo quieto).
+const MOTION_KEY = "optimaizer.motion", FX_OWN_KEY = "optimaizer.fxOwn";
+function motionPref() {
+  try {
+    const v = localStorage.getItem(MOTION_KEY);
+    if (v) return v === "reduce";
+    return matchMedia("(prefers-reduced-motion: reduce)").matches && localStorage.getItem(FX_OWN_KEY) !== "1";
+  } catch { return false; }
+}
+document.documentElement.classList.toggle("reduce", motionPref());
 function motionOK() {
-  return !document.documentElement.classList.contains("reduce") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return !document.documentElement.classList.contains("reduce");
+}
+/** Recuerda si el ajuste de efectos visuales de Optimaizer está puesto, para decidir el movimiento desde el arranque. */
+function syncMotion(status) {
+  try { localStorage.setItem(FX_OWN_KEY, status?.visual_fx?.state === "on" ? "1" : "0"); } catch {}
+  document.documentElement.classList.toggle("reduce", motionPref());
+  if ($("#reduce-motion")) $("#reduce-motion").checked = !motionOK();
 }
 /** Barra de progreso: se escala en vez de cambiar de anchura. */
 function setBar(el, pct) {
@@ -486,6 +501,7 @@ async function toggleTweak(inp) {
 
 async function refreshStatus(wait = false) {
   state.status = await invoke("get_tweak_status");
+  syncMotion(state.status);
   // El diagnóstico del Panel (plan de energía, HAGS, VBS…) también cambia al aplicar o revertir.
   const p = invoke("get_system_info").then((s) => { state.sys = s; renderPanel(); renderScore(); }).catch(() => {});
   if (wait) await p;
@@ -1864,9 +1880,16 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   // Textos del backend y catálogo en el idioma elegido. Nunca debe bloquear el arranque: como mucho 2 s.
   await Promise.race([invoke("set_lang", { lang: LANG }).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   state.catalog = await invoke("get_catalog");
-  const [sys, status] = await Promise.all([invoke("get_system_info"), invoke("get_tweak_status")]);
+  splashStep(15);
+  // Las dos lecturas van en paralelo; la barra avanza con cada una que termina.
+  const [sys, status] = await Promise.all([
+    invoke("get_system_info").then((v) => { splashStep(45, T("Revisando tus ajustes de Windows…")); return v; }),
+    invoke("get_tweak_status").then((v) => { splashStep(45, T("Leyendo tu equipo…")); return v; }),
+  ]);
+  splashStep(100, T("Listo"));
   state.sys = sys;
   state.status = status;
+  syncMotion(status);
   renderPanel();
   renderProfiles();
   renderScore();
@@ -1884,7 +1907,9 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   loadFpsGame();
   // Abierto al iniciar sesión (solo el icono junto al reloj): bienvenida, análisis y actualización esperan a que abras la ventana.
   const startTasks = () => {
-    setTimeout(benchOnStart, 2600);
+    // Quien acaba de descargar Optimaizer ve primero el recorrido (obligatorio) y después la bienvenida para medir.
+    if (tourFirstRun()) setTimeout(() => tourStart(undefined, { forced: true, onEnd: () => setTimeout(benchOnStart, 500) }), 1200);
+    else setTimeout(benchOnStart, 2600);
     scan().catch(() => {}); // calcula la basura en segundo plano para el panel
     setTimeout(() => checkForUpdate(false), 3000);
   };
@@ -1910,6 +1935,28 @@ function renderFoot() {
 }
 
 const SPLASH_T0 = performance.now();
+/** Barra de arranque con avance real: cada paso suma su parte y, mientras se espera, sigue avanzando despacio hacia el siguiente. */
+let splashPct = 0, splashCap = 12;
+function splashStep(add, msg) {
+  splashCap = Math.min(100, (add === 100 ? 100 : splashCap + add));
+  if (add === 100) splashPct = 100;
+  if (msg && $("#splash-msg")) $("#splash-msg").textContent = msg;
+  splashPaint();
+}
+function splashPaint() {
+  const f = $("#splash-fill");
+  if (f) f.style.transform = `scaleX(${splashPct / 100})`;
+}
+const splashTick = setInterval(() => {
+  if (!$("#splash")) return clearInterval(splashTick);
+  // Se acerca al tope del paso actual sin llegar nunca: la barra no se queda quieta, pero tampoco miente.
+  if (splashPct < splashCap - 1) splashPct += Math.max(0.05, (splashCap - 1 - splashPct) * 0.05);
+  splashPaint();
+  const secs = (performance.now() - SPLASH_T0) / 1000;
+  if (secs > 20 && !$("#splash-slow")) {
+    $("#splash-msg")?.insertAdjacentHTML("afterend", `<div class="splash-msg" id="splash-slow">${T("Windows está respondiendo despacio: esto puede tardar un poco más la primera vez.")}</div>`);
+  }
+}, 120);
 function hideSplash() {
   // La animación del logo dura ~2 s: se deja terminar aunque el análisis acabe antes.
   const wait = Math.max(350, 2300 - (performance.now() - SPLASH_T0));
@@ -1917,7 +1964,7 @@ function hideSplash() {
   // Tras el fundido se quita del todo: sus animaciones en bucle no deben seguir corriendo ocultas.
   setTimeout(() => $("#splash")?.remove(), wait + 800);
 }
-setTimeout(() => { if ($("#splash-msg")) $("#splash-msg").textContent = T("Leyendo tu configuración de Windows…"); }, 1800);
+setTimeout(() => { if ($("#splash-msg") && splashCap < 50) $("#splash-msg").textContent = T("Leyendo tu configuración de Windows…"); }, 1800);
 
 // ───────────────────────── datos de ejemplo (solo vista previa en navegador) ─────────────────────────
 const MOCK_BENCH = { consent: undefined, before: null, after: null, after_due: false, waiting_reboot: false };

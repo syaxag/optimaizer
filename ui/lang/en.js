@@ -717,6 +717,9 @@ Object.assign(I18N.en, {
   "Versión…": "Version…",
   "Administrador · todo listo": "Administrator · all set",
   "Modo limitado (sin admin)": "Limited mode (no admin)",
+  "Revisando tus ajustes de Windows…": "Checking your Windows settings…",
+  "Leyendo tu equipo…": "Reading your hardware…",
+  "Windows está respondiendo despacio: esto puede tardar un poco más la primera vez.": "Windows is responding slowly: the first time can take a little longer.",
   "Leyendo tu configuración de Windows…": "Reading your Windows settings…",
   // ── fit.js: «En tu PC» ──
   "Te conviene": "Worth it",
