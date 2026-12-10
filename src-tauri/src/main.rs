@@ -349,7 +349,8 @@ async fn kill_process(pid: u32) -> Result<(), String> {
 async fn relaunch_admin(app: tauri::AppHandle) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = exe.to_string_lossy().replace('\'', "''");
-    let script = format!("Start-Process -FilePath '{path}' -Verb RunAs -ErrorAction Stop");
+    // --after-pid: la copia nueva espera a que se cierre esta; si no, la «una sola copia» la cerraría al arrancar.
+    let script = format!("Start-Process -FilePath '{path}' -ArgumentList '--after-pid','{}' -Verb RunAs -ErrorAction Stop", std::process::id());
     bg(move || ps::run(&script)).await?.map_err(|_| tr!("Windows no dio permisos de administrador", "Windows didn't grant Administrator rights").to_string())?;
     if game::is_active() {
         game::stop();
@@ -529,6 +530,16 @@ fn reboot_now() -> Result<(), String> {
 }
 
 fn main() {
+    // Abierta desde «Abrir como administrador»: espera (hasta 10 s) a que se cierre la copia anterior.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pid) = args.iter().position(|a| a == "--after-pid").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<u32>().ok()) {
+        for _ in 0..100 {
+            if !win::process_alive(pid) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     tauri::Builder::default()
         // Una sola copia abierta: si ya está junto al reloj y la abres otra vez, se muestra la ventana
         // (dos copias vigilarían los juegos a la vez).

@@ -40,8 +40,12 @@ function setBar(el, pct) {
   if (el) el.style.transform = `scaleX(${Math.max(0, Math.min(100, pct)) / 100})`;
 }
 function stagger(el) {
-  el.classList.add("stagger");
+  // Una sola vez por lista: al volver a la pestaña o refrescar los datos ya no se repite (se veía como varias animaciones seguidas).
+  if (!el || el.dataset.staggered) return;
+  el.dataset.staggered = "1";
   [...el.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 14)));
+  el.classList.add("stagger");
+  setTimeout(() => el.classList.remove("stagger"), 1200);
 }
 const CAT_ICON = { juegos: "pad", energia: "bolt", rendimiento: "gauge", privacidad: "eye", servicios: "cog", red: "wifi", seguridad: "shield", estabilidad: "check", interfaz: "palette" };
 const TOOL_ICON = { trim: "disk", component_cleanup: "layers", sfc: "check", dism: "wrench", net_reset: "wifi", store_reset: "bag", restore_ui: "undo",
@@ -53,6 +57,19 @@ const PARTNER = {
   instagram: "https://www.instagram.com/rycerz_esports/",
   discord: "https://discord.gg/NHBNk6B5Q",
 };
+/** Apoyo voluntario: rellena los enlaces y aparece la tarjeta «Apoya Optimaizer» en Acerca de. */
+const SUPPORT = {
+  paypal: "",   // p. ej. https://www.paypal.com/paypalme/usuario
+  coffee: "https://buymeacoffee.com/syax_ag",
+};
+function renderSupport() {
+  const links = [];
+  if (SUPPORT.coffee) links.push(`<button class="btn primary sm" data-url="${esc(SUPPORT.coffee)}">${icon("coffee")} ${T("Invítame un café")}</button>`);
+  if (SUPPORT.paypal) links.push(`<button class="btn sm" data-url="${esc(SUPPORT.paypal)}">${icon("heart")} PayPal</button>`);
+  $("#support-links").innerHTML = links.join("");
+  $("#support-card").hidden = !links.length;
+}
+renderSupport();
 const warnIcon = icon("warn");
 const fmtBytes = (b) => {
   if (!b) return "0 MB";
@@ -107,12 +124,18 @@ function ask(title, body, okLabel = T("Continuar"), danger = false, cancelLabel 
     bg.innerHTML = `<div class="card glow modal"><h3>${esc(title)}</h3><div class="body">${esc(body)}</div>
       <div class="acts"><button class="btn ghost" data-a="0">${esc(cancelLabel)}</button><button class="btn ${danger ? "danger" : "primary"}" data-a="1">${esc(okLabel)}</button></div></div>`;
     document.body.appendChild(bg);
+    // Clic fuera o Esc: se cierra sin elegir nada (null). Antes contaba como el botón de cancelar,
+    // y en «Medir primero / Optimizar sin medir» un doble clic aplicaba el perfil sin medir.
+    const done = (v) => { bg.remove(); document.removeEventListener("keydown", key); resolve(v); };
+    const key = (e) => { if (e.key === "Escape") { e.preventDefault(); done(null); } };
+    document.addEventListener("keydown", key);
     bg.addEventListener("click", (e) => {
       const a = e.target.closest("[data-a]");
-      if (!a && e.target !== bg) return;
-      bg.remove();
-      resolve(a?.dataset.a === "1");
+      if (a) done(a.dataset.a === "1");
+      else if (e.target === bg) done(null);
     });
+    // El foco pasa a la ventana: Enter/Espacio ya no vuelven a pulsar el botón que la abrió.
+    bg.querySelector('[data-a="0"]').focus();
   });
 }
 
@@ -149,8 +172,10 @@ function go(view) {
   };
   // Transición nativa del motor (fundido suave entre vistas) si está disponible.
   // Durante el recorrido, sin transición: la vista en transición se pinta por encima de todo y tapaba la tarjeta del recorrido.
-  if (document.startViewTransition && motionOK() && !document.querySelector(".tour")) document.startViewTransition(swap);
-  else swap();
+  // Devuelve una promesa que se cumple cuando la vista nueva ya está puesta (para desplazarse dentro de ella).
+  if (document.startViewTransition && motionOK() && !document.querySelector(".tour")) return document.startViewTransition(swap).updateCallbackDone.catch(() => {});
+  swap();
+  return Promise.resolve();
 }
 /** Barra luminosa que se desliza hasta el botón activo del menú. */
 function moveGlider() {
@@ -375,7 +400,7 @@ function log(html, cls = "") {
   l.scrollTop = l.scrollHeight;
 }
 
-$("#hero-optimize").addEventListener("click", () => { go("perfiles"); selectProfile(state.selectedProfile || recommendedLevel()); });
+$("#hero-optimize").addEventListener("click", async () => { await go("perfiles"); selectProfile(state.selectedProfile || recommendedLevel()); });
 
 $("#pp-apply").addEventListener("click", async () => {
   if (state.busy) return;
@@ -383,9 +408,12 @@ $("#pp-apply").addEventListener("click", async () => {
   if (!ids.length) return toast(T("No hay ajustes marcados"));
   const risky = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter((t) => t.confirm);
   if (risky.length && !(await ask(T("Ajustes de riesgo alto"), risky.map((t) => `• ${t.name}\n  ${t.warning}`).join("\n\n"), T("Aplicar igualmente"), true))) return;
-  if (!state.bench?.before && await ask(T("Mide tu PC antes de optimizar"), T("Así podrás ver la diferencia real después, FPS incluidos. Tarda unos 35 segundos."), T("Medir primero"), false, T("Optimizar sin medir"))) {
-    await runBench("before");
+  if (!state.bench?.before) {
+    const m = await ask(T("Mide tu PC antes de optimizar"), T("Así podrás ver la diferencia real después, FPS incluidos. Tarda unos 35 segundos."), T("Medir primero"), false, T("Optimizar sin medir"));
+    if (m === null || state.busy) return; // cerrada sin elegir, o ya se está aplicando
+    if (m) await runBench("before");
   }
+  if (state.busy) return;
   state.busy = true;
   $("#pp-apply").disabled = true;
   $("#pp-log").innerHTML = "";
@@ -735,13 +763,17 @@ function countUp(el, to) {
 }
 
 // ───────────────────────── limpieza ─────────────────────────
-async function scan() {
+let scanning = null; // el análisis de arranque y el de abrir Limpieza no se duplican
+function scan() {
   $("#clean-list").innerHTML = loading(T("Analizando tu disco…"));
   $("#scan-btn").disabled = true;
-  try {
-    state.scan = await invoke("scan_junk");
-    renderClean();
-  } finally { $("#scan-btn").disabled = false; }
+  scanning ||= (async () => {
+    try {
+      state.scan = await invoke("scan_junk");
+      renderClean();
+    } finally { $("#scan-btn").disabled = false; scanning = null; }
+  })();
+  return scanning;
 }
 function renderClean(results = {}) {
   const max = Math.max(1, ...state.scan.map((c) => c.bytes));
@@ -826,7 +858,7 @@ function ramSpeedCheck(s) {
   const JEDEC = [2133, 2400, 2666, 4800];
   const how = `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>`;
   if (s.ram_rated && s.ram_configured && s.ram_configured < s.ram_rated - 100)
-    return { lvl: "bad", w: 90, act: how, t: T("Tu RAM es de {rated} MT/s pero funciona a {now}", { rated: s.ram_rated, now: s.ram_configured }), d: T("XMP/EXPO está apagado: estás perdiendo un {pct}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.", { pct: Math.round((s.ram_rated / s.ram_configured - 1) * 100) }) };
+    return { lvl: "bad", w: 90, act: how, t: T("Tu RAM es de {rated} MT/s pero funciona a {now}", { rated: s.ram_rated, now: s.ram_configured }), d: T("XMP/EXPO está apagado: estás perdiendo un {pct}% de velocidad de memoria. Te explicamos cómo activarlo en tu placa.", { pct: Math.round((1 - s.ram_configured / s.ram_rated) * 100) }) };
   if (s.ram_rated && s.ram_configured) return { lvl: "good", t: T("RAM a su velocidad real ({now} MT/s)", { now: s.ram_configured }), d: T("XMP/EXPO activo.") };
   if (s.ram_speed && s.ram_configured && s.ram_configured < s.ram_speed - 100)
     return { lvl: "bad", w: 90, act: how, t: T("Tu RAM va a {now} MHz pero soporta {max} MHz", { now: s.ram_configured, max: s.ram_speed }), d: T("Activa XMP / EXPO / DOCP en la BIOS. Suele dar más FPS que cualquier ajuste de Windows.") };
@@ -921,21 +953,22 @@ async function loadProcs() {
         <button class="btn sm danger" data-kill="${p.Id}">${T("Cerrar")}</button>
       </div>
     </div>`).join("") || `<p class="muted">${T("No hay ventanas abiertas.")}</p>`;
-  $$(".proc").forEach((el) => el.addEventListener("click", (e) => {
+  const pl = $("#proc-list"); // solo las filas de juegos (antes también cogía las de la pestaña RAM)
+  $$(".proc", pl).forEach((el) => el.addEventListener("click", (e) => {
     if (e.target.closest("button")) return;
     state.selectedPid = +el.dataset.pid;
-    $$(".proc").forEach((x) => x.classList.toggle("selected", x === el));
+    $$(".proc", pl).forEach((x) => x.classList.toggle("selected", x === el));
     $("#gm-state").textContent = T("Juego seleccionado: {name}", { name: $(".pn", el).textContent });
   }));
-  $$("[data-kill]").forEach((b) => b.addEventListener("click", async () => {
+  $$("[data-kill]", pl).forEach((b) => b.addEventListener("click", async () => {
     if (!(await ask(T("Cerrar programa"), T("Se cerrará este programa. Perderás lo que no hayas guardado."), T("Cerrar"), true))) return;
     try { await invoke("kill_process", { pid: +b.dataset.kill }); if (state.selectedPid === +b.dataset.kill) state.selectedPid = null; toast(T("Programa cerrado")); loadProcs(); } catch (e) { toast(String(e), true); }
   }));
-  $$("[data-persist]").forEach((b) => b.addEventListener("click", async () => {
+  $$("[data-persist]", pl).forEach((b) => b.addEventListener("click", async () => {
     try { await invoke("set_persistent_priority", { exe: b.dataset.persist, enabled: true }); toast(T("{exe} se abrirá siempre con prioridad alta", { exe: b.dataset.persist })); loadPersistent(); loadAutoGame(); }
     catch (e) { toast(String(e), true); }
   }));
-  $$("[data-gpu]").forEach((b) => b.addEventListener("click", async () => {
+  $$("[data-gpu]", pl).forEach((b) => b.addEventListener("click", async () => {
     try { await invoke("set_gpu_preference", { path: b.dataset.gpu, high: true }); toast(T("Usará la GPU dedicada la próxima vez que lo abras")); loadGpuPrefs(); loadAutoGame(); }
     catch (e) { toast(String(e), true); }
   }));
@@ -1395,7 +1428,8 @@ async function loadOverclock() {
       <div class="note-warn">${icon("warn")} ${T("AMD e Intel avisan de que el overclock del procesador puede no estar cubierto por la garantía.")}</div>
     </div>
     <div class="grid cols2 oc-grid">${out.join("")}</div>`;
-  stagger($("#oc-list .oc-grid"));
+  // Solo la primera vez: la lista se rehace en cada visita y si no, las tarjetas volvían a subir cada vez.
+  if (!$("#oc-list").dataset.done) { $("#oc-list").dataset.done = "1"; stagger($("#oc-list .oc-grid")); }
 }
 
 // ───────────────────────── Rycerz eSports ─────────────────────────
@@ -1461,10 +1495,10 @@ async function loadApplied() {
 $("#revert-all").addEventListener("click", async () => {
   const btn = $("#revert-all");
   if (btn.disabled) return;
-  const ids = await invoke("applied_tweaks");
-  if (!ids.length) return toast(T("No hay nada que revertir"));
-  if (!(await ask(T("Revertir todo"), T("Se restaurarán {n} ajustes a su valor original.", { n: ids.length }), T("Revertir todo"), true))) return;
-  btn.disabled = true;
+  btn.disabled = true; // desde el primer clic: un doble clic ya no abre dos ventanas ni revierte dos veces
+  const ids = await invoke("applied_tweaks").catch(() => []);
+  if (!ids.length) { btn.disabled = false; return toast(T("No hay nada que revertir")); }
+  if (!(await ask(T("Revertir todo"), T("Se restaurarán {n} ajustes a su valor original.", { n: ids.length }), T("Revertir todo"), true))) { btn.disabled = false; return; }
   let fails = 0, explorer = false;
   try {
     for (const id of ids) { const r = await invoke("revert_tweak", { id }).catch(() => ({ ok: false })); if (!r.ok) fails++; explorer ||= r.ok && r.restart_explorer; }

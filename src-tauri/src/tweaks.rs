@@ -464,11 +464,51 @@ pub fn apply(id: &str) -> ApplyResult {
     }
 }
 
+/// ¿El ajuste lee o cambia el plan de energía activo?
+fn uses_active_plan(t: &Tweak) -> bool {
+    t.actions.iter().any(|a| matches!(a, Action::Ps { apply, read, .. } if (apply.clone() + read).contains("getactivescheme")))
+}
+
+/// GUID del plan al principio de una copia "plan|valor".
+fn plan_of(v: &str) -> Option<&str> {
+    let (p, _) = v.split_once('|')?;
+    (p.len() == 36 && p.matches('-').count() == 4).then_some(p)
+}
+
 fn apply_tweak(t: &Tweak) -> ApplyResult {
     let id = t.id.as_str();
+    // Durante el Modo Partida está puesto el plan temporal de alto rendimiento: lo que se guardara como
+    // «original» sería ese plan, y al salir del Modo Partida se desharía el ajuste sin avisar.
+    if uses_active_plan(t) && crate::game::is_active() {
+        return ApplyResult { id: id.into(), ok: false, message: tr!("Desactiva el Modo Partida antes de cambiar ajustes de energía", "Turn off Match Mode before changing power settings").into(), reboot: false, restart_explorer: false, unchanged: false };
+    }
     let _g = BACKUP_LOCK.lock().unwrap();
     let mut backup = load_backup();
     let missing = backup.get(id).map(|e| e.prev.len() < t.actions.len()).unwrap_or(true);
+    let created = !backup.contains_key(id);
+    // Ajustes de energía guardados en otro plan (p. ej. se cambió de plan desde entonces): el original que
+    // hay que guardar es el del plan activo ahora; si no, al revertir se tocaría el plan equivocado.
+    if !missing {
+        if let Some(e) = backup.get_mut(id) {
+            let mut changed = false;
+            for (i, a) in t.actions.iter().enumerate() {
+                let Some(Prev::Ps { value }) = e.prev.get(i) else { continue };
+                let Some(old) = plan_of(value).map(str::to_string) else { continue };
+                let fresh = snapshot(a);
+                if let Prev::Ps { value: nv } = &fresh {
+                    if plan_of(nv).is_some_and(|p| !p.eq_ignore_ascii_case(&old)) {
+                        e.prev[i] = fresh;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                if let Err(e) = save_backup(&backup) {
+                    return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false };
+                }
+            }
+        }
+    }
     if missing {
         match backup.get_mut(id) {
             // Una versión nueva añadió acciones a un ajuste ya aplicado: guarda el original solo de las nuevas.
@@ -488,6 +528,12 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
     let errors: Vec<String> = t.actions.iter().filter_map(|a| apply_action(a).err()).collect();
     // Con caminos alternativos basta con que uno funcione.
     let ok = errors.is_empty() || (t.any && errors.len() < t.actions.len());
+    // No cambió nada (p. ej. sin permisos de administrador): fuera la copia recién hecha, para que no
+    // aparezca como aplicado ni «Revertir todo» escriba valores que Optimaizer nunca cambió.
+    if created && errors.len() == t.actions.len() {
+        backup.remove(id);
+        let _ = save_backup(&backup);
+    }
     if ok && !t.live.is_empty() {
         crate::live::refresh(&t.live);
     }

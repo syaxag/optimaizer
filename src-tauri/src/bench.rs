@@ -80,8 +80,11 @@ fn file() -> PathBuf {
 }
 
 pub fn load() -> Store {
-    let mut s: Store = std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if s.install_id.is_empty() {
+    let text = std::fs::read_to_string(file());
+    let exists = file().exists();
+    let mut s: Store = text.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    // Si el archivo existe pero no se pudo leer (antivirus, otra lectura a la vez) no se pisa con uno vacío.
+    if s.install_id.is_empty() && !exists {
         s.install_id = random_id();
         let _ = save(&s);
     }
@@ -90,7 +93,11 @@ pub fn load() -> Store {
 
 fn save(s: &Store) -> Result<(), String> {
     let t = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(file(), t).map_err(|e| trf!("No se pudo guardar el resultado: {e}", "Couldn't save the result: {e}"))
+    // Se escribe aparte y se cambia de nombre: quien lo lea a la vez nunca ve un archivo a medias.
+    let tmp = file().with_extension("tmp");
+    std::fs::write(&tmp, t)
+        .and_then(|_| std::fs::rename(&tmp, file()))
+        .map_err(|e| trf!("No se pudo guardar el resultado: {e}", "Couldn't save the result: {e}"))
 }
 
 fn now() -> u64 {

@@ -903,4 +903,8 @@ Object.assign(I18N.en, {
   "Optimaizer no hace overclock: te explica cómo hacerlo con las herramientas oficiales de tu marca, paso a paso, con el riesgo de cada cosa y cómo volver atrás.": "Optimaizer doesn't overclock for you: it explains how to do it with your brand's official tools, step by step, with the risk of each thing and how to undo it.",
   "Overclock <em>guiado</em>": "Guided <em>overclock</em>",
   "Optimaizer no hace overclock por ti: cambiar frecuencias y voltajes desde una app puede colgar el PC o corromper archivos, y cada chip es distinto. Aquí tienes el camino seguro para tu equipo, con las herramientas oficiales de cada marca y cómo volver atrás.": "Optimaizer doesn't overclock for you: changing clocks and voltages from an app can freeze the PC or corrupt files, and every chip is different. Here's the safe path for your PC, with each brand's official tools and how to undo it.",
+  // Apoyo
+  "Invítame un café": "Buy me a coffee",
+  "Apoya Optimaizer": "Support Optimaizer",
+  "Optimaizer es gratis y sin anuncios, y lo seguirá siendo. Si te ayudó, puedes apoyar su desarrollo con lo que quieras: es voluntario y no desbloquea nada.": "Optimaizer is free and ad-free, and it will stay that way. If it helped you, you can support its development with whatever you like: it's voluntary and doesn't unlock anything.",
 });

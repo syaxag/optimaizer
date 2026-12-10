@@ -250,7 +250,8 @@ pub fn purge_standby_list() -> Result<u64, String> {
     const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 80;
     const MEMORY_PURGE_STANDBY_LIST: i32 = 4;
     enable_privilege("SeProfileSingleProcessPrivilege")?;
-    let before = memory().1;
+    // «Disponible» incluye la lista en espera, así que apenas cambia al vaciarla: se mide la propia lista.
+    let before = memory_lists().map(|l| l.0);
     let mut cmd: i32 = MEMORY_PURGE_STANDBY_LIST;
     let status = unsafe {
         NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, &mut cmd as *mut i32 as *mut c_void, 4)
@@ -258,8 +259,11 @@ pub fn purge_standby_list() -> Result<u64, String> {
     if status != 0 {
         return Err(tr!("Windows rechazó la operación (NTSTATUS 0x{:08X})", "Windows rejected the operation (NTSTATUS 0x{:08X})", status as u32));
     }
-    let after = memory().1;
-    Ok(after.saturating_sub(before))
+    let after = memory_lists().map(|l| l.0);
+    Ok(match (before, after) {
+        (Some(b), Some(a)) => b.saturating_sub(a),
+        _ => 0,
+    })
 }
 
 /// Cambia la prioridad de CPU de un proceso. `level`: "high" | "above" | "normal".

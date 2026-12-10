@@ -57,6 +57,8 @@
     <symbol id="i-discord" viewBox="0 0 24 24"><path d="M8 6.5A14 14 0 0 1 12 6a14 14 0 0 1 4 .5l1-1.5c1.6.3 3 .9 4 1.6 1.4 3.3 1.8 6.9 1.5 10.4a14 14 0 0 1-4.5 2.3l-1.1-1.8M8 6.5 7 5c-1.6.3-3 .9-4 1.6C1.6 9.9 1.2 13.5 1.5 17a14 14 0 0 0 4.5 2.3l1.1-1.8" /><path d="M6.5 16.5c3.5 1.6 7.5 1.6 11 0" /><circle cx="9" cy="12.5" r="1.3" /><circle cx="15" cy="12.5" r="1.3" /></symbol>
     <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><rect x="7" y="7" width="6" height="6" /><path d="M16 7h2M16 10h2M7 16h11M7 18.5h7" /></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2" /></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9.2-9.4C1.6 7.2 3.9 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.3 0 5.6 3.2 4.4 6.6C19.5 15.4 12 20 12 20z" /></symbol>
+    <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" /><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17" /><path d="M8 3v3M12 3v3" /></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></symbol>
   </svg>
 
@@ -459,6 +461,14 @@
             <div class="ver-row"><span id="app-ver" class="muted">Versión</span><button class="btn sm" id="upd-check"><svg class="i"><use href="#i-refresh" /></svg>Buscar actualizaciones</button></div>
             <p class="muted" style="margin:0">El logo son tres personas unidas formando un círculo: cada una aporta una parte y juntas generan la energía del centro. Así se construye Optimaizer: jugadores que prueban, miden y comparten qué funciona de verdad, sin anuncios ni versiones de pago.</p>
           </div>
+        </div>
+        <div class="card support-card" id="support-card" hidden style="margin-bottom:16px">
+          <svg class="i"><use href="#i-heart" /></svg>
+          <div>
+            <h3>Apoya Optimaizer</h3>
+            <p class="muted">Optimaizer es gratis y sin anuncios, y lo seguirá siendo. Si te ayudó, puedes apoyar su desarrollo con lo que quieras: es voluntario y no desbloquea nada.</p>
+          </div>
+          <div class="row gap wrap" id="support-links"></div>
         </div>
         <div class="card row gap between" style="margin-bottom:16px">
           <span class="muted"><b>¿Primera vez?</b> Un recorrido de un minuto por cada parte de Optimaizer: qué hace y cuándo usarla.</span>

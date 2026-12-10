@@ -166,12 +166,14 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .pill.on::before { background: var(--acc); box-shadow: 0 0 0 3px rgba(var(--acc-rgb), .18); }
 .pill.off::before { background: var(--warn); }
 .content { flex: 1; overflow-y: auto; padding: 26px 30px 44px; view-transition-name: content; }
+.subnav { view-transition-name: subnav; } /* las sub-pestañas se quedan quietas al cambiar entre ellas */
+::view-transition-old(subnav), ::view-transition-new(subnav) { animation: none; }
 
 .banner { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; padding: 10px 14px; border-radius: var(--r); border: 1px solid #ffb54744; border-left: 3px solid var(--warn); background: #ffb5470c; color: #ffd9a0; font-size: 13px; }
 .banner svg.i { color: var(--warn); }
 .banner .btn { flex-shrink: 0; margin-left: auto; white-space: nowrap; }
 
-.view { display: none; animation: in var(--t) var(--ease); }
+.view { display: none; } /* la entrada la anima la transición de vista; aquí no, o se veía doble */
 .view.active { display: block; }
 @keyframes in { from { opacity: 0; transform: translateY(8px); } }
 .view-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin-bottom: 18px; }
@@ -609,6 +611,12 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .oc-tools { margin-top: 2px; }
 .oc-undo svg.i { width: 13px; height: 13px; vertical-align: -2px; color: var(--muted); }
 .oc-card .note-warn { margin-top: 0; }
+.support-card { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; border-left: 2px solid var(--acc); }
+.support-card[hidden] { display: none; }
+.support-card > svg.i { width: 26px; height: 26px; color: var(--acc); }
+.support-card h3 { margin: 0 0 4px; }
+.support-card p { margin: 0; font-size: 13px; }
+@media (max-width: 860px) { .support-card { grid-template-columns: auto 1fr; } .support-card > .row { grid-column: 1 / -1; } }
 .note-warn { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--warn); background: #ffb5470c; color: #ffd9a0; font-size: 12.5px; }
 .note-warn svg.i { width: 14px; height: 14px; vertical-align: -2px; color: var(--warn); }
 

@@ -163,12 +163,17 @@ pub fn set_gpu_preference(exe_path: &str, high: bool) -> Result<(), String> {
     let (k, _) = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey(r"Software\Microsoft\DirectX\UserGpuPreferences")
         .map_err(|e| e.to_string())?;
+    // Windows guarda ahí más ajustes por app (HDR automático, modo ventana optimizado…): solo se toca GpuPreference.
+    let cur: String = k.get_value(exe_path).unwrap_or_default();
+    let mut parts: Vec<&str> = cur.split(';').filter(|p| !p.is_empty() && !p.starts_with("GpuPreference=")).collect();
     if high {
-        k.set_value(exe_path, &"GpuPreference=2;").map_err(|e| e.to_string())
-    } else {
-        let _ = k.delete_value(exe_path);
-        Ok(())
+        parts.insert(0, "GpuPreference=2");
     }
+    if parts.is_empty() {
+        let _ = k.delete_value(exe_path);
+        return Ok(());
+    }
+    k.set_value(exe_path, &format!("{};", parts.join(";"))).map_err(|e| e.to_string())
 }
 
 pub fn list_gpu_preferences() -> Vec<String> {
