@@ -440,8 +440,10 @@ pub fn forget(exe: &str) {
     }
 }
 
-/// Prueba en la máquina desechable de GitHub: mide Edge dibujando una escena WebGL que cuenta sus propios
-/// FPS y los escribe en el título de la ventana, y compara los dos números.
+/// Prueba con gráfica real (en tu PC, con tu permiso; la máquina de GitHub no tiene gráfica que PresentMon
+/// pueda leer): mide una ventana de Edge con una escena WebGL que cuenta sus propios FPS y los escribe en el
+/// título, y compara los dos números. Solo lee: no cambia nada. Usa un perfil de Edge aparte y solo cierra
+/// esa ventana; tu historial de mediciones queda como estaba.
 #[cfg(test)]
 pub(crate) fn prueba_con_app_3d() -> Result<String, String> {
     let d = std::env::temp_dir().join("optimaizer-fps-prueba");
@@ -462,14 +464,13 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         .find(|p| std::path::Path::new(p).exists())
         .ok_or("no está Edge en la máquina de prueba")?;
     let secs = 20;
+    let historial = std::fs::read(results_file()).ok();
     start("msedge.exe", secs)?; // como en el uso real: primero se escucha, luego se abre la "partida"
     let url = format!("file:///{}", html.to_string_lossy().replace('\\', "/"));
     let profile = d.join("perfil");
     let mut edge_proc = Command::new(edge)
         .arg(format!("--user-data-dir={}", profile.to_string_lossy()))
         .args(["--no-first-run", "--no-default-browser-check", "--disable-features=msEdgeFirstRunExperience", "--window-size=820,660"])
-        // Sin tarjeta gráfica, Edge dibujaría por software (GDI, que PresentMon no cuenta): se le obliga a Direct3D con WARP.
-        .args(["--ignore-gpu-blocklist", "--use-angle=d3d11-warp", "--enable-gpu-rasterization"])
         .arg(format!("--app={url}"))
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -487,9 +488,11 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         let mut propios = vec![];
         while CAP.lock().unwrap().is_some() {
             std::thread::sleep(Duration::from_secs(1));
-            if let Ok(s) = crate::ps::run(
-                "(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'FPS *' } | Select-Object -First 1).MainWindowTitle",
-            ) {
+            if let Ok(s) = crate::ps::run(&format!(
+                "$p={}; (Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object {{ $_.ProcessId -eq $p -or $_.ParentProcessId -eq $p }} | \
+                 ForEach-Object {{ Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }} | Where-Object {{ $_.MainWindowTitle -like 'FPS *' }} | Select-Object -First 1).MainWindowTitle",
+                edge_proc.id()
+            )) {
                 if let Some(v) = s.trim().strip_prefix("FPS ").and_then(|v| v.parse::<f64>().ok()) {
                     propios.push(v);
                 }
@@ -515,12 +518,67 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         Ok(txt)
     })();
     cancel();
-    let _ = edge_proc.kill();
-    let _ = Command::new("taskkill.exe").args(["/F", "/IM", "msedge.exe"]).creation_flags(CREATE_NO_WINDOW).status();
-    let _ = std::fs::remove_file(results_file());
+    // Solo la ventana de la prueba (su proceso y los que cuelgan de él), no otros Edge que tengas abiertos.
+    let _ = Command::new("taskkill.exe")
+        .args(["/F", "/T", "/PID", &edge_proc.id().to_string()])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let _ = edge_proc.wait();
+    match historial {
+        Some(h) => {
+            let _ = std::fs::write(results_file(), h);
+        }
+        None => {
+            let _ = std::fs::remove_file(results_file());
+        }
+    }
     std::thread::sleep(Duration::from_secs(1));
     let _ = std::fs::remove_dir_all(&d);
     r
+}
+
+/// Prueba en la máquina desechable de GitHub: PresentMon arranca, su .exe no se puede cambiar mientras se
+/// ejecuta, y al cancelar no queda ni el proceso ni la escucha de Windows.
+#[cfg(test)]
+pub(crate) fn prueba_arranque_y_parada() -> Result<String, String> {
+    let sesion_activa = || {
+        crate::ps::exec("logman.exe", &["query", "-ets"]).map(|s| s.contains(SESSION)).unwrap_or(false)
+    };
+    let vivo = || {
+        crate::ps::run("@(Get-Process -Name 'PresentMon-2.6.1-x64' -ErrorAction SilentlyContinue).Count")
+            .map(|s| s.trim() != "0")
+            .unwrap_or(false)
+    };
+    let historial = std::fs::read(results_file()).ok();
+    start("optimaizer-juego-que-no-existe.exe", SECONDS)?;
+    let r = (|| -> Result<(), String> {
+        std::thread::sleep(Duration::from_secs(4));
+        if status()["state"] != "waiting" {
+            return Err(format!("PresentMon no siguió escuchando: {}", status()["last"]));
+        }
+        if !vivo() || !sesion_activa() {
+            return Err("PresentMon no creó su escucha de Windows".into());
+        }
+        let exe = dir().join(PM_FILE);
+        if std::fs::OpenOptions::new().write(true).open(&exe).is_ok() {
+            return Err("el .exe de PresentMon se podía modificar mientras se ejecutaba".into());
+        }
+        if std::fs::remove_file(&exe).is_ok() {
+            return Err("el .exe de PresentMon se podía borrar mientras se ejecutaba".into());
+        }
+        Ok(())
+    })();
+    cancel();
+    std::thread::sleep(Duration::from_secs(1));
+    let restos = (vivo(), sesion_activa());
+    if let Some(h) = historial {
+        let _ = std::fs::write(results_file(), h);
+    }
+    r?;
+    if restos.0 || restos.1 {
+        return Err(format!("al cancelar quedaron restos: proceso {}, escucha {}", restos.0, restos.1));
+    }
+    Ok("arranca, su .exe queda protegido contra cambios y al cancelar no queda ni el proceso ni la escucha".into())
 }
 
 /// Qué ve PresentMon sin filtro durante 6 s, y qué procesos de Edge hay: para entender un fallo de la prueba.
@@ -569,6 +627,20 @@ fn diagnostico() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Solo con permiso en un PC con gráfica: `OPTIMAIZER_PRUEBA_FPS=este-pc` y Optimaizer como administrador.
+    #[test]
+    #[ignore]
+    fn fps_con_escena_3d_en_este_pc() {
+        if std::env::var("OPTIMAIZER_PRUEBA_FPS").as_deref() != Ok("este-pc") {
+            eprintln!("Falta OPTIMAIZER_PRUEBA_FPS=este-pc: no se mide nada.");
+            return;
+        }
+        match prueba_con_app_3d() {
+            Ok(m) => println!("RESULTADO BIEN: {m}"),
+            Err(e) => panic!("RESULTADO FALLO: {e}"),
+        }
+    }
 
     fn csv(rows: &[(&str, u32, &str, f64, f64)]) -> String {
         let mut s = String::from("Application,ProcessID,SwapChainAddress,PresentRuntime,CPUStartQPCTime,MsBetweenPresents\n");
