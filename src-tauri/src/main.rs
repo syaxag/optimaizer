@@ -7,6 +7,7 @@ mod bios;
 mod cleaner;
 mod game;
 mod live;
+mod presentmon;
 mod ps;
 mod startup;
 mod system;
@@ -378,6 +379,33 @@ fn auto_game_set(exe: String, on: bool) -> Result<(), String> {
     auto::set_game(&exe, on)
 }
 
+/// FPS en tus juegos (PresentMon): empieza a escuchar antes de abrir el juego.
+#[tauri::command]
+async fn fps_game_start(exe: String) -> Result<(), String> {
+    bg(move || presentmon::start(&exe, presentmon::SECONDS)).await?
+}
+
+/// Empieza los 60 s ya (lo mismo que Ctrl+Mayús+F10).
+#[tauri::command]
+fn fps_game_mark() -> Result<(), String> {
+    presentmon::mark()
+}
+
+#[tauri::command]
+async fn fps_game_cancel() -> Result<(), String> {
+    bg(presentmon::cancel).await
+}
+
+#[tauri::command]
+fn fps_game_status() -> Value {
+    presentmon::status()
+}
+
+#[tauri::command]
+fn fps_game_forget(exe: String) {
+    presentmon::forget(&exe)
+}
+
 #[tauri::command]
 fn list_gpu_preferences() -> Vec<String> {
     game::list_gpu_preferences()
@@ -466,6 +494,11 @@ fn main() {
             started_in_tray,
             auto_game_enable,
             auto_game_set,
+            fps_game_start,
+            fps_game_mark,
+            fps_game_cancel,
+            fps_game_status,
+            fps_game_forget,
             hide_to_tray,
             bench_focus,
             relaunch_admin,
@@ -572,8 +605,14 @@ fn main() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error al iniciar Optimaizer");
+        .build(tauri::generate_context!())
+        .expect("error al iniciar Optimaizer")
+        .run(|_, e| {
+            // Al salir no queda PresentMon escuchando.
+            if let tauri::RunEvent::Exit = e {
+                presentmon::cancel();
+            }
+        });
 }
 
 /// Pruebas de solo lectura contra el Windows real: `cargo test -- --ignored --nocapture`.

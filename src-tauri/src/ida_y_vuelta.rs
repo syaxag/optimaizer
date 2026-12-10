@@ -125,9 +125,11 @@ fn todos_los_ajustes_ida_y_vuelta() {
 
     // Fase 4: el Modo Partida automático de punta a punta (también cambia el plan de energía) y su inicio con Windows.
     type Prueba = fn() -> Result<String, String>;
-    let extras: [(&str, Prueba); 2] = [
+    let extras: [(&str, Prueba); 3] = [
         ("partida_automatica", crate::auto::punta_a_punta),
         ("inicio_con_windows", crate::auto::inicio_con_windows_ida_y_vuelta),
+        // Fase 5: FPS con PresentMon comparados con el contador de una escena 3D.
+        ("fps_presentmon", crate::presentmon::prueba_con_app_3d),
     ];
     for (id, prueba) in extras {
         if !(solo.is_empty() || solo.iter().any(|s| s == id)) {

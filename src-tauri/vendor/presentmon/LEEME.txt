@@ -1,0 +1,7 @@
+PresentMon 2.6.1 (versión de consola, x64) de Intel Corporation, licencia MIT (LICENSE.txt).
+Origen: https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1 (PresentMon-2.6.1-x64.exe)
+SHA-256: 809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a (coincide con el que publica GitHub)
+Firma digital: Intel Corporation, válida, con sello de tiempo de Sectigo.
+Optimaizer lo lleva dentro del programa (src-tauri/src/presentmon.rs) para medir los FPS de tus juegos.
+No se modifica. Para actualizarlo: descargar la versión nueva de esa página, comprobar firma y huella,
+sustituir el .exe y cambiar el nombre y la huella en presentmon.rs y en este archivo.

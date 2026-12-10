@@ -1219,6 +1219,87 @@ function benchIndex(b, a) {
   return rs.length ? 100 * Math.exp(rs.reduce((s, r) => s + Math.log(r), 0) / rs.length) : null;
 }
 
+// ───────────────────────── FPS en tus juegos (PresentMon) ─────────────────────────
+/** Mide el juego real: se empieza a escuchar antes de abrirlo, en partida se pulsa Ctrl+Mayús+F10 y se miden 60 s. */
+const FPSG_NOISE = 0.05; // entre partidas los FPS varían algo: por debajo de un 5% no se marca como cambio
+async function loadFpsGame() {
+  if (!$("#fpsgame")) return;
+  let st;
+  try { st = await invoke("fps_game_status"); } catch { $("#fpsgame").innerHTML = '<div class="muted">No se pudo preparar la medición de juegos.</div>'; return; }
+  const prev = state.fpsg?.state;
+  state.fpsg = st;
+  // Al terminar una medición: aviso con el resultado o el error.
+  if (prev && prev !== "idle" && st.state === "idle" && st.last) {
+    if (st.last.ok) toast(`${st.last.ok.exe}: ${fmtNum(st.last.ok.avg_fps, 0)} FPS de media, ${fmtNum(st.last.ok.low1_fps, 0)} en el 1% más bajo.`);
+    else if (st.last.error) toast(st.last.error, true);
+  }
+  await renderFpsGame();
+  clearTimeout(state.fpsgTimer);
+  if (st.state !== "idle") state.fpsgTimer = setTimeout(loadFpsGame, 1000);
+}
+
+async function fpsGameCandidates() {
+  const names = new Set();
+  try { (await invoke("auto_game_status")).games.forEach((g) => names.add(g.exe)); } catch {}
+  (state.fpsg?.history || []).forEach((r) => names.add(r.exe));
+  try { (await invoke("list_game_processes")).forEach((p) => p.ProcessName && names.add(p.ProcessName.toLowerCase() + ".exe")); } catch {}
+  ["optimaizer.exe", "explorer.exe", "msedgewebview2.exe", "applicationframehost.exe", "textinputhost.exe", "systemsettings.exe"].forEach((n) => names.delete(n));
+  return [...names].sort();
+}
+
+async function renderFpsGame() {
+  const el = $("#fpsgame"), st = state.fpsg;
+  if (st.state === "waiting" || st.state === "recording") {
+    const rec = st.state === "recording";
+    el.innerHTML = `<div class="bench-top"><div class="txt">${rec
+      ? `<b>Midiendo ${esc(st.exe)}…</b> quedan ${st.seconds_left} s. Sigue jugando normal; oirás dos pitidos al terminar.`
+      : `<b>Listo para medir ${esc(st.exe)}.</b> Ábrelo y entra en partida. Cuando estés jugando, pulsa <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>F10</kbd>: se miden 60 s (un pitido al empezar, dos al acabar).<br><span class="${st.seen ? "good" : "muted"}">${st.seen ? "✔ Ya veo los fotogramas del juego." : "Esperando a que el juego dibuje algo…"}</span>`}</div>
+      <div class="acts">${rec ? "" : `<button class="btn" id="fpsg-mark"${st.seen ? "" : " disabled"}>Empezar ya</button>`}<button class="btn link" id="fpsg-cancel">Cancelar</button></div></div>`;
+    $("#fpsg-mark")?.addEventListener("click", () => invoke("fps_game_mark").then(loadFpsGame).catch((e) => toast(String(e), true)));
+    $("#fpsg-cancel").addEventListener("click", () => invoke("fps_game_cancel").then(() => { state.fpsg.state = "idle"; loadFpsGame(); }));
+    return;
+  }
+  const games = await fpsGameCandidates();
+  const opts = games.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+  const byGame = {};
+  (st.history || []).forEach((r) => (byGame[r.exe] ||= []).push(r));
+  const day = (r) => new Date(r.at * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+  const chg = (a, b) => {
+    const d = (b - a) / a;
+    const cls = d > FPSG_NOISE ? "better" : d < -FPSG_NOISE ? "worse" : "same";
+    return `<span class="${cls}">${Math.abs(d) <= FPSG_NOISE ? "≈" : (d > 0 ? "+" : "−") + fmtNum(Math.abs(d) * 100, 0) + "%"}</span>`;
+  };
+  const rows = Object.entries(byGame).map(([exe, rs]) => {
+    const f = rs[0], l = rs[rs.length - 1], two = rs.length > 1;
+    return `<div class="k" title="${esc(exe)}">${esc(exe)} <button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="Borrar las mediciones de este juego">×</button></div>
+      <div class="n">${fmtNum(f.avg_fps, 0)} · ${fmtNum(f.low1_fps, 0)}<small class="muted">&nbsp;${day(f)}</small></div>
+      <div class="n">${two ? `${fmtNum(l.avg_fps, 0)} · ${fmtNum(l.low1_fps, 0)}<small class="muted">&nbsp;${day(l)}</small>` : "—"}</div>
+      <div class="n">${two ? `${chg(f.avg_fps, l.avg_fps)}&nbsp;·&nbsp;${chg(f.low1_fps, l.low1_fps)}` : "—"}</div>`;
+  }).join("");
+  el.innerHTML = `<div class="bench-top"><div class="txt">Mide los FPS de tu juego de verdad, antes y después de optimizar. Usa <b>PresentMon</b> de Intel, que lee los fotogramas desde Windows sin inyectar nada en el juego.</div>
+      <div class="acts"><select id="fpsg-exe" class="input">${opts}<option value="__otro">Otro juego…</option></select>
+      <input id="fpsg-other" class="input" placeholder="nombre.exe" hidden />
+      <button class="btn primary" id="fpsg-start">${icon("gauge")} Medir en mi juego</button></div></div>
+    ${rows ? `<div class="bench-table"><div class="h">Juego</div><div class="h n">Primera · media · 1% bajo</div><div class="h n">Última</div><div class="h n">Cambio</div>${rows}</div>` : ""}
+    <div class="bench-note">Para comparar bien, mide siempre la misma escena (mismo mapa o modo) con la misma calidad gráfica. En verde los cambios de más de un 5%: menos que eso es la variación normal entre partidas. El "1% bajo" son los FPS de los fotogramas más lentos: si sube, hay menos tirones.</div>`;
+  const sel = $("#fpsg-exe"), other = $("#fpsg-other");
+  sel.addEventListener("change", () => { other.hidden = sel.value !== "__otro"; if (!other.hidden) other.focus(); });
+  if (!games.length) { sel.value = "__otro"; other.hidden = false; }
+  $("#fpsg-start").addEventListener("click", async () => {
+    let exe = sel.value === "__otro" ? other.value.trim() : sel.value;
+    if (exe && !/\.exe$/i.test(exe)) exe += ".exe";
+    if (!exe) { toast("Escribe el nombre del .exe del juego (lo ves en el Administrador de tareas → Detalles).", true); return; }
+    try { await invoke("fps_game_start", { exe }); } catch (e) { toast(String(e), true); return; }
+    state.fpsg.state = "waiting";
+    loadFpsGame();
+  });
+  el.querySelectorAll("[data-fpsg-forget]").forEach((b) => b.addEventListener("click", async () => {
+    if (!(await ask("Borrar mediciones", `Se borran las mediciones guardadas de ${b.dataset.fpsgForget}.`, "Borrar", true))) return;
+    await invoke("fps_game_forget", { exe: b.dataset.fpsgForget });
+    loadFpsGame();
+  }));
+}
+
 async function loadBench() {
   try { state.bench = await invoke("bench_status"); } catch { state.bench = null; }
   renderBench();
@@ -1527,6 +1608,7 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   }
   hideSplash();
   await loadBench();
+  loadFpsGame();
   // Abierto al iniciar sesión (solo el icono junto al reloj): bienvenida, análisis y actualización esperan a que abras la ventana.
   const startTasks = () => {
     setTimeout(benchOnStart, 2600);
@@ -1599,6 +1681,14 @@ async function mockInvoke(cmd, args) {
     auto_game_status: () => (window.__autoMock ||= { enabled: false, games: [{ exe: "cs2.exe", on: true }, { exe: "valorant.exe", on: false }] }),
     auto_game_enable: (a) => { window.__autoMock.enabled = a.on; return { autostart: true }; },
     started_in_tray: () => false,
+    fps_game_status: () => (window.__fpsMock ||= { state: "idle", exe: "", seen: false, seconds_left: 0, last: null, history: [
+      { exe: "cs2.exe", at: 1765300000, avg_fps: 212.4, low1_fps: 131.0, frames: 12744, seconds: 60, applied: 0 },
+      { exe: "cs2.exe", at: 1765390000, avg_fps: 226.9, low1_fps: 152.3, frames: 13614, seconds: 60, applied: 14 },
+      { exe: "valorant.exe", at: 1765390000, avg_fps: 318.0, low1_fps: 190.5, frames: 19080, seconds: 60, applied: 14 }] }),
+    fps_game_start: (a) => { Object.assign(window.__fpsMock, { state: "waiting", exe: a.exe, seen: true }); },
+    fps_game_mark: () => { Object.assign(window.__fpsMock, { state: "recording", seconds_left: 60 }); },
+    fps_game_cancel: () => { window.__fpsMock.state = "idle"; },
+    fps_game_forget: (a) => { window.__fpsMock.history = window.__fpsMock.history.filter((r) => r.exe !== a.exe); },
     auto_game_set: (a) => { window.__autoMock.games.find((g) => g.exe === a.exe).on = a.on; },
     applied_tweaks: () => [],
     list_bloat: () => [{ pattern: "Microsoft.BingNews", name: "Noticias (MSN)", what: "App de noticias de Microsoft.", recommended: true }, { pattern: "MSTeams", name: "Microsoft Teams (personal)", what: "Chat de Teams preinstalado.", recommended: false }],

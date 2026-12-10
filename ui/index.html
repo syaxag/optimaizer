@@ -163,6 +163,9 @@
         <h2>Antes y después</h2>
         <div id="bench" class="card bench"><div class="muted">Cargando…</div></div>
 
+        <h2>FPS en tus juegos</h2>
+        <div id="fpsgame" class="card bench"><div class="muted">Cargando…</div></div>
+
         <h2>Tu equipo</h2>
         <div id="hw" class="grid cols4"><div class="card skeleton">Detectando hardware…</div></div>
 
@@ -423,6 +426,27 @@
           <p><b>Qué esperar de verdad:</b> en un PC de escritorio ya limpio la mejora típica es de 3–10% de FPS, casi toda por desactivar la Integridad de memoria (VBS/HVCI) y usar un plan de energía de alto rendimiento. Se puede llegar a 10–15% en portátiles y PCs de marca que traen VBS activado, plan "Equilibrado", grabación en segundo plano y muchos programas al inicio. Lo que más FPS da suele estar en la <b>BIOS</b>: activa XMP/EXPO (velocidad de RAM) y Resizable BAR.</p>
           <p><b>Lo que NO hacemos</b> porque es placebo o dañino: desactivar el archivo de paginación, <code>bcdedit useplatformclock</code>, "tweaks" de TCP/Nagle, borrar Prefetch, desactivar mitigaciones de Spectre/Meltdown.</p>
           <p>Inspirado en: Chris Titus Tech WinUtil (MIT), Win11Debloat (MIT), Sophia Script (MIT), valleyofdoom/PC-Tuning (solo como referencia de investigación), hellzerg/optimizer, Atlas OS, BleachBit, memreduct. Fuente tipográfica Chakra Petch (SIL Open Font License).</p>
+          <details class="muted small"><summary>Incluye PresentMon 2.6.1 de Intel (licencia MIT), para medir los FPS de tus juegos</summary><pre style="white-space:pre-wrap;font-size:11px">Copyright (C) 2017-2024 Intel Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom
+the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.
+
+PresentMon incluye interfaces de AMD (ADL, © 2016-2022 Advanced Micro Devices, Inc.) y NVIDIA (NVAPI, © 2019-2022 NVIDIA CORPORATION), también con licencia MIT.</pre></details>
           <p class="muted">© 2026 Syax (syax.ag) · En colaboración con Rycerz eSports. Todos los derechos reservados. El nombre Optimaizer, su logo y la marca Rycerz eSports no se pueden usar en otras apps ni en versiones modificadas.</p>
         </div>
       </section>

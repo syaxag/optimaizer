@@ -52,6 +52,8 @@ Detecta tu procesador, gráfica, RAM, disco, versión de Windows y si es portát
 ### 📏 Antes y después *(nuevo)*
 Una prueba de unos 35 segundos que mide tu PC **antes de optimizar** y la repite **después**. Incluye una **prueba de FPS** con una escena 3D propia a 1080p sin límite de Hz (FPS medios y 1% más bajos, la mediana de 3 pasadas), además de CPU en un núcleo y en todos, memoria, latencia del sistema, tirones, procesos y arranque. Al optimizar, Optimaizer se abre solo **tras reiniciar** y mide el después sin que tengas que hacer nada, en cuanto Windows termina de cargar. Verás con números cuánto ha mejorado cada cosa y un índice global; los cambios dentro del margen de ruido se marcan como "≈" para no inventar mejoras. Si quieres, puedes **compartir tus resultados** con el equipo: el hardware, las mediciones, qué ajustes aplicaste y, si alguno falla, el nombre del ajuste y el error de Windows. Nunca tu nombre, tu usuario ni tus archivos. Así sabemos qué ajustes funcionan de verdad en PCs reales y arreglamos fallos antes de que los notes.
 
+**FPS en tus juegos:** también puedes medir tu juego de verdad. Eliges el juego, Optimaizer empieza a escuchar, lo abres y, ya en partida, pulsas **Ctrl+Mayús+F10**: mide 60 segundos (un pitido al empezar y dos al acabar) y guarda los FPS medios y el 1% más bajo. Tras optimizar repites y ves la diferencia. Usa **PresentMon** de Intel, que va dentro de Optimaizer y lee los fotogramas desde Windows sin inyectar nada en el juego. Empieza a escuchar antes de que abras el juego porque algunos antitrampas no dejan medir un juego ya abierto. Para comparar bien, mide la misma escena con la misma calidad gráfica.
+
 ### 🎯 Optimizar (perfiles)
 Tres paquetes de ajustes probados. Antes de aplicar se crea un **punto de restauración** y se guarda tu valor original de cada ajuste.
 
@@ -231,6 +233,6 @@ Optimaizer es gratis de usar, pero no es de código abierto: el código está aq
 - Solo las versiones publicadas aquí están firmadas: la app instalada rechaza cualquier actualización que no venga de este repositorio.
 - Las versiones 0.1.0 y 0.2.0 se publicaron con licencia MIT.
 
-Algunos ajustes se basan en proyectos MIT (ver [NOTICE.md](NOTICE.md)). De proyectos GPL solo usamos la investigación y los hechos técnicos (rutas de registro, GUIDs), nunca su código. Fuente Chakra Petch bajo licencia OFL.
+Algunos ajustes se basan en proyectos MIT (ver [NOTICE.md](NOTICE.md)). Optimaizer incluye, sin modificar, **PresentMon** de Intel (licencia MIT) para medir los FPS de tus juegos. De proyectos GPL solo usamos la investigación y los hechos técnicos (rutas de registro, GUIDs), nunca su código. Fuente Chakra Petch bajo licencia OFL.
 
 <div align="center"><sub>Hecho con 💜 para la comunidad · Optimaizer × Rycerz eSports</sub></div>
