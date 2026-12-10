@@ -1,0 +1,50 @@
+# Aplica y revierte cada ajuste del catálogo en una máquina Windows desechable de GitHub y marca en rojo
+# el que no quede activo o no vuelva exactamente a como estaba. Nunca se ejecuta en el PC de nadie.
+# La prueba está en src-tauri/src/ida_y_vuelta.rs. Para comprobar que detecta fallos, lánzalo a mano
+# desde la pestaña Actions con "romper" = el id de un ajuste (p. ej. show_ext): debe salir en rojo.
+name: ajustes
+
+on:
+  push:
+    paths: ["src-tauri/**", "tools/gen_catalog.py", ".github/workflows/ajustes.yml"]
+  pull_request:
+    paths: ["src-tauri/**", "tools/gen_catalog.py", ".github/workflows/ajustes.yml"]
+  workflow_dispatch:
+    inputs:
+      ajustes:
+        description: "Solo estos ajustes (ids separados por comas). Vacío = todos."
+        required: false
+        default: ""
+      romper:
+        description: "Id de un ajuste que se rompe a propósito, para ver que la prueba lo pone en rojo."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  ida-y-vuelta:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Ida y vuelta de cada ajuste
+        env:
+          OPTIMAIZER_PRUEBA_AJUSTES: maquina-desechable
+          OPTIMAIZER_AJUSTES: ${{ inputs.ajustes }}
+          OPTIMAIZER_ROMPER: ${{ inputs.romper }}
+        shell: pwsh
+        run: |
+          if (-not (Test-Path src-tauri/src/ida_y_vuelta.rs)) {
+            "Esta versión del código aún no trae la prueba de ida y vuelta: no hay nada que probar."
+            exit 0
+          }
+          cargo test --manifest-path src-tauri/Cargo.toml todos_los_ajustes_ida_y_vuelta -- --ignored --nocapture --test-threads=1 | Tee-Object -Variable salida
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Que un filtro mal escrito no dé verde sin haber probado nada.
+          if (-not ($salida -match 'test result: ok\. 1 passed')) { Write-Error "La prueba no llegó a ejecutarse."; exit 1 }
