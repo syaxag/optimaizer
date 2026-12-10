@@ -24,7 +24,8 @@ Escrito el 9 de diciembre de 2026, con la versión 0.3.1 publicada.
 | 3 | Pruebas automáticas de los ajustes | sin versión | Pegar un archivo en GitHub desde el navegador |
 | 4 | Modo Partida automático | 0.5.0 | Nada |
 | 5 | FPS medidos en tus juegos | 0.6.0 | Decidir cómo se incluye PresentMon |
-| 6 | Versión en inglés | 0.7.0 | Revisar la traducción |
+| 6 | Guía, tutorial y recomendaciones según tu PC | 0.7.0 | Leer los textos del tutorial y la tabla de reglas |
+| 7 | Versión en inglés | 0.8.0 | Revisar la traducción |
 
 El orden cambia un poco respecto a mi lista anterior: los detalles pendientes van primero porque son correcciones cortas, y las pruebas automáticas van antes de las funciones grandes para que las protejan.
 
@@ -129,10 +130,84 @@ La prueba de FPS actual usa una escena propia. Esta fase mide el juego real.
 
 ---
 
-## Fase 6 · Versión en inglés (versión 0.7.0)
+## Fase 6 · Guía, tutorial y recomendaciones según tu PC (versión 0.7.0)
 
-1. **Textos fuera del código.** Hoy están escritos dentro de `ui/app.js` (unas 1.560 líneas), `ui/index.html` y el catálogo. Se mueven a archivos de idioma.
-2. **Traducción al inglés** de la interfaz y de los 71 ajustes.
+Pedida el 10 de diciembre de 2026. Optimaizer ya hace muchas cosas (mediciones, Modo Partida automático, FPS en tus juegos) y quien lo abre por primera vez no sabe para qué sirve cada una ni qué le conviene a su PC. Esta fase no añade ajustes: hace que la app explique, guíe y avise.
+
+Va antes que la versión en inglés a propósito: añade mucho texto, y así se traduce todo una sola vez.
+
+Las partes van en este orden. El tutorial va casi al final porque describe la interfaz ya terminada.
+
+### 6.1 · «En tu PC»: cada recomendación, según tus componentes
+
+1. **Un veredicto por ajuste y por perfil**, con su motivo en una frase que nombra tu componente:
+   - «Te conviene», «Poco efecto en tu PC», «No te conviene» o «No aplica».
+   - Ejemplo: «Poco efecto en tu PC: tu procesador es reciente y desactivar la Integridad de memoria casi no da FPS, pero sí quita seguridad».
+2. **Reglas escritas en el catálogo, cada una con su fuente.** Parten de lo que Optimaizer ya detecta (portátil o sobremesa, batería, tipo de disco, RAM, Hz del monitor) más lo que falta por detectar: generación y núcleos del procesador, y si la gráfica es dedicada o integrada.
+   - Dónde: `tools/gen_catalog.py` (las reglas), `src-tauri/src/system.rs` (los datos nuevos) y una función `tweakFit` junto a `tweakSupported` en `ui/app.js`.
+3. **Sin inventar.** Si no hay evidencia de que un ajuste dependa del hardware, la app dice «Efecto parecido en cualquier PC». No se prometen FPS por componente.
+4. **El perfil recomendado explica por qué es ese** para tu equipo, y el Panel ordena «Qué te está quitando rendimiento» por lo que más pesa en tu PC. Un monitor a 60 Hz que admite 144 va antes que cualquier ajuste.
+
+### 6.2 · «Qué va a pasar ahora», después de optimizar
+
+Hoy, al terminar de aplicar, solo sale un registro y una pregunta de reinicio. Pasa a ser una pantalla de resumen con tres bloques:
+
+1. **Qué cambió:** cuántos ajustes, y qué vas a notar distinto. Sale del campo `warning` que ya tienen 22 ajustes, por ejemplo una búsqueda de Windows más lenta si quitaste la indexación.
+2. **Qué va a pasar al reiniciar,** en orden y con sus motivos: qué ajustes necesitan reinicio, qué ventana de permiso te mostrará Windows al volver y por qué aceptarla, que Optimaizer se abrirá solo y medirá el después, y que no toques nada durante ese medio minuto.
+   - Antes de escribir el texto compruebo qué aparece exactamente al arrancar, para describirlo tal cual.
+3. **Qué te queda por hacer a ti,** porque Optimaizer no puede: activar XMP si tu RAM va por debajo de su velocidad, subir los Hz del monitor, actualizar el driver de la gráfica. Cada punto lleva a su sección.
+4. Lo mismo, en pequeño, al encender el Modo Partida automático («desde ahora Optimaizer se abre junto al reloj») y al instalar drivers.
+   - Dónde: la función que aplica el perfil y `applySafe` en `ui/app.js`.
+
+### 6.3 · Pruebas guiadas paso a paso
+
+1. **«Antes y después» con pasos numerados:** medir antes, optimizar, reiniciar, medir después, resultado. Siempre se ve en cuál estás y hay un solo botón para el siguiente.
+   - Antes de medir, una lista corta: cierra juegos y navegador, enchufa el portátil, no toques el ratón.
+2. **«FPS en tus juegos» con pasos numerados:** elegir el juego, empezar a escuchar, abrir el juego, Ctrl+Mayús+F10 ya en partida, jugar 60 s, volver. Con el aviso de repetir la misma escena y los mismos gráficos para que la comparación valga.
+3. **Corregir la ayuda antigua de Respaldo,** que todavía manda a descargar CapFrameX o PresentMon aparte. Ya lo hace Optimaizer.
+4. **Dónde viven las mediciones.** El Panel tiene hoy cinco bloques. Propongo una sección nueva «Mediciones» con las dos pruebas y su guía, y dejar en el Panel solo el resumen y el siguiente paso.
+   - Dónde: `renderBench` y `renderFpsGame` en `ui/app.js`, `ui/index.html`.
+
+### 6.4 · Tutorial de bienvenida, opcional
+
+1. **Aparece una sola vez, al terminar la primera medición:** «¿Te enseño Optimaizer en un minuto?», con «Sí, enséñame» y «Ahora no».
+2. **Recorrido sobre la interfaz real:** oscurece el resto, ilumina cada parte y la explica en dos líneas. Unos ocho pasos: Panel, Optimizar, Modo Partida, Ajustes, Limpieza, Drivers y BIOS, Respaldo y Mediciones.
+3. **Se puede saltar en cualquier paso** (botón «Saltar» o Esc) y no vuelve a salir solo.
+4. **Se puede repetir:** un botón «?» en la cabecera de cada sección repite solo su paso, y en Acerca de se repite entero.
+5. **Cada sección dice en una línea para qué sirve y cuándo usarla,** y los términos (FPS, 1% bajo, latencia, HAGS, VBS, XMP) llevan su explicación al pasar el ratón.
+   - Dónde: un archivo nuevo `ui/tour.js`, estilos en `ui/style.css`. Lo visto o saltado se guarda con el resto de preferencias.
+
+### 6.5 · Interfaz y animaciones
+
+1. **Un solo sistema de movimiento:** mismas duraciones y curvas en toda la app. Hoy hay unas 25 animaciones sueltas.
+2. **Animaciones que informan:** lista de pasos con marcas mientras se aplica un perfil, resultado que se revela con su cifra, pasos de las pruebas que avanzan, foco del tutorial que se desplaza.
+3. **Sin coste mientras juegas:** solo `transform` y `opacity`, y ninguna animación con el Modo Partida activo o la ventana oculta.
+4. **Interruptor «Reducir animaciones»,** además de respetar el ajuste de Windows.
+5. **Repaso visual** de las secciones que crecieron en las fases 4 y 5: Panel y Modo Partida.
+
+**Necesito de ti:**
+- Leer los textos del tutorial y de «Qué va a pasar ahora» antes de darlos por buenos.
+- Revisar la tabla de reglas de «En tu PC» (ajuste, condición, veredicto, fuente) antes de programarla.
+- Decidir si las mediciones pasan a una sección propia.
+
+**Prueba de la fase:**
+- **Reglas:** pruebas automáticas con PCs inventados (portátil con 8 GB y gráfica integrada, sobremesa con gráfica dedicada, procesador antiguo) que comprueban cada veredicto. Y en tu PC, solo leyendo, la lista de veredictos para que veas si tienen sentido.
+- **Tutorial:** en la vista previa, primera apertura simulada: completar el recorrido, saltarlo a medias y repetirlo desde el «?». Sin errores en la consola, también con la ventana en su tamaño mínimo.
+- **«Qué va a pasar ahora»:** con una aplicación simulada, el resumen nombra exactamente los ajustes que piden reinicio y sus avisos. No se aplica nada en tu PC.
+- **Animaciones:** con «Reducir animaciones» no se mueve nada, y con la ventana abierta en reposo la app no gasta CPU medible.
+
+**Riesgos:**
+- Que el tutorial moleste. Por eso sale una vez, se salta con una tecla y no tapa ninguna acción.
+- Que un veredicto prometa de más. Por eso cada regla lleva fuente, y sin fuente la app dice «Efecto parecido en cualquier PC».
+
+**No entra en esta fase:** mostrar «medido en PCs como el tuyo» con las mediciones compartidas de la Fase 2. Hace falta saber antes cuántos resultados hay; con pocos, el dato engañaría.
+
+---
+
+## Fase 7 · Versión en inglés (versión 0.8.0)
+
+1. **Textos fuera del código.** Hoy están escritos dentro de `ui/app.js` (unas 1.700 líneas), `ui/index.html` y el catálogo. Se mueven a archivos de idioma.
+2. **Traducción al inglés** de la interfaz, de los 71 ajustes, del tutorial y de las reglas de «En tu PC».
 3. **Selector de idioma**, que arranca según el idioma de Windows.
 4. **Mensajes del backend** en Rust, que también están en español.
 
