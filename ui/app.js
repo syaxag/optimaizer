@@ -812,17 +812,20 @@ function renderPanel() {
   $("#pill-admin").title = s.is_admin ? T("Optimaizer tiene permisos de administrador") : T("Ábrelo como administrador para aplicar ajustes");
 }
 
-/** Gráficas dedicadas con la antigüedad de su driver y la web oficial para actualizarlo. */
-function driverAges() {
+/** Gráficas con la antigüedad de su driver y la web oficial para actualizarlo.
+ *  Si hay gráfica dedicada (p. ej. RTX 5060 Ti + iGPU AMD Radeon), en el Panel solo se comprueba la dedicada. */
+function driverAges(onlyDedicated = true) {
   const VENDORS = [
     [/nvidia/i, "NVIDIA", LANG === "es" ? "https://www.nvidia.com/es-es/drivers/" : "https://www.nvidia.com/en-us/drivers/"],
     [/radeon/i, "AMD Radeon", LANG === "es" ? "https://www.amd.com/es/support/download/drivers.html" : "https://www.amd.com/en/support/download/drivers.html"],
     [/intel.*(arc|iris|uhd)/i, "Intel", "https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html"],
   ];
+  const { dedicated } = gpuInfo(state.sys);
   return (state.sys?.gpu_drivers || []).flatMap((g) => {
+    if (onlyDedicated && dedicated.length > 0 && !dedicated.includes(g.name)) return [];
     const v = VENDORS.find(([re]) => re.test(g.name || ""));
     if (!v || !g.date) return [];
-    return [{ short: v[1], url: v[2], date: g.date, version: g.version, days: (Date.now() - Date.parse(g.date)) / 864e5 }];
+    return [{ name: g.name, short: v[1], url: v[2], date: g.date, version: g.version, days: (Date.now() - Date.parse(g.date)) / 864e5 }];
   });
 }
 
@@ -1346,10 +1349,10 @@ function ageTag(d) {
   return `<span class="age ${y >= 3 ? "old" : days < 180 ? "new" : ""}">${txt}</span>`;
 }
 async function loadDrivers() {
-  const gpus = driverAges();
+  const gpus = driverAges(false);
   const allGpu = state.sys?.gpu_drivers || [];
   $("#drv-gpu").innerHTML = allGpu.length ? allGpu.map((g) => {
-    const v = gpus.find((x) => x.version === g.version);
+    const v = gpus.find((x) => x.name === g.name && x.version === g.version);
     return `<div class="card drv-card"><div class="head hw"><div class="ic">${icon("gpu")}</div><div><h3 style="margin:0">${esc(g.name)}</h3><div class="ver">${T("Versión {v}", { v: esc(g.version || "?") })} · ${esc(g.date || T("sin fecha"))}</div></div></div>
       <div class="foot">${ageTag(g.date)}${v ? `<button class="btn sm" data-url="${v.url}">${icon("download")} ${T("Web de {brand}", { brand: esc(v.short) })}</button>` : `<span class="muted small">${T("Se actualiza con Windows Update")}</span>`}</div></div>`;
   }).join("") : `<div class="card empty">${T("No se detectó ninguna gráfica.")}</div>`;
