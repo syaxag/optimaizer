@@ -61,8 +61,8 @@
    "category": "juegos",
    "name": "Desactivar grabación en segundo plano (Game DVR)",
    "name_en": "Turn off background recording (Game DVR)",
-   "description": "Evita que la Xbox Game Bar grabe/capture en segundo plano mientras juegas. En Windows 11 la Game Bar (Win+G) sigue funcionando; en Windows 10 puede dejar de abrirse hasta que lo desactives.",
-   "description_en": "Stops the Xbox Game Bar from recording/capturing in the background while you play. On Windows 11 the Game Bar (Win+G) keeps working; on Windows 10 it may stop opening until you turn this off.",
+   "description": "Evita que la Xbox Game Bar grabe/capture en segundo plano mientras juegas. La Game Bar (Win+G) sigue funcionando.",
+   "description_en": "Stops the Xbox Game Bar from recording/capturing in the background while you play. The Game Bar (Win+G) keeps working.",
    "level": 1,
    "risk": "bajo",
    "evidence": "media",
@@ -301,8 +301,8 @@
    "category": "juegos",
    "name": "Prioridad de multimedia (MMCSS) para juegos",
    "name_en": "Multimedia priority (MMCSS) for games",
-   "description": "Pide a Windows que trate con más prioridad de CPU a los juegos que se registran como tal (pocos lo hacen) y reserva menos CPU para tareas de fondo. Efecto pequeño.",
-   "description_en": "Asks Windows to give more CPU priority to games that register as such (few do) and reserves less CPU for background tasks. Small effect.",
+   "description": "Sube la prioridad de GPU y CPU que Windows asigna a las tareas registradas como juego.",
+   "description_en": "Raises the GPU and CPU priority that Windows gives to tasks registered as games.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -342,6 +342,29 @@
      "kind": "dword",
      "value": 10
     }
+   ]
+  },
+  {
+   "id": "priority_sep",
+   "category": "juegos",
+   "name": "Prioridad al programa en primer plano (Win32PrioritySeparation)",
+   "name_en": "Priority to the foreground program (Win32PrioritySeparation)",
+   "description": "Da intervalos de CPU más cortos y variables favoreciendo la ventana activa (valor 0x26). Experimental: sin benchmarks sólidos.",
+   "description_en": "Gives shorter, variable CPU time slices that favor the active window (value 0x26). Experimental: no solid benchmarks.",
+   "level": 3,
+   "risk": "bajo",
+   "evidence": "baja",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+     "name": "Win32PrioritySeparation",
+     "kind": "dword",
+     "value": 38
+    }
+   ],
+   "sources": [
+    "https://learn.microsoft.com/en-us/previous-versions/cc976120(v=technet.10)"
    ]
   },
   {
@@ -475,7 +498,7 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "powercfg /setacvalueindex scheme_current sub_processor CPMINCORES 100; if ($LASTEXITCODE) { throw 'powercfg no aceptó el valor / powercfg rejected the value' }; powercfg /setactive scheme_current",
+     "apply": "powercfg /setacvalueindex scheme_current sub_processor CPMINCORES 100; powercfg /setactive scheme_current",
      "revert": "$s='{prev}'; $g='scheme_current'; $v=$s; if ($s -match '^([0-9a-fA-F-]{36})\\|(\\d+)$') { $g=$Matches[1]; $v=$Matches[2] }; if ($v -notmatch '^\\d+$') { $v='5' }; powercfg /setacvalueindex $g sub_processor CPMINCORES $v; powercfg /setactive scheme_current",
      "check": "(& { $l=@(powercfg /qh scheme_current sub_processor CPMINCORES | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }) -eq 100",
      "read": "$g=[regex]::Match((powercfg /getactivescheme | Out-String),'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value;$v=(& { $l=@(powercfg /qh scheme_current sub_processor CPMINCORES | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }); if ($g -and $null -ne $v) { $g + '|' + $v }",
@@ -519,7 +542,7 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "powercfg /setacvalueindex scheme_current sub_pciexpress aspm 0; if ($LASTEXITCODE) { throw 'powercfg no aceptó el valor / powercfg rejected the value' }; powercfg /setactive scheme_current",
+     "apply": "powercfg /setacvalueindex scheme_current sub_pciexpress aspm 0; powercfg /setactive scheme_current",
      "revert": "$s='{prev}'; $g='scheme_current'; $v=$s; if ($s -match '^([0-9a-fA-F-]{36})\\|(\\d+)$') { $g=$Matches[1]; $v=$Matches[2] }; if ($v -notmatch '^\\d+$') { $v='1' }; powercfg /setacvalueindex $g sub_pciexpress aspm $v; powercfg /setactive scheme_current",
      "check": "(& { $l=@(powercfg /qh scheme_current sub_pciexpress aspm | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }) -eq 0",
      "read": "$g=[regex]::Match((powercfg /getactivescheme | Out-String),'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value;$v=(& { $l=@(powercfg /qh scheme_current sub_pciexpress aspm | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }); if ($g -and $null -ne $v) { $g + '|' + $v }",
@@ -527,7 +550,7 @@
     },
     {
      "t": "ps",
-     "apply": "powercfg /setacvalueindex scheme_current sub_disk diskidle 0; if ($LASTEXITCODE) { throw 'powercfg no aceptó el valor / powercfg rejected the value' }; powercfg /setactive scheme_current",
+     "apply": "powercfg /setacvalueindex scheme_current sub_disk diskidle 0; powercfg /setactive scheme_current",
      "revert": "$s='{prev}'; $g='scheme_current'; $v=$s; if ($s -match '^([0-9a-fA-F-]{36})\\|(\\d+)$') { $g=$Matches[1]; $v=$Matches[2] }; if ($v -notmatch '^\\d+$') { $v='1200' }; powercfg /setacvalueindex $g sub_disk diskidle $v; powercfg /setactive scheme_current",
      "check": "(& { $l=@(powercfg /qh scheme_current sub_disk diskidle | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }) -eq 0",
      "read": "$g=[regex]::Match((powercfg /getactivescheme | Out-String),'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value;$v=(& { $l=@(powercfg /qh scheme_current sub_disk diskidle | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }); if ($g -and $null -ne $v) { $g + '|' + $v }",
@@ -730,8 +753,8 @@
    "category": "rendimiento",
    "name": "No registrar la última fecha de acceso (NTFS)",
    "name_en": "Don't record the last access date (NTFS)",
-   "description": "Evita una escritura extra en disco cada vez que se lee un archivo. En discos de más de 128 GB Windows ya lo hace solo, así que normalmente no notarás diferencia.",
-   "description_en": "Avoids an extra disk write every time a file is read. On disks over 128 GB Windows already does this on its own, so you usually won't notice a difference.",
+   "description": "Evita una escritura extra en disco cada vez que se lee un archivo.",
+   "description_en": "Avoids an extra disk write every time a file is read.",
    "level": 2,
    "risk": "bajo",
    "evidence": "baja",
@@ -743,8 +766,7 @@
      "kind": "dword",
      "value": 2147483649
     }
-   ],
-   "reboot": true
+   ]
   },
   {
    "id": "ntfs_8dot3_off",
@@ -1147,9 +1169,9 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$f=0; foreach($t in $k){ try { $t | Disable-ScheduledTask -EA Stop | Out-Null } catch { $f++ } }; if($k.Count -and $f -eq $k.Count){ throw 'Windows no dejó desactivar las tareas: abre Optimaizer como administrador / run Optimaizer as administrator' }",
+     "apply": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k | Disable-ScheduledTask -EA SilentlyContinue | Out-Null",
      "revert": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$s='{prev}'; if ($s -eq 'ninguna') { $k=@() } elseif ($s) { $w=$s -split ';'; $k=@($k | Where-Object { $w -contains ($_.TaskPath + $_.TaskName) }) }; $k | Enable-ScheduledTask -EA SilentlyContinue | Out-Null",
-     "check": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$s=New-Object -ComObject Schedule.Service;$s.Connect();$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); try { $s.GetFolder($x.Substring(0,$i)).GetTask($x.Substring($i+1)) } catch {} });$k.Count -gt 0 -and -not ($k | Where-Object { $_.Enabled })",
+     "check": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })",
      "read": "$l=@('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator','\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip','\\Microsoft\\Windows\\Autochk\\Proxy','\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient','\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$a=@($k | Where-Object { $_.State -ne 'Disabled' } | ForEach-Object { $_.TaskPath + $_.TaskName }); if ($a.Count) { $a -join ';' } else { 'ninguna' }",
      "prev_default": ""
     }
@@ -1172,9 +1194,9 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$f=0; foreach($t in $k){ try { $t | Disable-ScheduledTask -EA Stop | Out-Null } catch { $f++ } }; if($k.Count -and $f -eq $k.Count){ throw 'Windows no dejó desactivar las tareas: abre Optimaizer como administrador / run Optimaizer as administrator' }",
+     "apply": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k | Disable-ScheduledTask -EA SilentlyContinue | Out-Null",
      "revert": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$s='{prev}'; if ($s -eq 'ninguna') { $k=@() } elseif ($s) { $w=$s -split ';'; $k=@($k | Where-Object { $w -contains ($_.TaskPath + $_.TaskName) }) }; $k | Enable-ScheduledTask -EA SilentlyContinue | Out-Null",
-     "check": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$s=New-Object -ComObject Schedule.Service;$s.Connect();$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); try { $s.GetFolder($x.Substring(0,$i)).GetTask($x.Substring($i+1)) } catch {} });$k.Count -gt 0 -and -not ($k | Where-Object { $_.Enabled })",
+     "check": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$k.Count -gt 0 -and -not ($k | Where-Object { $_.State -ne 'Disabled' })",
      "read": "$l=@('\\Microsoft\\Windows\\Application Experience\\MareBackup','\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask','\\Microsoft\\Windows\\Windows Error Reporting\\QueueReporting','\\Microsoft\\Windows\\Maps\\MapsToastTask','\\Microsoft\\Windows\\Maps\\MapsUpdateTask','\\Microsoft\\Windows\\Maintenance\\WinSAT','\\Microsoft\\Windows\\Power Efficiency Diagnostics\\AnalyzeSystem','\\Microsoft\\Windows\\Flighting\\FeatureConfig\\UsageDataReporting');$k=@(foreach($x in $l){ $i=$x.LastIndexOf([char]92); Get-ScheduledTask -TaskPath $x.Substring(0,$i+1) -TaskName $x.Substring($i+1) -EA SilentlyContinue });$a=@($k | Where-Object { $_.State -ne 'Disabled' } | ForEach-Object { $_.TaskPath + $_.TaskName }); if ($a.Count) { $a -join ';' } else { 'ninguna' }",
      "prev_default": ""
     }
@@ -1330,8 +1352,8 @@
      "value": "Deny"
     }
    ],
-   "warning": "El Tiempo, Mapas y 'Buscar mi dispositivo' no podrán usar tu ubicación. En Windows 11 reciente, además, algunas apps no podrán listar las redes Wi-Fi, y la zona horaria automática y la luz nocturna al atardecer dejan de funcionar.",
-   "warning_en": "Weather, Maps and 'Find my device' won't be able to use your location. On recent Windows 11, some apps also won't be able to list Wi-Fi networks, and automatic time zone and Night light at sunset stop working."
+   "warning": "El Tiempo, Mapas y 'Buscar mi dispositivo' no podrán usar tu ubicación.",
+   "warning_en": "Weather, Maps and 'Find my device' won't be able to use your location."
   },
   {
    "id": "edge_debloat",
@@ -1683,8 +1705,8 @@
    "category": "red",
    "name": "DNS rápido (Cloudflare 1.1.1.1)",
    "name_en": "Fast DNS (Cloudflare 1.1.1.1)",
-   "description": "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida. Cambia solo el DNS IPv4: si tu conexión usa IPv6, Windows puede seguir consultando el DNS de tu router.",
-   "description_en": "Changes the DNS of your active adapters to Cloudflare. It can speed up loading websites and launchers; it doesn't change your in-game ping. It changes IPv4 DNS only: if your connection uses IPv6, Windows may keep using your router's DNS.",
+   "description": "Cambia el DNS de tus adaptadores activos a Cloudflare. Puede acelerar la carga de webs y launchers; no cambia el ping en partida.",
+   "description_en": "Changes the DNS of your active adapters to Cloudflare. It can speed up loading websites and launchers; it doesn't change your in-game ping.",
    "level": 0,
    "risk": "bajo",
    "evidence": "calidad",
@@ -1692,7 +1714,7 @@
     {
      "t": "ps",
      "apply": "Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and (Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue) } | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') }",
-     "revert": "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue } | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } elseif ((Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -EA SilentlyContinue).ServerAddresses -contains '1.1.1.1') { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
+     "revert": "$s='{prev}'; $m=@{}; foreach($e in ($s -split ';')){ $f=$e -split '=',2; if($f.Count -eq 2){ $m[$f[0]]=$f[1] } }; Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -EA SilentlyContinue } | ForEach-Object { $d=$m[[string]$_.InterfaceGuid]; if ($d) { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ($d -split '[ ,]+' | Where-Object { $_ }) } else { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses } }",
      "check": "[bool](Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses -contains '1.1.1.1' })",
      "read": "(Get-NetAdapter -Physical | ForEach-Object { [string]$_.InterfaceGuid + '=' + [string](Get-ItemProperty ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\' + $_.InterfaceGuid) -EA SilentlyContinue).NameServer }) -join ';'",
      "prev_default": ""
@@ -1714,7 +1736,7 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });$c=@($p | Where-Object { $_.RegistryValue[0] -ne '0' }); $f=0; foreach($e in $c){ try { Set-NetAdapterAdvancedProperty -Name $e.Name -RegistryKeyword $e.RegistryKeyword -RegistryValue 0 -EA Stop } catch { $f++ } }; if($c.Count -and $f -eq $c.Count){ throw 'Windows no dejó cambiar la tarjeta de red: abre Optimaizer como administrador / run Optimaizer as administrator' }",
+     "apply": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });$p | Where-Object { $_.RegistryValue[0] -ne '0' } | ForEach-Object { Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword $_.RegistryKeyword -RegistryValue 0 -EA SilentlyContinue }",
      "revert": "$s='{prev}'; foreach($e in ($s -split ';')){ $f=$e -split '\\|'; if($f.Count -eq 3 -and $f[2] -ne '0'){ Set-NetAdapterAdvancedProperty -Name $f[0] -RegistryKeyword $f[1] -RegistryValue $f[2] -EA SilentlyContinue } }",
      "check": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });$p.Count -gt 0 -and -not ($p | Where-Object { $_.RegistryValue[0] -ne '0' })",
      "read": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*EEE','AdvancedEEE','EnableGreenEthernet','PowerSavingMode','GigaLite','EEELinkAdvertisement','ReduceSpeedOnPowerDown','ULPMode') -contains $_.RegistryKeyword -and $_.RegistryValue });($p | ForEach-Object { $_.Name.Replace([string][char]39, [string][char]39 + [char]39) + '|' + $_.RegistryKeyword + '|' + $_.RegistryValue[0] }) -join ';'",
@@ -1741,7 +1763,7 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });$c=@($p | Where-Object { $_.RegistryValue[0] -ne '0' }); $f=0; foreach($e in $c){ try { Set-NetAdapterAdvancedProperty -Name $e.Name -RegistryKeyword $e.RegistryKeyword -RegistryValue 0 -EA Stop } catch { $f++ } }; if($c.Count -and $f -eq $c.Count){ throw 'Windows no dejó cambiar la tarjeta de red: abre Optimaizer como administrador / run Optimaizer as administrator' }",
+     "apply": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });$p | Where-Object { $_.RegistryValue[0] -ne '0' } | ForEach-Object { Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword $_.RegistryKeyword -RegistryValue 0 -EA SilentlyContinue }",
      "revert": "$s='{prev}'; foreach($e in ($s -split ';')){ $f=$e -split '\\|'; if($f.Count -eq 3 -and $f[2] -ne '0'){ Set-NetAdapterAdvancedProperty -Name $f[0] -RegistryKeyword $f[1] -RegistryValue $f[2] -EA SilentlyContinue } }",
      "check": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });$p.Count -gt 0 -and -not ($p | Where-Object { $_.RegistryValue[0] -ne '0' })",
      "read": "$p=@(Get-NetAdapter -Physical | Get-NetAdapterAdvancedProperty -AllProperties -EA SilentlyContinue | Where-Object { @('*InterruptModeration') -contains $_.RegistryKeyword -and $_.RegistryValue });($p | ForEach-Object { $_.Name.Replace([string][char]39, [string][char]39 + [char]39) + '|' + $_.RegistryKeyword + '|' + $_.RegistryValue[0] }) -join ';'",
@@ -1775,8 +1797,30 @@
    ],
    "sources": [
     "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior"
+   ]
+  },
+  {
+   "id": "wu_no_auto_reboot",
+   "category": "estabilidad",
+   "name": "Windows Update no reinicia el PC solo",
+   "name_en": "Windows Update doesn't restart the PC on its own",
+   "description": "Pide a Windows Update que no reinicie el PC mientras hay una sesión abierta. En Windows Home y Pro, Windows puede no respetarlo siempre: configura también tus 'Horas activas' en Windows Update para ir sobre seguro.",
+   "description_en": "Asks Windows Update not to restart the PC while someone is signed in. On Windows Home and Pro, Windows may not always respect it: also set your 'Active hours' in Windows Update to be safe.",
+   "level": 1,
+   "risk": "bajo",
+   "evidence": "calidad",
+   "actions": [
+    {
+     "t": "reg",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+     "name": "NoAutoRebootWithLoggedOnUsers",
+     "kind": "dword",
+     "value": 1
+    }
    ],
-   "requires": "ssd"
+   "sources": [
+    "https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart"
+   ]
   },
   {
    "id": "wu_drivers_off",
@@ -1841,7 +1885,7 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "powercfg /setacvalueindex scheme_current sub_sleep rtcwake 0; if ($LASTEXITCODE) { throw 'powercfg no aceptó el valor / powercfg rejected the value' }; powercfg /setactive scheme_current",
+     "apply": "powercfg /setacvalueindex scheme_current sub_sleep rtcwake 0; powercfg /setactive scheme_current",
      "revert": "$s='{prev}'; $g='scheme_current'; $v=$s; if ($s -match '^([0-9a-fA-F-]{36})\\|(\\d+)$') { $g=$Matches[1]; $v=$Matches[2] }; if ($v -notmatch '^\\d+$') { $v='1' }; powercfg /setacvalueindex $g sub_sleep rtcwake $v; powercfg /setactive scheme_current",
      "check": "(& { $l=@(powercfg /qh scheme_current sub_sleep rtcwake | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }) -eq 0",
      "read": "$g=[regex]::Match((powercfg /getactivescheme | Out-String),'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value;$v=(& { $l=@(powercfg /qh scheme_current sub_sleep rtcwake | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }); if ($g -and $null -ne $v) { $g + '|' + $v }",
@@ -1849,7 +1893,7 @@
     },
     {
      "t": "ps",
-     "apply": "powercfg /setdcvalueindex scheme_current sub_sleep rtcwake 0; if ($LASTEXITCODE) { throw 'powercfg no aceptó el valor / powercfg rejected the value' }; powercfg /setactive scheme_current",
+     "apply": "powercfg /setdcvalueindex scheme_current sub_sleep rtcwake 0; powercfg /setactive scheme_current",
      "revert": "$s='{prev}'; $g='scheme_current'; $v=$s; if ($s -match '^([0-9a-fA-F-]{36})\\|(\\d+)$') { $g=$Matches[1]; $v=$Matches[2] }; if ($v -notmatch '^\\d+$') { $v='2' }; powercfg /setdcvalueindex $g sub_sleep rtcwake $v; powercfg /setactive scheme_current",
      "check": "(& { $l=@(powercfg /qh scheme_current sub_sleep rtcwake | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-1] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }) -eq 0",
      "read": "$g=[regex]::Match((powercfg /getactivescheme | Out-String),'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value;$v=(& { $l=@(powercfg /qh scheme_current sub_sleep rtcwake | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-1] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }); if ($g -and $null -ne $v) { $g + '|' + $v }",
@@ -1870,7 +1914,7 @@
    "actions": [
     {
      "t": "ps",
-     "apply": "powercfg /setacvalueindex scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0; if ($LASTEXITCODE) { throw 'powercfg no aceptó el valor / powercfg rejected the value' }; powercfg /setactive scheme_current",
+     "apply": "powercfg /setacvalueindex scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0; powercfg /setactive scheme_current",
      "revert": "$s='{prev}'; $g='scheme_current'; $v=$s; if ($s -match '^([0-9a-fA-F-]{36})\\|(\\d+)$') { $g=$Matches[1]; $v=$Matches[2] }; if ($v -notmatch '^\\d+$') { $v='1' }; powercfg /setacvalueindex $g 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 $v; powercfg /setactive scheme_current",
      "check": "(& { $l=@(powercfg /qh scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }) -eq 0",
      "read": "$g=[regex]::Match((powercfg /getactivescheme | Out-String),'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value;$v=(& { $l=@(powercfg /qh scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 | Where-Object { $_.Trim() }); if ($l.Count -ge 2 -and $l[-2] -match ':\\s*(0x[0-9a-fA-F]+)\\s*$') { [Convert]::ToInt64($Matches[1],16) } }); if ($g -and $null -ne $v) { $g + '|' + $v }",

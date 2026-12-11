@@ -4,10 +4,11 @@
 
 const crypto = require("crypto");
 const { list, get, del } = require("@vercel/blob");
-const { index } = require("../lib/comun");
+const { index, limited } = require("../lib/comun");
 
 const MAX_BLOBS = 3000;
 const MIN_N = 10; // por debajo de esto no se saca ninguna conclusión
+const authHits = new Map();
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const median = (a) => {
@@ -64,7 +65,7 @@ function summarize(envios) {
     return { ...e, idx: idx == null ? null : idx - 100, fps: fpsOk ? (e.result.fps_avg / e.before.fps_avg - 1) * 100 : null };
   }).filter((e) => e.idx != null);
 
-  const byProfile = {};
+  const byProfile = Object.create(null);
   for (const e of afters) (byProfile[e.profile || "Ajustes sueltos"] ||= []).push(e);
 
   const withList = afters.filter((e) => Array.isArray(e.tweaks));
@@ -135,25 +136,42 @@ ${test ? `<h2>Limpiar</h2><form method="post" action="?pruebas=1&borrar=1" onsub
 </body></html>`;
 }
 
+function sameOrigin(req) {
+  const host = String(req.headers.host || "").toLowerCase();
+  const src = req.headers.origin || req.headers.referer;
+  if (!host || !src) return false;
+  try {
+    return new URL(src).host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
 module.exports = async (req, res) => {
   const ok = authorized(req);
-  if (ok === null) return res.status(503).send("Falta la variable de entorno PANEL_PASSWORD en Vercel.");
+  if (ok === null) return res.status(503).send("Panel no configurado.");
   if (!ok) {
+    if (limited(authHits, req, 20)) return res.status(429).send("Demasiados intentos.");
     res.setHeader("WWW-Authenticate", 'Basic realm="Optimaizer", charset="UTF-8"');
     return res.status(401).send("Contraseña necesaria.");
   }
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
   const test = req.query?.pruebas === "1";
-  let deleted;
-  if (req.method === "POST" && test && req.query?.borrar === "1") {
-    const all = await listAll("pruebas/");
-    for (let i = 0; i < all.length; i += 500) await del(all.slice(i, i + 500).map((b) => b.url));
-    deleted = all.length;
-  } else if (req.method !== "GET") {
-    return res.status(405).send("Método no permitido.");
-  }
   const base = test ? "pruebas/" : "";
   try {
+    let deleted;
+    if (req.method === "POST" && test && req.query?.borrar === "1") {
+      if (!sameOrigin(req)) return res.status(403).send("Origen no permitido.");
+      const all = await listAll("pruebas/");
+      for (let i = 0; i < all.length; i += 500) await del(all.slice(i, i + 500).map((b) => b.url));
+      deleted = all.length;
+    } else if (req.method !== "GET") {
+      return res.status(405).send("Método no permitido.");
+    }
     const [envios, fallos] = await Promise.all([readAll(await listAll(`${base}envios/`)), readAll(await listAll(`${base}fallos/`))]);
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send(page(summarize(envios), groupFallos(fallos), test, deleted));

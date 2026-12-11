@@ -49,12 +49,15 @@ fn spi(action: u32, ui: u32, pv: *mut c_void, win_ini: u32) -> bool {
 
 /// Número guardado como texto en HKCU (así guarda Windows estos valores); si falta, el valor de fábrica.
 fn reg_num(sub: &str, name: &str, default: u32) -> u32 {
-    RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey(sub)
-        .and_then(|k| k.get_value::<String, _>(name))
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(default)
+    let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(sub) else {
+        return default;
+    };
+    if let Ok(s) = k.get_value::<String, _>(name) {
+        if let Ok(n) = s.trim().parse() {
+            return n;
+        }
+    }
+    k.get_value::<u32, _>(name).unwrap_or(default)
 }
 
 fn flags(get: u32, set: u32, sub: &str, default: u32) -> bool {
@@ -93,7 +96,8 @@ fn apply_one(name: &str) -> bool {
         "sticky" => {
             let a = flags(SPI_GETSTICKYKEYS, SPI_SETSTICKYKEYS, r"Control Panel\Accessibility\StickyKeys", 510);
             let b = flags(SPI_GETTOGGLEKEYS, SPI_SETTOGGLEKEYS, r"Control Panel\Accessibility\ToggleKeys", 62);
-            a && b && filter_keys()
+            let c = filter_keys();
+            a && b && c
         }
         _ => false,
     }

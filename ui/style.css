@@ -16,7 +16,7 @@
   --text: #e8ecf1;
   --soft: #c3cad5;
   --muted: #8790a0;
-  --dim: #59616e;
+  --dim: #7c8696;
   --acc: #2f8fff;
   --acc-rgb: 47, 143, 255;
   --acc2: #5ec8ff;
@@ -53,7 +53,8 @@ body::before { /* rejilla de puntos muy sutil */
   mask-image: linear-gradient(180deg, #000, transparent 70%);
 }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-code { background: #ffffff0d; padding: 1px 6px; border-radius: 3px; font-size: 12px; user-select: text; }
+code, .modal .body, .result-box, .hw .value, .upd-notes, .diag .d, .tw .desc { user-select: text; }
+code { background: #ffffff0d; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .hidden { display: none !important; }
@@ -456,6 +457,7 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: var(--muted); border-radius: 2px; transition: transform var(--t-slow) var(--spring), background-color var(--t); }
 .switch input:checked + span { background: rgba(var(--acc-rgb), .15); border-color: var(--acc); }
 .switch input:checked + span::before { transform: translateX(20px); background: var(--acc); }
+.switch input:focus-visible + span { outline: 2px solid var(--acc); outline-offset: 2px; }
 .switch input:disabled + span { cursor: not-allowed; opacity: .5; }
 
 /* Pestañas */

@@ -107,7 +107,10 @@ pub struct Catalog {
 
 /// El catálogo en el idioma elegido. Si a un ajuste le falta un texto en inglés, se queda el español.
 pub fn catalog() -> Catalog {
-    let mut c: Catalog = serde_json::from_str(CATALOG_JSON).expect("catalog/tweaks.json inválido");
+    static CACHE: std::sync::OnceLock<Catalog> = std::sync::OnceLock::new();
+    let mut c = CACHE
+        .get_or_init(|| serde_json::from_str(CATALOG_JSON).expect("catalog/tweaks.json inválido"))
+        .clone();
     if crate::i18n::en() {
         let swap = |es: &mut String, en: &str| {
             if !en.is_empty() {
@@ -168,7 +171,10 @@ fn deepest_existing(path: &str) -> String {
 fn to_regvalue(kind: &str, value: &Value) -> Result<RegValue, String> {
     match kind {
         "dword" | "" => {
-            let n = value.as_u64().ok_or(tr!("Valor DWORD inválido", "Invalid DWORD value"))? as u32;
+            let n = value
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or(tr!("Valor DWORD inválido", "Invalid DWORD value"))?;
             Ok(RegValue { bytes: n.to_le_bytes().to_vec(), vtype: REG_DWORD })
         }
         "qword" => {
@@ -462,6 +468,12 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
             if revert.is_empty() {
                 return Ok(());
             }
+            if prev_val.chars().any(|c| matches!(c, '\'' | '"' | '$' | '`' | '\r' | '\n'))
+                || (revert.replace("'{prev}'", "").contains("{prev}")
+                    && !prev_val.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+            {
+                return Err(tr!("Valor previo inválido para restaurar", "Invalid previous value to restore").into());
+            }
             ps::run(&revert.replace("{prev}", &prev_val)).map(|_| ())
         }
     }
@@ -487,7 +499,7 @@ pub fn apply(id: &str) -> ApplyResult {
 
 /// ¿El ajuste lee o cambia el plan de energía activo?
 fn uses_active_plan(t: &Tweak) -> bool {
-    t.actions.iter().any(|a| matches!(a, Action::Ps { apply, read, .. } if (apply.clone() + read).contains("getactivescheme")))
+    t.actions.iter().any(|a| matches!(a, Action::Ps { apply, read, .. } if apply.contains("getactivescheme") || read.contains("getactivescheme")))
 }
 
 /// GUID del plan al principio de una copia "plan|valor".
@@ -503,7 +515,7 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
     if uses_active_plan(t) && crate::game::is_active() {
         return ApplyResult { id: id.into(), ok: false, message: tr!("Desactiva el Modo Partida antes de cambiar ajustes de energía", "Turn off Match Mode before changing power settings").into(), reboot: false, restart_explorer: false, unchanged: false };
     }
-    let _g = BACKUP_LOCK.lock().unwrap();
+    let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut backup = load_backup();
     let missing = backup.get(id).map(|e| e.prev.len() < t.actions.len()).unwrap_or(true);
     let created = !backup.contains_key(id);
@@ -549,9 +561,15 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
     let errors: Vec<String> = t.actions.iter().filter_map(|a| apply_action(a).err()).collect();
     // Con caminos alternativos basta con que uno funcione.
     let ok = errors.is_empty() || (t.any && errors.len() < t.actions.len());
-    // No cambió nada (p. ej. sin permisos de administrador): fuera la copia recién hecha, para que no
-    // aparezca como aplicado ni «Revertir todo» escriba valores que Optimaizer nunca cambió.
-    if created && errors.len() == t.actions.len() {
+    // No cambió nada o falló parcialmente sin ser `t.any`: deshacer lo aplicado y quitar la copia recién hecha.
+    if created && !ok {
+        if errors.len() < t.actions.len() {
+            if let Some(entry) = backup.get(id) {
+                for (i, a) in t.actions.iter().enumerate() {
+                    let _ = revert_action(a, entry.prev.get(i));
+                }
+            }
+        }
         backup.remove(id);
         let _ = save_backup(&backup);
     }
@@ -603,7 +621,7 @@ pub fn revert(id: &str) -> ApplyResult {
 
 fn revert_tweak(t: &Tweak) -> ApplyResult {
     let id = t.id.as_str();
-    let _g = BACKUP_LOCK.lock().unwrap();
+    let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut backup = load_backup();
     let entry = backup.get(id).cloned();
     if entry.is_none() {
@@ -632,7 +650,7 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
         }
     }
     // Un valor bloqueado tampoco se pudo cambiar al aplicar: no hay nada que deshacer en él.
-    if t.any && errors.len() < t.actions.len() && crate::win::is_admin() {
+    if t.any && errors.len() < t.actions.len() {
         errors.clear();
     }
     if errors.is_empty() {
@@ -708,7 +726,7 @@ pub fn status_all() -> BTreeMap<String, Value> {
     let ps_results = ps_checks(&all);
     let ps_ok = !ps_results.is_empty();
 
-    let _g = BACKUP_LOCK.lock().unwrap();
+    let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut backup = load_backup();
     let mut dropped = false;
     let mut out = BTreeMap::new();
@@ -746,6 +764,7 @@ pub fn status_all() -> BTreeMap<String, Value> {
 pub fn applied_ids() -> Vec<String> {
     // Solo los que siguen en el catálogo (un ajuste retirado en una versión nueva ya no se lista).
     let cat = catalog();
+    let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     load_backup().keys().filter(|k| cat.tweaks.iter().any(|t| &t.id == *k)).cloned().collect()
 }
 
@@ -792,6 +811,9 @@ fn hex_encode(b: &[u8]) -> String {
 
 fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
     let clean: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if !clean.len().is_multiple_of(2) {
+        return Err(tr!("Valor binario inválido", "Invalid binary value").into());
+    }
     (0..clean.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&clean[i..i + 2], 16).map_err(|e| e.to_string()))

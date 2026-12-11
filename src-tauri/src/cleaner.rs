@@ -419,8 +419,11 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
                     "delivery" => &["dosvc"],
                     _ => &[],
                 };
+                let mut stopped = Vec::new();
                 for s in services {
-                    let _ = ps::exec("net.exe", &["stop", s]);
+                    if ps::exec("net.exe", &["stop", s]).is_ok() {
+                        stopped.push(*s);
+                    }
                 }
                 let mut freed = 0;
                 for pat in t.paths {
@@ -435,7 +438,7 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
                         }
                     }
                 }
-                for s in services {
+                for s in stopped {
                     let _ = ps::exec("net.exe", &["start", s]);
                 }
                 freed

@@ -6,21 +6,30 @@ use crate::{ps, win};
 
 const SYSINFO_PS: &str = r#"
 $o=[ordered]@{}
-$cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
-$o.cpu=$cpu.Name.Trim(); $o.cores=[int]$cpu.NumberOfCores; $o.threads=[int]$cpu.NumberOfLogicalProcessors
-$o.cpu_mhz=[int]$cpu.MaxClockSpeed
-$o.gpus=@(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' } | ForEach-Object { $_.Name })
-$o.gpu_drivers=@(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' } | ForEach-Object { [pscustomobject]@{ name=$_.Name; version=$_.DriverVersion; date= if ($_.DriverDate) { $_.DriverDate.ToUniversalTime().ToString('yyyy-MM-dd') } else { '' } } })
-$mem=@(Get-CimInstance Win32_PhysicalMemory)
-$o.ram_modules=$mem.Count
-$o.ram_speed=[int]($mem | Measure-Object Speed -Maximum).Maximum
-$o.ram_configured=[int]($mem | Measure-Object ConfiguredClockSpeed -Minimum).Minimum
-$o.ram_parts=@($mem | ForEach-Object { ([string]$_.PartNumber).Trim() })
-$cv=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-$o.os=$cv.ProductName; $o.build=[int]$cv.CurrentBuild; $o.ubr=[int]$cv.UBR; $o.display_version=$cv.DisplayVersion
-if ($o.build -ge 22000) { $o.os = $o.os -replace 'Windows 10','Windows 11' }
-$o.chassis=@((Get-CimInstance Win32_SystemEnclosure).ChassisTypes)
-$o.model=(Get-CimInstance Win32_ComputerSystem).Model
+try {
+  $cpu=Get-CimInstance Win32_Processor -EA Stop | Select-Object -First 1
+  $o.cpu=$cpu.Name.Trim(); $o.cores=[int]$cpu.NumberOfCores; $o.threads=[int]$cpu.NumberOfLogicalProcessors
+  $o.cpu_mhz=[int]$cpu.MaxClockSpeed
+} catch {}
+try {
+  $vcs=@(Get-CimInstance Win32_VideoController -EA Stop | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' })
+  $o.gpus=@($vcs | ForEach-Object { $_.Name })
+  $o.gpu_drivers=@($vcs | ForEach-Object { [pscustomobject]@{ name=$_.Name; version=$_.DriverVersion; date= if ($_.DriverDate) { $_.DriverDate.ToUniversalTime().ToString('yyyy-MM-dd') } else { '' } } })
+} catch {}
+try {
+  $mem=@(Get-CimInstance Win32_PhysicalMemory -EA Stop)
+  $o.ram_modules=$mem.Count
+  $o.ram_speed=[int]($mem | Measure-Object Speed -Maximum).Maximum
+  $o.ram_configured=[int]($mem | Measure-Object ConfiguredClockSpeed -Minimum).Minimum
+  $o.ram_parts=@($mem | ForEach-Object { ([string]$_.PartNumber).Trim() })
+} catch {}
+try {
+  $cv=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -EA Stop
+  $o.os=$cv.ProductName; $o.build=[int]$cv.CurrentBuild; $o.ubr=[int]$cv.UBR; $o.display_version=$cv.DisplayVersion
+  if ($o.build -ge 22000) { $o.os = $o.os -replace 'Windows 10','Windows 11' }
+} catch {}
+try { $o.chassis=@((Get-CimInstance Win32_SystemEnclosure -EA Stop).ChassisTypes) } catch {}
+try { $o.model=(Get-CimInstance Win32_ComputerSystem -EA Stop).Model } catch {}
 # Nombre visible: el de la pantalla de inicio de sesion (cuenta Microsoft incluida), luego el nombre completo local
 $o.user=''
 try {
@@ -33,8 +42,10 @@ try {
 } catch {}
 if (-not $o.user.Trim()) { try { $o.user=[string](Get-LocalUser -Name $env:USERNAME -EA Stop).FullName } catch {} }
 if (-not $o.user.Trim()) { $o.user=$env:USERNAME }
-$d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1)
-$o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)
+try {
+  $d=Get-PSDrive -Name $env:SystemDrive.Substring(0,1) -EA Stop
+  $o.disk_free=[int64]$d.Free; $o.disk_total=[int64]($d.Free+$d.Used)
+} catch {}
 # Consultas CIM directas: los cmdlets Get-Partition / Get-PhysicalDisk / Get-NetAdapter tardan segundos en cargar al abrir.
 try { $st='root/Microsoft/Windows/Storage'; $n=(Get-CimInstance -Namespace $st -ClassName MSFT_Partition -Filter "DriveLetter='$($env:SystemDrive.Substring(0,1))'" -EA Stop | Select-Object -First 1).DiskNumber; $mt=[string](Get-CimInstance -Namespace $st -ClassName MSFT_PhysicalDisk -Filter "DeviceId='$n'" -EA Stop | Select-Object -First 1).MediaType; $o.disk_type=switch ($mt) { '3' {'HDD'} '4' {'SSD'} '5' {'SCM'} '0' {'Unspecified'} default {$mt} } } catch { $o.disk_type='' }
 try { $dg=Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -EA Stop; $o.hvci_running=[bool]($dg.SecurityServicesRunning -contains 2); $o.vbs_status=[int]$dg.VirtualizationBasedSecurityStatus; $o.mbec=[bool]($dg.AvailableSecurityProperties -contains 7) } catch { $o.hvci_running=$null; $o.vbs_status=$null; $o.mbec=$null }
@@ -59,8 +70,10 @@ $o.shares=@(Get-CimInstance Win32_Share -EA SilentlyContinue | Where-Object { $_
 $hf=Get-Item -Force "$env:SystemDrive\hiberfil.sys" -EA SilentlyContinue
 $o.hiberfil= if ($hf) { [int64]$hf.Length } else { [int64]0 }
 $o.ram_widgets=[int64](Get-Process Widgets,WidgetService -EA SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum
-$p=powercfg /getactivescheme
-if ($p -match '([0-9a-fA-F-]{36})\s+\((.+)\)') { $o.power_guid=$Matches[1]; $o.power_name=$Matches[2] }
+try {
+  $p=powercfg /getactivescheme
+  if ($p -match '([0-9a-fA-F-]{36})\s+\((.+)\)') { $o.power_guid=$Matches[1]; $o.power_name=$Matches[2] }
+} catch {}
 $o | ConvertTo-Json -Compress -Depth 3
 "#;
 
@@ -77,7 +90,10 @@ pub fn info() -> Value {
         .map(|a| a.iter().any(|c| c.as_i64().map(|n| LAPTOP_CHASSIS.contains(&n)).unwrap_or(false)))
         .unwrap_or(false);
     let (total, avail, load) = win::memory();
-    let obj = v.as_object_mut().unwrap();
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    let obj = v.as_object_mut().expect("object");
     // Una torre con un SAI (UPS) por USB también «tiene batería»: si la caja dice sobremesa, es sobremesa.
     let chassis_desktop = obj.get("chassis").and_then(|c| c.as_array())
         .map(|a| a.iter().any(|c| c.as_i64().map(|n| DESKTOP_CHASSIS.contains(&n)).unwrap_or(false)))

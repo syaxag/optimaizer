@@ -66,10 +66,12 @@ function tourOffer() {
   });
 }
 
+let activeTourCleanup = null;
+
 /** Recorrido sobre la interfaz real: oscurece el resto, ilumina una parte y la explica. `only`: un solo paso (botón «?»).
  *  `forced`: la primera vez que se abre Optimaizer el recorrido es obligatorio (sin «Saltar» ni Esc); `onEnd` se llama al terminar. */
 function tourStart(only, { forced = false, onEnd } = {}) {
-  document.querySelector(".tour")?.remove();
+  activeTourCleanup?.();
   const steps = only ? [{ view: only, ...HELP[only] }]
     : [...Object.entries(HELP).filter(([, h]) => h.tour).map(([view, h]) => ({ view, ...h })), { view: null, ...TOUR_END }];
   let i = 0;
@@ -125,10 +127,15 @@ function tourStart(only, { forced = false, onEnd } = {}) {
     [350, 1000].forEach((ms) => setTimeout(() => { if (root.isConnected && step === i) place(); }, ms));
   };
 
-  const close = (how) => {
+  const cleanup = () => {
     removeEventListener("resize", place);
     removeEventListener("keydown", key, true);
     root.remove();
+    if (activeTourCleanup === cleanup) activeTourCleanup = null;
+  };
+  activeTourCleanup = cleanup;
+  const close = (how) => {
+    cleanup();
     if (!only) {
       tourMark(how);
       if (how === "skipped") toast(T("Recorrido saltado. Puedes repetirlo desde «Acerca de»."));

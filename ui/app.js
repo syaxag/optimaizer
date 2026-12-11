@@ -34,7 +34,7 @@ function syncMotion(status) {
   window.__OPTIMAIZER_FX__ = on; // al aplicar o revertir el ajuste cambia en el momento
   try { localStorage.setItem(FX_OWN_KEY, on ? "1" : "0"); } catch {}
   document.documentElement.classList.toggle("reduce", motionPref());
-  if ($("#reduce-motion")) $("#reduce-motion").checked = !motionOK();
+  if ($("#reduce-motion")) $("#reduce-motion").checked = motionPref();
 }
 /** Barra de progreso: se escala en vez de cambiar de anchura. */
 function setBar(el, pct) {
@@ -208,7 +208,7 @@ requestAnimationFrame(moveGlider);
 $$(".nav").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
 document.addEventListener("click", (e) => {
   const u = e.target.closest("[data-url]");
-  if (u) invoke("open_url", { url: u.dataset.url });
+  if (u && /^https:\/\//i.test(u.dataset.url || "")) invoke("open_url", { url: u.dataset.url });
   const g = e.target.closest("[data-go]");
   if (g) go(g.dataset.go);
   const r = e.target.closest("[data-run]");
@@ -251,8 +251,10 @@ window.__TAURI__?.event?.listen("window-minimized", (e) => { sleep.min = !!e.pay
 window.__TAURI__?.event?.listen("window-focus", (e) => document.documentElement.classList.toggle("idle", !e.payload));
 
 // ───────────────────────── monitor en vivo ─────────────────────────
+let tickingStats = false;
 async function tickStats() {
-  if (document.hidden || state.hidden) return; // minimizada o escondida junto al reloj: cero lecturas mientras juegas
+  if (tickingStats || document.hidden || state.hidden) return; // minimizada o escondida junto al reloj: cero lecturas mientras juegas
+  tickingStats = true;
   try {
     const s = await invoke("live_stats");
     const cpu = Math.round(s.cpu), ram = Math.round(s.ram);
@@ -261,6 +263,7 @@ async function tickStats() {
     setSeg($("#ram-seg"), ram);
     $("#ram-val").textContent = ram + "%";
   } catch { /* sin datos */ }
+  finally { tickingStats = false; }
 }
 /** Medidor segmentado de 10 barras (estilo HUD) para el uso de CPU y RAM. */
 function setSeg(el, pct) {
@@ -479,7 +482,6 @@ $("#pp-apply").addEventListener("click", async () => {
       await loadBench();
     }
     const auto = await invoke("auto_game_status").then((x) => x.enabled).catch(() => false);
-    await refreshStatus(true);
     showNext({ done, failed, freed, auto });
   } finally {
     state.busy = false;
@@ -547,7 +549,11 @@ function renderTweaks() {
   $$("[data-tw]").forEach((inp) => inp.addEventListener("change", () => toggleTweak(inp)));
   renderTwPending();
 }
-$("#tw-search").addEventListener("input", renderTweaks);
+let twSearchTimer = null;
+$("#tw-search").addEventListener("input", () => {
+  clearTimeout(twSearchTimer);
+  twSearchTimer = setTimeout(renderTweaks, 120);
+});
 
 /** Ajustes de riesgo bajo, incluidos en algún perfil y compatibles con este PC, que aún no están activados. */
 function safePending(cat) {
@@ -556,19 +562,24 @@ function safePending(cat) {
 
 async function applySafe(cat) {
   const list = safePending(cat);
-  if (!list.length) return;
+  if (state.busy || !list.length) return;
   const name = state.catalog.categories.find((c) => c.id === cat)?.name || cat;
   if (!(await ask(T("Activar lo seguro de {name}", { name }), list.map((t) => `• ${t.name}`).join("\n") + "\n\n" + T("Cada uno se puede desactivar aquí mismo y vuelve tu valor original exacto."), T("Activar {n}", { n: list.length })))) return;
+  state.busy = true;
   const btn = $("#tw-apply-safe");
   if (btn) { btn.disabled = true; btn.textContent = T("Aplicando…"); }
   let fails = 0, reboot = false, explorer = false;
-  for (const t of list) {
-    const r = await invoke("apply_tweak", { id: t.id }).catch((e) => ({ ok: false, message: String(e) }));
-    if (!r.ok) fails++;
-    reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
+  try {
+    for (const t of list) {
+      const r = await invoke("apply_tweak", { id: t.id }).catch((e) => ({ ok: false, message: String(e) }));
+      if (r.ok) pendingTw.delete(t.id); else fails++;
+      reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
+    }
+    if (explorer) await invoke("restart_explorer").catch(() => {});
+    await refreshStatus();
+  } finally {
+    state.busy = false;
   }
-  if (explorer) await invoke("restart_explorer").catch(() => {});
-  await refreshStatus();
   renderTweaks();
   renderScore();
   toast(fails ? T("{n} activados, {f} con error. Revisa cada uno en la lista.", { n: list.length - fails, f: fails })
@@ -622,10 +633,10 @@ async function applyPendingTweaks() {
       else failed.push([t?.name || id, r.message]);
     }
     if (explorer) await invoke("restart_explorer").catch(() => {});
+    await refreshStatus();
+    // Lo que falló deja de estar pendiente: el interruptor vuelve a mostrar lo que Windows tiene de verdad.
+    pendingTw.clear();
   } finally { state.busy = false; }
-  await refreshStatus();
-  // Lo que falló deja de estar pendiente: el interruptor vuelve a mostrar lo que Windows tiene de verdad.
-  pendingTw.clear();
   renderTweaks();
   renderScore();
   if (failed.length) showResult(T("Aplicar cambios"), { level: "warn", summary: T("{ok} aplicados, {f} no se pudieron aplicar", { ok: okN, f: failed.length }), rows: failed, note: "" });
@@ -899,12 +910,19 @@ $("#clean-btn").addEventListener("click", async () => {
   $("#clean-btn").disabled = true;
   $("#clean-total").textContent = T("Limpiando…");
   $("#clean-list").insertAdjacentHTML("afterbegin", loading(T("Limpiando… los archivos en uso se saltan solos.")));
-  const res = await invoke("clean_junk", { ids });
-  const freed = res.reduce((a, r) => a + r.freed, 0);
-  const left = res.reduce((a, r) => a + (r.remaining || 0), 0);
-  toast(T("Liberado: {size}", { size: fmtBytes(freed) }) + (left > 1048576 ? T(" · {size} estaban en uso (mira el detalle)", { size: fmtBytes(left) }) : ""));
-  state.scan = await invoke("scan_junk");
-  renderClean(Object.fromEntries(res.map((r) => [r.id, r])));
+  try {
+    const res = await invoke("clean_junk", { ids });
+    const freed = res.reduce((a, r) => a + r.freed, 0);
+    const left = res.reduce((a, r) => a + (r.remaining || 0), 0);
+    toast(T("Liberado: {size}", { size: fmtBytes(freed) }) + (left > 1048576 ? T(" · {size} estaban en uso (mira el detalle)", { size: fmtBytes(left) }) : ""));
+    state.scan = await invoke("scan_junk");
+    renderClean(Object.fromEntries(res.map((r) => [r.id, r])));
+  } catch (e) {
+    toast(String(e), true);
+    renderClean();
+  } finally {
+    updateCleanBtn();
+  }
 });
 
 // ───────────────────────── inicio de Windows ─────────────────────────
@@ -912,8 +930,12 @@ let startupItems = null;
 const pendingSt = new Map(); // id → arrancar (true) o no (false), sin aplicar todavía
 async function loadStartup(quiet = false) {
   if (!quiet || !startupItems) $("#startup-list").innerHTML = loading(T("Leyendo programas de inicio…"));
-  startupItems = await invoke("list_startup");
-  renderStartup();
+  try {
+    startupItems = await invoke("list_startup");
+    renderStartup();
+  } catch (e) {
+    $("#startup-list").innerHTML = `<p class="muted">${esc(String(e))}</p>`;
+  }
 }
 function renderStartup() {
   const all = startupItems || [], on = all.filter((i) => i.enabled).length;
@@ -1044,7 +1066,7 @@ function renderRamSpeed() {
   const s = state.sys || {}, r = ramSpeedCheck(s);
   const modules = s.ram_modules ? T("{n} módulos · {total}", { n: s.ram_modules, total: fmtBytes(s.ram_total) }) : fmtBytes(s.ram_total);
   $("#ram-speed").innerHTML = r
-    ? `<div class="diag ${r.lvl}"><span class="tag">${{ good: "OK", warn: T("Mejorable"), bad: T("Crítico") }[r.lvl]}</span><div><div class="t">${r.t}</div><div class="d">${r.d} · ${esc(modules)}</div></div><div>${r.act || ""}</div></div>`
+    ? `<div class="diag ${r.lvl}"><span class="tag">${{ good: "OK", warn: T("Mejorable"), bad: T("Crítico") }[r.lvl]}</span><div><div class="t">${esc(r.t)}</div><div class="d">${esc(r.d)} · ${esc(modules)}</div></div><div>${r.act || ""}</div></div>`
     : `<p class="muted">${T("Windows no informa de la velocidad de tu RAM.")}</p>`;
 }
 $("#ram-refresh").addEventListener("click", loadRam);
@@ -1065,10 +1087,17 @@ $("#ram-top").addEventListener("click", async (e) => {
   setTimeout(() => { loadRamTop(); renderRamStatus(); }, 1500);
 });
 // En vivo mientras la vista está abierta.
-setInterval(() => { if (!document.hidden && !state.hidden && $("#view-ram")?.classList.contains("active")) renderRamStatus(); }, 3000);
+let tickingRam = false;
+setInterval(async () => {
+  if (tickingRam || document.hidden || state.hidden || !$("#view-ram")?.classList.contains("active")) return;
+  tickingRam = true;
+  try { await renderRamStatus(); } finally { tickingRam = false; }
+}, 3000);
 async function loadProcs() {
   if (!$("#proc-list .proc")) $("#proc-list").innerHTML = loading(T("Buscando ventanas abiertas…"));
-  const procs = await invoke("list_game_processes");
+  let procs;
+  try { procs = await invoke("list_game_processes"); }
+  catch (e) { $("#proc-list").innerHTML = `<p class="muted">${esc(String(e))}</p>`; return; }
   // El juego elegido ya no está abierto: no se debe activar el Modo Partida sobre un PID viejo.
   if (state.selectedPid && !procs.some((p) => p.Id === state.selectedPid) && !state.gameActive) {
     state.selectedPid = null;
@@ -1106,21 +1135,21 @@ async function loadProcs() {
   }));
 }
 async function loadPersistent() {
-  const list = await invoke("list_persistent_priorities");
+  let list = [];
+  try { list = await invoke("list_persistent_priorities"); } catch {}
   $("#persist-list").innerHTML = list.map((x) => `<span class="chip">${icon("star")} ${esc(x)} <button data-unpersist="${esc(x)}" title="${T("Quitar")}">×</button></span>`).join("") || `<span class="muted small">${T("Ninguno todavía.")}</span>`;
   $$("[data-unpersist]").forEach((b) => b.addEventListener("click", async () => {
-    await invoke("set_persistent_priority", { exe: b.dataset.unpersist, enabled: false });
-    loadPersistent();
-    loadAutoGame();
+    try { await invoke("set_persistent_priority", { exe: b.dataset.unpersist, enabled: false }); loadPersistent(); loadAutoGame(); }
+    catch (e) { toast(String(e), true); }
   }));
 }
 async function loadGpuPrefs() {
-  const list = await invoke("list_gpu_preferences");
+  let list = [];
+  try { list = await invoke("list_gpu_preferences"); } catch {}
   $("#gpu-list").innerHTML = list.map((x) => `<span class="chip" title="${esc(x)}">${icon("pad")} ${esc(x.split("\\").pop())} <button data-ungpu="${esc(x)}" title="${T("Quitar")}">×</button></span>`).join("") || `<span class="muted small">${T("Ninguno todavía.")}</span>`;
   $$("[data-ungpu]").forEach((b) => b.addEventListener("click", async () => {
-    await invoke("set_gpu_preference", { path: b.dataset.ungpu, high: false });
-    loadGpuPrefs();
-    loadAutoGame();
+    try { await invoke("set_gpu_preference", { path: b.dataset.ungpu, high: false }); loadGpuPrefs(); loadAutoGame(); }
+    catch (e) { toast(String(e), true); }
   }));
 }
 /** Modo Partida automático: interruptor y qué juegos lo activan (cada uno se puede excluir). */
@@ -1220,9 +1249,13 @@ window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
 let bloatApps = null, bloatPicked = new Set();
 async function loadBloat() {
   if (!bloatApps) $("#bloat-list").innerHTML = loading(T("Buscando apps instaladas…"));
-  bloatApps = await invoke("list_bloat");
-  bloatPicked = new Set(bloatApps.filter((a) => a.recommended).map((a) => a.pattern));
-  renderBloat();
+  try {
+    bloatApps = await invoke("list_bloat");
+    bloatPicked = new Set(bloatApps.filter((a) => a.recommended).map((a) => a.pattern));
+    renderBloat();
+  } catch (e) {
+    $("#bloat-list").innerHTML = `<p class="muted">${esc(String(e))}</p>`;
+  }
 }
 function renderBloat() {
   const all = bloatApps || [], rec = all.filter((a) => a.recommended).length;
@@ -1256,7 +1289,9 @@ $("#bloat-remove").addEventListener("click", async () => {
 // ───────────────────────── herramientas ─────────────────────────
 async function loadTools() {
   if ($("#tools-list").dataset.ready) return;
-  const tools = await invoke("list_tools");
+  let tools;
+  try { tools = await invoke("list_tools"); }
+  catch (e) { $("#tools-list").innerHTML = `<p class="muted">${esc(String(e))}</p>`; return; }
   const card = (t) => `
     <div class="card tool">
       <div class="head"><div class="emo">${icon(TOOL_ICON[t.id] || "wrench")}</div><h3 style="margin:0">${esc(t.name)}</h3></div>
@@ -1660,7 +1695,9 @@ function renderReady() {
 
 // ───────────────────────── respaldo ─────────────────────────
 async function loadApplied() {
-  const ids = await invoke("applied_tweaks");
+  let ids;
+  try { ids = await invoke("applied_tweaks"); }
+  catch (e) { $("#applied-list").innerHTML = `<div class="card muted">${esc(String(e))}</div>`; return; }
   const items = ids.map((id) => state.catalog.tweaks.find((t) => t.id === id)).filter(Boolean);
   $("#applied-list").innerHTML = items.length ? items.map((t) => `
     <div class="tw on"><span style="color:var(--acc)">${icon("check")}</span><div><div class="name">${esc(t.name)}</div><div class="desc">${esc(t.description)}</div></div>
@@ -2084,57 +2121,68 @@ async function fpsTest(canvas, onTick) {
   canvas.width = 1920; canvas.height = 1080;
   const gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, powerPreference: "high-performance" });
   if (!gl) return null;
-  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-  const pr = gl.createProgram();
-  gl.attachShader(pr, sh(gl.VERTEX_SHADER, FPS_VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FPS_FS)); gl.linkProgram(pr);
-  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
-  gl.useProgram(pr);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(pr, "p");
-  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  gl.viewport(0, 0, 1920, 1080);
-  gl.uniform2f(gl.getUniformLocation(pr, "R"), 1920, 1080);
-  const uT = gl.getUniformLocation(pr, "T"), px = new Uint8Array(4);
-  const warm = [], segs = Array.from({ length: FPS_RUNS }, () => ({ frames: 0, ms: 0, times: [], hidden: false }));
-  const t0 = performance.now(), mStart = t0 + FPS_WARM * 1000;
-  let batch = 1, hudAt = t0, hudFrames = 0;
-  for (;;) {
-    // Bloques de ~40 ms: entre bloque y bloque la ventana se pinta y se ve la escena.
-    let last = performance.now();
-    const end = last + 40;
-    while (last < end) {
-      for (let i = 0; i < batch; i++) {
-        gl.uniform1f(uT, (last - t0) / 1000 + i * 0.002); // la escena avanza con el reloj: misma ruta para todos los PCs
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+  let vs = null, fs = null, pr = null, buf = null;
+  try {
+    const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    pr = gl.createProgram();
+    vs = sh(gl.VERTEX_SHADER, FPS_VS); fs = sh(gl.FRAGMENT_SHADER, FPS_FS);
+    gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+    gl.useProgram(pr);
+    buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p");
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.viewport(0, 0, 1920, 1080);
+    gl.uniform2f(gl.getUniformLocation(pr, "R"), 1920, 1080);
+    const uT = gl.getUniformLocation(pr, "T"), px = new Uint8Array(4);
+    const warm = [], segs = Array.from({ length: FPS_RUNS }, () => ({ frames: 0, ms: 0, times: [], hidden: false }));
+    const t0 = performance.now(), mStart = t0 + FPS_WARM * 1000;
+    let batch = 1, hudAt = t0, hudFrames = 0;
+    for (;;) {
+      // Bloques de ~40 ms: entre bloque y bloque la ventana se pinta y se ve la escena.
+      let last = performance.now();
+      const end = last + 40;
+      while (last < end) {
+        for (let i = 0; i < batch; i++) {
+          gl.uniform1f(uT, (last - t0) / 1000 + i * 0.002); // la escena avanza con el reloj: misma ruta para todos los PCs
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const now = performance.now(), dt = now - last;
+        if (last >= mStart) {
+          const sg = segs[Math.min(FPS_RUNS - 1, Math.floor((last - mStart) / (FPS_SEG * 1000)))];
+          sg.frames += batch; sg.ms += dt; sg.times.push(dt / batch);
+          if (document.visibilityState !== "visible") sg.hidden = true;
+        } else if (batch === 1) warm.push(dt);
+        last = now; hudFrames += batch;
       }
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      const now = performance.now(), dt = now - last;
-      if (last >= mStart) {
-        const sg = segs[Math.min(FPS_RUNS - 1, Math.floor((last - mStart) / (FPS_SEG * 1000)))];
-        sg.frames += batch; sg.ms += dt; sg.times.push(dt / batch);
-        if (document.visibilityState !== "visible") sg.hidden = true;
-      } else if (batch === 1) warm.push(dt);
-      last = now; hudFrames += batch;
+      if (gl.isContextLost()) return null;
+      // Al final del calentamiento: tandas de ~8 ms según lo que tarda un fotograma en esta GPU.
+      if (batch === 1 && last >= mStart - 1000 && warm.length >= 10) {
+        const med = [...warm].sort((x, y) => x - y)[warm.length >> 1];
+        batch = Math.max(1, Math.min(16, Math.round(8 / med)));
+      }
+      if (last - hudAt > 400) { onTick?.(hudFrames * 1000 / (last - hudAt)); hudAt = last; hudFrames = 0; }
+      if (last - t0 > FPS_MS) break;
+      await new Promise((r) => setTimeout(r, 0));
     }
-    if (gl.isContextLost()) return null;
-    // Al final del calentamiento: tandas de ~8 ms según lo que tarda un fotograma en esta GPU.
-    if (batch === 1 && last >= mStart - 1000 && warm.length >= 10) {
-      const med = [...warm].sort((x, y) => x - y)[warm.length >> 1];
-      batch = Math.max(1, Math.min(16, Math.round(8 / med)));
-    }
-    if (last - hudAt > 400) { onTick?.(hudFrames * 1000 / (last - hudAt)); hudAt = last; hudFrames = 0; }
-    if (last - t0 > FPS_MS) break;
-    await new Promise((r) => setTimeout(r, 0));
+    const res = segs.filter((sg) => sg.times.length >= 10 && !sg.hidden).map((sg) => {
+      const sorted = [...sg.times].sort((x, y) => x - y);
+      const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+      return { avg: Math.round(10000 * sg.frames / sg.ms) / 10, low: Math.round(10000 / p99) / 10 };
+    });
+    if (!res.length) return segs.some((sg) => sg.hidden) ? { hidden: true } : null;
+    const mid = [...res].sort((x, y) => x.avg - y.avg)[(res.length - 1) >> 1];
+    return { ...mid, runs: res.map((r) => r.avg), ver: FPS_VER };
+  } finally {
+    if (buf) gl.deleteBuffer(buf);
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    if (pr) gl.deleteProgram(pr);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
-  const res = segs.filter((sg) => sg.times.length >= 10 && !sg.hidden).map((sg) => {
-    const sorted = [...sg.times].sort((x, y) => x - y);
-    const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
-    return { avg: Math.round(10000 * sg.frames / sg.ms) / 10, low: Math.round(10000 / p99) / 10 };
-  });
-  if (!res.length) return segs.some((sg) => sg.hidden) ? { hidden: true } : null;
-  const mid = [...res].sort((x, y) => x.avg - y.avg)[(res.length - 1) >> 1];
-  return { ...mid, runs: res.map((r) => r.avg), ver: FPS_VER };
 }
 
 /** Espera a que el PC esté en reposo (CPU por debajo del 15% unos segundos) antes de medir: justo después de

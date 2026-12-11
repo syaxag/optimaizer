@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Comprobar UI, i18n, reglas y catálogo
+        shell: pwsh
+        run: |
+          node --check ui/app.js
+          node --check ui/tour.js
+          node tools/i18n_check.js
+          node tools/test_fit.js
+          python tools/gen_catalog.py --check
+
+      - name: Pruebas del servidor
+        working-directory: server
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+      - name: Rust clippy y tests
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml

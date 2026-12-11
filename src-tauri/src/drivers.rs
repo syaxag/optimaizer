@@ -55,6 +55,9 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         }
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
+            let _ = child.wait();
+            let _ = t_out.join();
+            let _ = t_err.join();
             return Err(trf!(
                 "Windows Update no respondió en {mins} minutos. Inténtalo más tarde.",
                 "Windows Update didn't respond within {mins} minutes. Try again later."
@@ -65,7 +68,8 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
     let text = win::decode_console(&t_out.join().unwrap_or_default());
     if !status.success() {
         let err = win::decode_console(&t_err.join().unwrap_or_default());
-        return Err(ps::last_lines(if err.trim().is_empty() { &text } else { &err }, 2));
+        let raw = if err.trim().is_empty() { &text } else { &err };
+        return Err(ps::clean_ps_error(raw));
     }
     Ok(text.trim().to_string())
 }
@@ -107,6 +111,10 @@ ConvertTo-Json @($o) -Compress"
 
 /// Descarga e instala las actualizaciones de driver elegidas (por su UpdateID).
 pub fn install_updates(ids: &[String]) -> Result<Value, String> {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Ok(_guard) = BUSY.try_lock() else {
+        return Err(tr!("Ya hay una instalación de drivers en curso.", "A driver installation is already running.").into());
+    };
     if !win::is_admin() {
         return Err(tr!(
             "Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.",

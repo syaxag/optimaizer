@@ -3,7 +3,7 @@
 // los fallos se revisan juntos en el panel.
 
 const { put } = require("@vercel/blob");
-const { APP_KEY, clean, TWEAK_ID, limited, readBody, blobPath, isTest } = require("../lib/comun");
+const { APP_KEY, clean, isId, isTweakId, intIn, limited, readBody, blobPath, isTest } = require("../lib/comun");
 
 const hits = new Map();
 
@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
   const body = readBody(req, 3_000);
   if (!body) return res.status(400).json({ error: "body" });
   const { id, tweak, op } = body;
-  if (!/^[a-z0-9]{8,16}$/.test(String(id)) || !TWEAK_ID.test(String(tweak)) || !["apply", "revert"].includes(op))
+  if (!isId(id) || !isTweakId(tweak) || !["apply", "revert"].includes(op))
     return res.status(400).json({ error: "fields" });
   // Solo para el panel privado (que escapa el HTML): se conservan \ y _ de las rutas, se quitan enlaces y saltos.
   const error = String(body.error ?? "").replace(/https?:\/\/\S*/gi, "").replace(/[\u0000-\u001f\u007f]+/g, " ")
@@ -24,7 +24,7 @@ module.exports = async (req, res) => {
 
   const record = {
     t: new Date().toISOString(), id: String(id), tweak: String(tweak), op, error,
-    build: Number(body.build) || null, version: clean(body.version, 12), admin: body.admin === true,
+    build: intIn(body.build, 1000, 100000), version: clean(body.version, 12), admin: body.admin === true,
   };
   try {
     await put(blobPath("fallos", `${tweak}-${op}`, isTest(req)), JSON.stringify(record), {

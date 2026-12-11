@@ -6,9 +6,9 @@ name: ajustes
 
 on:
   push:
-    paths: ["src-tauri/**", "tools/gen_catalog.py", ".github/workflows/ajustes.yml"]
+    paths: ["src-tauri/**", "tools/gen_catalog.py", "tools/catalog_en.py", ".github/workflows/ajustes.yml"]
   pull_request:
-    paths: ["src-tauri/**", "tools/gen_catalog.py", ".github/workflows/ajustes.yml"]
+    paths: ["src-tauri/**", "tools/gen_catalog.py", "tools/catalog_en.py", ".github/workflows/ajustes.yml"]
   workflow_dispatch:
     inputs:
       ajustes:

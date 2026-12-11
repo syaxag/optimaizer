@@ -628,6 +628,23 @@ categories = [with_en(c, {"name": CATEGORIES_EN[c["id"]]}) for c in categories]
 tweaks = [with_en(t, TWEAKS_EN[t["id"]]) for t in tweaks]
 
 out = {"categories": categories, "tweaks": tweaks}
-with open(sys.argv[1], "w", encoding="utf-8") as f:
-    json.dump(out, f, ensure_ascii=False, indent=1)
-print(len(tweaks), "ajustes")
+rendered = json.dumps(out, ensure_ascii=False, indent=1)
+args = sys.argv[1:]
+check_only = "--check" in args
+paths = [a for a in args if a != "--check"]
+default_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src-tauri", "catalog", "tweaks.json")
+target = paths[0] if paths else default_path
+
+if check_only:
+    try:
+        with open(target, "r", encoding="utf-8") as f:
+            current = f.read()
+    except FileNotFoundError:
+        raise SystemExit(f"Falta el catálogo: {target}")
+    if current != rendered:
+        raise SystemExit(f"{target} no coincide con tools/gen_catalog.py. Ejecuta: py tools/gen_catalog.py")
+    print(f"Catálogo al día ({len(tweaks)} ajustes)")
+else:
+    with open(target, "w", encoding="utf-8", newline="\n") as f:
+        f.write(rendered)
+    print(len(tweaks), "ajustes")

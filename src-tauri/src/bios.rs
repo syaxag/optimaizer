@@ -146,15 +146,17 @@ pub fn rated_speed(part: &str) -> Option<u32> {
     // Crucial DDR4: CT16G4DFRA32A → 3200, CT8G4DFS8266 → 2666
     if p.starts_with("CT") && p.contains("G4") {
         let base = p.split('.').next().unwrap_or(&p); // CT16G4DFRA32A.C16FP → CT16G4DFRA32A
-        let t = &base[base.len().saturating_sub(3)..];
-        if t.ends_with('A') {
-            if let Ok(n) = t[..2].parse::<u32>() {
-                return Some(speed_from_code(n));
-            }
-        } else if let Ok(n) = t.parse::<u32>() {
-            let n = speed_from_code(n);
-            if valid_speed(n) {
-                return Some(n);
+        if base.is_ascii() {
+            let t = &base[base.len().saturating_sub(3)..];
+            if t.ends_with('A') && t.len() >= 2 {
+                if let Ok(n) = t[..2].parse::<u32>() {
+                    return Some(speed_from_code(n));
+                }
+            } else if let Ok(n) = t.parse::<u32>() {
+                let n = speed_from_code(n);
+                if valid_speed(n) {
+                    return Some(n);
+                }
             }
         }
     }

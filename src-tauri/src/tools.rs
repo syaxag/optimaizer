@@ -259,6 +259,9 @@ fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), S
         }
         if Instant::now() > deadline {
             let _ = child.kill();
+            let _ = child.wait();
+            let _ = t_out.join();
+            let _ = t_err.join();
             return Err(trf!("Se canceló: tardó más de {mins} minutos.", "Canceled: it took more than {mins} minutes."));
         }
         std::thread::sleep(Duration::from_millis(400));
@@ -907,14 +910,29 @@ pub fn list_bloat() -> Value {
 }
 
 pub fn remove_bloat(patterns: &[String]) -> Value {
-    let mut results = vec![];
-    for p in patterns {
-        if !BLOAT.iter().any(|b| b.pattern == p) {
-            continue; // solo patrones de nuestra lista
-        }
-        let script = format!("Get-AppxPackage {} | Remove-AppxPackage; 'ok'", ps::quote(p));
-        let r = ps::run(&script);
-        results.push(serde_json::json!({ "pattern": p, "ok": r.is_ok(), "message": r.err().unwrap_or_default() }));
+    let valid: Vec<&String> = patterns
+        .iter()
+        .filter(|p| BLOAT.iter().any(|b| b.pattern == *p))
+        .collect();
+    if valid.is_empty() {
+        return Value::Array(vec![]);
     }
-    Value::Array(results)
+    let list = valid.iter().map(|p| ps::quote(p)).collect::<Vec<_>>().join(",");
+    let script = format!(
+        "@({list}) | ForEach-Object {{ \
+           $p=$_; \
+           try {{ Get-AppxPackage $p -EA Stop | Remove-AppxPackage -EA Stop; [pscustomobject]@{{pattern=$p;ok=$true;message=''}} }} \
+           catch {{ [pscustomobject]@{{pattern=$p;ok=$false;message=[string]$_.Exception.Message}} }} \
+         }} | ConvertTo-Json -Compress"
+    );
+    match ps::run(&script).and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| e.to_string())) {
+        Ok(Value::Array(arr)) => Value::Array(arr),
+        Ok(obj @ Value::Object(_)) => Value::Array(vec![obj]),
+        _ => Value::Array(
+            valid
+                .iter()
+                .map(|p| serde_json::json!({ "pattern": p, "ok": false, "message": tr!("No se pudo quitar la app", "Couldn't remove the app") }))
+                .collect(),
+        ),
+    }
 }

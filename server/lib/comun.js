@@ -25,9 +25,16 @@ const clean = (v, n = 80) =>
 
 /** Identificador de ajuste del catálogo (p. ej. "mouse_accel_off"). */
 const TWEAK_ID = /^[a-z0-9_]{2,40}$/;
+const INSTALL_ID = /^[a-z0-9]{8,16}$/;
+const isId = (v) => typeof v === "string" && INSTALL_ID.test(v);
+const isTweakId = (v) => typeof v === "string" && TWEAK_ID.test(v);
+const intIn = (v, lo, hi) => {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n) : null;
+};
 
 function validResult(r) {
-  if (!r || typeof r !== "object") return false;
+  if (!r || typeof r !== "object" || Array.isArray(r)) return false;
   for (const [k, [, , , lo, hi]] of Object.entries(METRICS)) {
     const v = r[k];
     if (v == null && (k === "boot_s" || k === "fps_avg" || k === "fps_low")) continue; // opcionales
@@ -50,7 +57,7 @@ function index(before, after) {
 
 /** Límite de envíos por IP y hora (mejor esfuerzo: cada instancia lleva su cuenta). */
 function limited(hits, req, max) {
-  const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "?";
+  const ip = String(req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "?";
   const now = Date.now();
   if (hits.size > 500) for (const [k, v] of hits) if (!v.some((t) => now - t < 3600_000)) hits.delete(k);
   const list = (hits.get(ip) || []).filter((t) => now - t < 3600_000);
@@ -65,7 +72,7 @@ function readBody(req, maxLen) {
   let body;
   try { body = req.body; } catch { return null; }
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return null; } }
-  if (!body || typeof body !== "object" || JSON.stringify(body).length > maxLen) return null;
+  if (!body || typeof body !== "object" || Array.isArray(body) || JSON.stringify(body).length > maxLen) return null;
   return body;
 }
 
@@ -77,4 +84,4 @@ function blobPath(folder, name, test) {
 
 const isTest = (req) => req.headers["x-optimaizer-prueba"] === "1";
 
-module.exports = { APP_KEY, METRICS, clean, TWEAK_ID, validResult, index, limited, readBody, blobPath, isTest };
+module.exports = { APP_KEY, METRICS, clean, TWEAK_ID, INSTALL_ID, isId, isTweakId, intIn, validResult, index, limited, readBody, blobPath, isTest };

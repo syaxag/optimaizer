@@ -51,13 +51,20 @@ pub fn exec(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn clean_ps_error(stderr: &str) -> String {
+pub(crate) fn clean_ps_error(stderr: &str) -> String {
     // PowerShell serializa errores como CLIXML cuando usa -EncodedCommand; extraemos el texto útil.
     if stderr.contains("#< CLIXML") {
         let mut msg = String::new();
         for part in stderr.split("<S S=\"Error\">").skip(1) {
             if let Some(end) = part.find("</S>") {
-                msg.push_str(&part[..end].replace("_x000D__x000A_", " "));
+                let decoded = part[..end]
+                    .replace("_x000D__x000A_", " ")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&amp;", "&")
+                    .replace("&apos;", "'")
+                    .replace("&quot;", "\"");
+                msg.push_str(&decoded);
             }
         }
         if !msg.trim().is_empty() {

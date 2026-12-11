@@ -28,6 +28,12 @@ $current = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).versi
 if ([version]$Version -le [version]$current) { throw "La versión $Version debe ser mayor que la actual ($current)" }
 & (Join-Path $PSScriptRoot "comprobar-marca.ps1")
 if ($LASTEXITCODE -ne 0) { throw "No se publica: la identidad de Optimaizer ha cambiado" }
+
+Write-Host "== Ejecutando comprobaciones previas" -ForegroundColor Cyan
+node tools/i18n_check.js; if ($LASTEXITCODE -ne 0) { throw "Falló i18n_check.js" }
+node tools/test_fit.js; if ($LASTEXITCODE -ne 0) { throw "Falló test_fit.js" }
+python tools/gen_catalog.py --check; if ($LASTEXITCODE -ne 0) { throw "El catálogo no coincide con tools/gen_catalog.py" }
+cargo test --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas de Rust" }
 if (-not $NoPublish -and (git status --porcelain)) {
   Write-Host "Hay cambios sin guardar; se incluirán en el commit de la versión $Version." -ForegroundColor Yellow
 }
@@ -44,14 +50,18 @@ Set-FileText "src-tauri\Cargo.toml" '(?m)^version\s*=\s*"[^"]+"' "version = `"$V
 Set-FileText "package.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
 
 Write-Host "== Compilando y firmando" -ForegroundColor Cyan
-$env:TAURI_SIGNING_PRIVATE_KEY = [IO.File]::ReadAllText($key).Trim()
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
-npx tauri build
-if ($LASTEXITCODE -ne 0) { throw "La compilación falló" }
-Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+try {
+  $env:TAURI_SIGNING_PRIVATE_KEY = [IO.File]::ReadAllText($key).Trim()
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+  npx tauri build
+  if ($LASTEXITCODE -ne 0) { throw "La compilación falló" }
+} finally {
+  Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
 
 $nsis = "src-tauri\target\release\bundle\nsis"
-$setup = Join-Path $nsis "Optimaizer_${Version}_x64-setup.exe"
+$setup = (Get-ChildItem $nsis -Filter "*.exe" | Select-Object -First 1).FullName
+if (-not $setup) { throw "No se generó el instalador en $nsis" }
 $sig = "$setup.sig"
 if (-not (Test-Path $sig)) { throw "No se generó la firma $sig" }
 
@@ -78,9 +88,11 @@ $manifest = [ordered]@{
 if ($NoPublish) { Write-Host "Listo (sin publicar). Archivos en dist\" -ForegroundColor Green; return }
 
 Write-Host "== Subiendo a GitHub" -ForegroundColor Cyan
-git add -A
+git add -u
 git commit -m "Versión $Version" -m $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
+if ($LASTEXITCODE -ne 0) { throw "git commit falló" }
 git push
+if ($LASTEXITCODE -ne 0) { throw "git push falló" }
 $body = @"
 ## Optimaizer $Version
 
@@ -99,8 +111,12 @@ $($manifest.notes)
 ¿Feedback? [Abre un issue](https://github.com/$repo/issues/new) o escríbenos en el [Discord de Rycerz eSports](https://discord.gg/NHBNk6B5Q). Contacto: Discord **syax.ag**.
 "@
 $bodyFile = Join-Path $env:TEMP "optimaizer-release-notes.md"
-[IO.File]::WriteAllText($bodyFile, $body, (New-Object Text.UTF8Encoding $false))
-gh release create "v$Version" dist\Optimaizer-Setup.exe dist\Optimaizer-Portable.exe dist\LEEME.txt dist\SHA256SUMS.txt dist\latest.json `
-  --repo $repo --target main --title "Optimaizer $Version" --notes-file $bodyFile --latest
-if ($LASTEXITCODE -ne 0) { throw "No se pudo crear la release" }
+try {
+  [IO.File]::WriteAllText($bodyFile, $body, (New-Object Text.UTF8Encoding $false))
+  gh release create "v$Version" dist\Optimaizer-Setup.exe dist\Optimaizer-Portable.exe dist\LEEME.txt dist\SHA256SUMS.txt dist\latest.json `
+    --repo $repo --target main --title "Optimaizer $Version" --notes-file $bodyFile --latest
+  if ($LASTEXITCODE -ne 0) { throw "No se pudo crear la release" }
+} finally {
+  Remove-Item $bodyFile -ErrorAction SilentlyContinue
+}
 Write-Host "Publicada: https://github.com/$repo/releases/tag/v$Version" -ForegroundColor Green

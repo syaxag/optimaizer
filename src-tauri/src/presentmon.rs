@@ -31,6 +31,7 @@ extern "system" {
     fn RegisterHotKey(hwnd: *mut c_void, id: i32, modifiers: u32, vk: u32) -> i32;
     fn UnregisterHotKey(hwnd: *mut c_void, id: i32) -> i32;
     fn GetMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32) -> i32;
+    fn PeekMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32, remove: u32) -> i32;
     fn PostThreadMessageW(thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
 }
 
@@ -144,6 +145,7 @@ struct Capture {
     started: Instant,
     phase: Phase,
     hotkey_thread: u32,
+    hotkey_handle: Option<std::thread::JoinHandle<()>>,
     seconds: u64,
 }
 
@@ -250,8 +252,9 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
     let out = child.stdout.take().ok_or(tr!("PresentMon no dio salida", "PresentMon gave no output"))?;
     let f2 = feed.clone();
     let reader = Some(std::thread::spawn(move || read_feed(out, f2)));
-    let hotkey_thread = spawn_hotkey();
-    *CAP.lock().unwrap() = Some(Capture {
+    let mut hotkey_handle: Option<std::thread::JoinHandle<()>> = None;
+    let hotkey_thread = spawn_hotkey(&mut hotkey_handle);
+    *CAP.lock().unwrap_or_else(|e| e.into_inner()) = Some(Capture {
         exe,
         child,
         feed,
@@ -261,6 +264,7 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
         started: Instant::now(),
         phase: Phase::Waiting,
         hotkey_thread,
+        hotkey_handle,
         seconds,
     });
     std::thread::spawn(supervise);
@@ -268,17 +272,19 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
 }
 
 /// Hilo de la tecla Ctrl+Mayús+F10: devuelve su id para poder cerrarlo.
-fn spawn_hotkey() -> u32 {
+fn spawn_hotkey(handle_out: &mut Option<std::thread::JoinHandle<()>>) -> u32 {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || unsafe {
+    let h = std::thread::spawn(move || unsafe {
         const MOD_CONTROL: u32 = 0x2;
         const MOD_SHIFT: u32 = 0x4;
         const MOD_NOREPEAT: u32 = 0x4000;
         const VK_F10: u32 = 0x79;
         const WM_HOTKEY: u32 = 0x0312;
-        let _ = tx.send(GetCurrentThreadId());
-        let ok = RegisterHotKey(std::ptr::null_mut(), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F10) != 0;
         let mut msg: Msg = std::mem::zeroed();
+        // Crea la cola de mensajes del hilo antes de publicar el ThreadId para que PostThreadMessageW no falle.
+        PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 0);
+        let ok = RegisterHotKey(std::ptr::null_mut(), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F10) != 0;
+        let _ = tx.send(GetCurrentThreadId());
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
             if msg.message == WM_HOTKEY {
                 let _ = mark();
@@ -288,6 +294,7 @@ fn spawn_hotkey() -> u32 {
             UnregisterHotKey(std::ptr::null_mut(), 1);
         }
     });
+    *handle_out = Some(h);
     rx.recv_timeout(Duration::from_secs(2)).unwrap_or(0)
 }
 
@@ -355,8 +362,13 @@ fn supervise() {
 /// Para PresentMon (cerrando bien su escucha de Windows) y la tecla.
 fn close(mut c: Capture, beep_end: bool) {
     const WM_QUIT: u32 = 0x0012;
-    unsafe {
-        PostThreadMessageW(c.hotkey_thread, WM_QUIT, 0, 0);
+    if c.hotkey_thread != 0 {
+        unsafe {
+            PostThreadMessageW(c.hotkey_thread, WM_QUIT, 0, 0);
+        }
+    }
+    if let Some(h) = c.hotkey_handle.take() {
+        let _ = h.join();
     }
     let _ = Command::new(&c.pm)
         .args(["--session_name", SESSION, "--terminate_existing_session"])

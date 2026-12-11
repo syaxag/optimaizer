@@ -59,8 +59,8 @@ fn get_catalog() -> tweaks::Catalog {
 }
 
 #[tauri::command]
-async fn get_tweak_status() -> Result<Value, String> {
-    bg(|| serde_json::to_value(tweaks::status_all()).unwrap()).await
+async fn get_tweak_status() -> Result<std::collections::BTreeMap<String, Value>, String> {
+    bg(tweaks::status_all).await
 }
 
 #[tauri::command]
@@ -358,16 +358,15 @@ async fn relaunch_admin(app: tauri::AppHandle) -> Result<(), String> {
     // --after-pid: la copia nueva espera a que se cierre esta; si no, la «una sola copia» la cerraría al arrancar.
     let script = format!("Start-Process -FilePath '{path}' -ArgumentList '--after-pid','{}' -Verb RunAs -ErrorAction Stop", std::process::id());
     bg(move || ps::run(&script)).await?.map_err(|_| tr!("Windows no dio permisos de administrador", "Windows didn't grant Administrator rights").to_string())?;
-    if game::is_active() {
-        game::stop();
-    }
     app.exit(0);
     Ok(())
 }
 
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") {
+    if !url.starts_with("https://")
+        || url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '\'')
+    {
         return Err(tr!("Solo se permiten enlaces https", "Only https links are allowed").into());
     }
     // explorer.exe devuelve código 1 aunque abra el enlace, así que ignoramos el resultado.
@@ -397,8 +396,8 @@ async fn bios_info() -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn reboot_to_firmware() -> Result<String, String> {
-    bios::reboot_to_firmware()
+async fn reboot_to_firmware() -> Result<String, String> {
+    bg(bios::reboot_to_firmware).await?
 }
 
 #[tauri::command]
@@ -530,9 +529,12 @@ async fn bench_send(kind: String, sys: Value) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn reboot_now() -> Result<(), String> {
-    let msg = tr!("Optimaizer: reiniciando para aplicar cambios", "Optimaizer: restarting to apply changes");
-    ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", msg]).map(|_| ())
+async fn reboot_now() -> Result<(), String> {
+    bg(|| {
+        let msg = tr!("Optimaizer: reiniciando para aplicar cambios", "Optimaizer: restarting to apply changes");
+        ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", msg]).map(|_| ())
+    })
+    .await?
 }
 
 fn main() {

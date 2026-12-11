@@ -44,7 +44,7 @@ pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result
             "portable": is_portable(),
         })
     });
-    *pending.0.lock().unwrap() = update;
+    *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = update;
     Ok(info)
 }
 
@@ -52,13 +52,22 @@ pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result
 /// que vuelve a abrirla al terminar.
 #[tauri::command]
 pub async fn install_update(pending: State<'_, Pending>, on_event: Channel<Value>) -> Result<(), String> {
-    let update = pending.0.lock().unwrap().take().ok_or(tr!("No hay ninguna actualización pendiente", "There's no pending update"))?;
+    let update = pending
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .ok_or(tr!("No hay ninguna actualización pendiente", "There's no pending update"))?;
     let mut done: u64 = 0;
+    let mut last_emit = std::time::Instant::now() - std::time::Duration::from_millis(100);
     update
         .download_and_install(
             |chunk, total| {
                 done += chunk as u64;
-                let _ = on_event.send(json!({ "done": done, "total": total }));
+                if last_emit.elapsed() >= std::time::Duration::from_millis(80) || total.is_some_and(|t| done >= t) {
+                    last_emit = std::time::Instant::now();
+                    let _ = on_event.send(json!({ "done": done, "total": total }));
+                }
             },
             || {
                 let _ = on_event.send(json!({ "finished": true }));
@@ -72,7 +81,12 @@ pub async fn install_update(pending: State<'_, Pending>, on_event: Channel<Value
 #[cfg(debug_assertions)]
 #[tauri::command]
 pub async fn verify_update_download(pending: State<'_, Pending>) -> Result<Value, String> {
-    let update = pending.0.lock().unwrap().take().ok_or(tr!("Primero llama a check_update", "Call check_update first"))?;
+    let update = pending
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .ok_or(tr!("Primero llama a check_update", "Call check_update first"))?;
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
     Ok(json!({ "version": update.version, "bytes": bytes.len(), "signature": "válida" }))
 }

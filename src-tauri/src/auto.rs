@@ -153,7 +153,8 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
         let desc = tr!(
             "Abre Optimaizer junto al reloj para el Modo Partida automático. Se quita al apagarlo en Optimaizer.",
             "Opens Optimaizer next to the clock for automatic Match Mode. It is removed when you turn that off in Optimaizer."
-        );
+        )
+        .replace('\'', "''");
         format!(
             "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; \
              $a=New-ScheduledTaskAction -Execute '{exe}' -Argument '{TRAY_ARG}'; \

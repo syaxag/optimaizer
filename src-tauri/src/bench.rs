@@ -378,7 +378,7 @@ pub fn report_failure(tweak: &str, op: &str, error: &str) {
     let error = anonymize(error);
     let key = format!("{tweak}|{op}|{error}");
     {
-        let mut sent = SENT_FAILURES.lock().unwrap();
+        let mut sent = SENT_FAILURES.lock().unwrap_or_else(|e| e.into_inner());
         if sent.contains(&key) {
             return;
         }
@@ -393,7 +393,9 @@ pub fn report_failure(tweak: &str, op: &str, error: &str) {
 
 /// Envía un JSON al servidor con PowerShell (usa el proxy y los certificados de Windows).
 fn post(url: &str, body: &Value, tag: &str) -> Result<(), String> {
-    let path = std::env::temp_dir().join(format!("optimaizer-{tag}.json"));
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("optimaizer-{tag}-{}-{seq}.json", std::process::id()));
     std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())?;
     let script = format!(
         "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n\

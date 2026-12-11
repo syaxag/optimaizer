@@ -4,7 +4,7 @@
 // DISCORD_WEBHOOK_URL y la clave del almacén en BLOB_READ_WRITE_TOKEN: nunca están en la app.
 
 const { put } = require("@vercel/blob");
-const { APP_KEY, METRICS, clean, TWEAK_ID, validResult, index, limited, readBody, blobPath, isTest } = require("../lib/comun");
+const { APP_KEY, METRICS, clean, isId, isTweakId, intIn, validResult, index, limited, readBody, blobPath, isTest } = require("../lib/comun");
 
 const MAX_BODY = 14_000;
 const hits = new Map();
@@ -31,7 +31,7 @@ function rows(after, before) {
 /** Solo los números de las métricas conocidas: no se guarda nada que la app no deba mandar. */
 const pick = (r) => r && Object.fromEntries(
   Object.keys(METRICS).filter((k) => typeof r[k] === "number").map((k) => [k, r[k]])
-    .concat([["version", clean(r.version, 12)], ["applied", Number(r.applied) || 0], ["power_plan", clean(r.power_plan, 30)], ["fps_ver", Number(r.fps_ver) || null]]),
+    .concat([["version", clean(r.version, 12)], ["applied", intIn(r.applied, 0, 500) ?? 0], ["power_plan", clean(r.power_plan, 30)], ["fps_ver", intIn(r.fps_ver, 1, 1000)]]),
 );
 
 module.exports = async (req, res) => {
@@ -44,11 +44,11 @@ module.exports = async (req, res) => {
   const body = readBody(req, MAX_BODY);
   if (!body) return res.status(400).json({ error: "body" });
   const { kind, id, result, before, profile } = body;
-  const hw = body.hw && typeof body.hw === "object" ? body.hw : {};
-  if (!["before", "after"].includes(kind) || !/^[a-z0-9]{8,16}$/.test(String(id))) return res.status(400).json({ error: "fields" });
+  const hw = body.hw && typeof body.hw === "object" && !Array.isArray(body.hw) ? body.hw : {};
+  if (!["before", "after"].includes(kind) || !isId(id)) return res.status(400).json({ error: "fields" });
   if (!validResult(result) || (kind === "after" && !validResult(before))) return res.status(400).json({ error: "result" });
   // Lista de ajustes aplicados: solo la mandan quienes aceptaron el permiso nuevo.
-  if (body.tweaks != null && (!Array.isArray(body.tweaks) || body.tweaks.length > 150 || !body.tweaks.every((t) => TWEAK_ID.test(String(t)))))
+  if (body.tweaks != null && (!Array.isArray(body.tweaks) || body.tweaks.length > 150 || !body.tweaks.every(isTweakId)))
     return res.status(400).json({ error: "tweaks" });
   const test = isTest(req);
 
@@ -58,9 +58,9 @@ module.exports = async (req, res) => {
     const record = {
       t: new Date().toISOString(), kind, id: String(id), profile: clean(profile, 20) || null,
       hw: {
-        cpu: clean(hw.cpu), gpu: clean(hw.gpu), cores: Number(hw.cores) || null, threads: Number(hw.threads) || null,
-        ram_gb: Number(hw.ram_gb) || null, ram_speed: Number(hw.ram_speed) || null, os: clean(hw.os, 40),
-        build: Number(hw.build) || null, laptop: hw.laptop === true, disk: clean(hw.disk, 10),
+        cpu: clean(hw.cpu), gpu: clean(hw.gpu), cores: intIn(hw.cores, 1, 512), threads: intIn(hw.threads, 1, 1024),
+        ram_gb: intIn(hw.ram_gb, 1, 8192), ram_speed: intIn(hw.ram_speed, 100, 30000), os: clean(hw.os, 40),
+        build: intIn(hw.build, 1000, 100000), laptop: hw.laptop === true, disk: clean(hw.disk, 10),
       },
       result: pick(result), before: kind === "after" ? pick(before) : null,
       tweaks: Array.isArray(body.tweaks) ? body.tweaks.map(String) : null,
