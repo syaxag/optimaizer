@@ -1,0 +1,61 @@
+# Validación de estabilidad en Windows
+
+Revisión del 12 de diciembre de 2026 sobre la rama `codex/estabilidad-recuperacion`. Los cambios están separados de `main`. Se usan máquinas desechables de GitHub Actions para aplicar ajustes e instalar paquetes.
+
+| Comprobación | Resultado y evidencia |
+|---|---|
+| Aplicación y reversión de los ajustes | 69 ajustes aprobados. [Ejecución completa](https://github.com/syaxag/optimaizer/actions/runs/48941917440) |
+| Modo Partida, inicio con Windows y PresentMon | Aprobados en la misma ejecución. PresentMon arranca y cancela sin dejar su proceso ni la captura activos |
+| Compilación en un Windows limpio | Portable e instalador generados. [Compilación independiente](https://github.com/syaxag/optimaizer/actions/runs/48941947476) |
+| Cierre forzado y paquetes | Aprobados. [Ejecución ampliada](https://github.com/syaxag/optimaizer/actions/runs/48942265560) |
+| Detección de una reversión defectuosa | El fallo provocado de `show_ext` se detectó y terminó en rojo, como corresponde. [Control negativo](https://github.com/syaxag/optimaizer/actions/runs/48942492709) |
+| Catálogo de la última revisión | Los 69 ajustes y Modo Partida pasaron en c73d693. La [ejecución completa](https://github.com/syaxag/optimaizer/actions/runs/48942413939) se canceló por la lentitud general del runner antes de terminar sus comprobaciones adicionales |
+| Recuperación de la última revisión | Aprobada por separado en c73d693. Incluye conservar un tercer plan elegido manualmente. [Ejecución aislada](https://github.com/syaxag/optimaizer/actions/runs/48943581296) |
+| Inicio con Windows y PresentMon de la última revisión | Aprobados por separado en c73d693. [Ejecución aislada](https://github.com/syaxag/optimaizer/actions/runs/48943928939) |
+| Paquetes de la última revisión | Aprobados en c73d693. [Ejecución aislada](https://github.com/syaxag/optimaizer/actions/runs/48943772953) con compilación, 34 recorridos de vistas, arranque, instalación, respaldo anterior y desinstalación |
+| Captura de FPS en una GPU real | Aprobada en el equipo de desarrollo con elevación autorizada. PresentMon y el contador independiente de la escena mostraron 180,0 FPS, con diferencia mostrada de 0,0 % |
+
+## Qué se comprobó en los paquetes
+
+- Arranque del portable y cierre forzado de su proceso.
+- Conservación exacta de un respaldo del formato anterior al arrancar.
+- Instalación silenciosa del paquete generado y arranque de la aplicación instalada.
+- Cierre forzado de la aplicación instalada y conservación del respaldo.
+- Desinstalación, eliminación del ejecutable y de las dos tareas programadas de la aplicación.
+- Conservación del respaldo original después de desinstalar.
+- Apertura de las 17 vistas en español y en inglés con datos simulados, sin errores de JavaScript.
+
+El ensayo está en [test_windows_packages.ps1](../tools/test_windows_packages.ps1). Solo se ejecuta dentro del flujo de ajustes en Windows desechable. No instala paquetes en el equipo de desarrollo.
+
+## Recuperación y migración
+
+El ensayo de cierre forzado abre otro proceso, activa el Modo Partida, espera a que guarde el plan original y mata ese proceso. Después verifica que una sesión nueva recupera el plan. También se comprueba que respeta un plan que el usuario haya elegido manualmente. El código está en [recovery_tests.rs](../src-tauri/src/recovery_tests.rs).
+
+La revisión añade una protección para que un archivo de recuperación ilegible o incompleto se conserve y bloquee una nueva activación. Así un segundo intento no sobrescribe el original pendiente.
+
+La prueba de migración de [tweaks.rs](../src-tauri/src/tweaks.rs) carga un respaldo antiguo sin el campo `attempted`, restaura el valor previo en una clave HKCU de prueba y comprueba que el original queda recuperado.
+
+## Captura real de FPS
+
+Se ejecutó la prueba `presentmon::tests::fps_con_escena_3d_en_este_pc` con el permiso de elevación que requiere PresentMon. Terminó con código 0 y una prueba aprobada.
+
+| Dato | Resultado |
+|---|---:|
+| FPS medios de PresentMon | 180,0 |
+| FPS del contador independiente de la escena | 180,0 |
+| Diferencia mostrada | 0,0 % |
+| 1 % bajo | 172,2 FPS |
+| Fotogramas | 3599 |
+| Duración medida | 20,0 s |
+| Detección con la escena ya abierta | 1,5 s |
+
+El ensayo duró 41,46 segundos contando su preparación y limpieza. Se cerró el perfil temporal de Edge y no quedó ningún proceso de PresentMon. Estos números validan la captura de la escena de prueba. No miden una mejora de rendimiento después de optimizar.
+
+## Límites que permanecen
+
+- Se omiten `nic_power_off` y `nic_irq_mod_off` porque reinician la interfaz de red que mantiene conectado al runner.
+- El cierre forzado se prueba matando un proceso. No se ha reiniciado físicamente el sistema operativo durante una operación ni provocado un corte eléctrico.
+- GitHub usa una GPU virtual. La captura sobre una GPU real se comprobó por separado en el equipo de desarrollo, con elevación autorizada.
+- Los paquetes de prueba conservan la versión 1.0.0 y se generan con la configuración CI. No se publicaron como una nueva versión ni se generó una actualización firmada.
+
+La validación automática y la captura real de FPS quedaron aprobadas. Un reinicio real durante una operación y los dos ajustes de red siguen pendientes. Los resultados anteriores documentan qué pasos sí se ejecutaron, sin equiparar el cierre de un proceso con un reinicio del sistema operativo.

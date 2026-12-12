@@ -14,7 +14,11 @@ El plan cubre la aplicación Tauri, la interfaz, las mediciones y la API del ser
 
 **Total orientativo de 10–16 días laborables.** La numeración indica el orden sugerido. Las pruebas de regresión van dentro de cada entrega. Conviene preparar en paralelo los datos simulados de la siguiente.
 
-## Estado de ejecucion del 12 de diciembre
+## Continuación y validación en Windows
+
+La ejecución ya avanzó a Windows desechable en GitHub Actions. El [informe de validación](VALIDACION-WINDOWS.md) recoge los resultados, las ejecuciones exactas y las limitaciones restantes. Los ajustes de Windows, los paquetes y los cierres forzados se probaron fuera del equipo de desarrollo. La rama de trabajo es codex/estabilidad-recuperacion.
+
+## Estado de la primera implementación local
 
 Los cambios de A1 a C3 estan implementados localmente. El cierre completo sigue pendiente de las comprobaciones de integracion sobre Windows desechable. No se publico una version ni se ejecutaron perfiles reales en el equipo del usuario. Los numeros 1.0.1 a 1.0.3 siguen siendo entregas propuestas. Los binarios locales conservan 1.0.0 y se compilan con la configuracion de CI, sin generar firmas de actualizacion.
 
@@ -150,6 +154,8 @@ Las reproducciones adicionales se hicieron con datos ficticios, comandos de Taur
 
 - [ ] Incorporar cada reproducción como prueba que falla antes del arreglo y pasa después.
 - [ ] Ejecutar los controles existentes y las pruebas nuevas. Incluir español e inglés, permisos normales y administrador.
-- [ ] Probar en un Windows desechable los cambios reales y su reversión con el [flujo de ajustes](../.github/workflows/ajustes.yml). Registrar por separado los ajustes omitidos y probar la migración de respaldos desde 1.0.0.
-- [ ] Validar instalador y portable, cierre forzado y recuperación. La prueba de FPS real requiere un equipo con GPU. Estas verificaciones de integración siguen pendientes.
-- [ ] Sincronizar el número de versión del paquete raíz en `package-lock.json`, que aún indica 0.1.0, y excluir `__pycache__/` de Git.
+- [x] Probar en Windows desechable la aplicación y reversión de 69 ajustes, registrar los dos omitidos y comprobar la restauración de un respaldo del formato anterior.
+- [x] Validar instalador y portable, cierre forzado, conservación de datos anteriores y desinstalación en Windows desechable.
+- [x] Validar FPS sobre una GPU real con elevación autorizada. PresentMon y el contador independiente de la escena mostraron 180,0 FPS.
+- [ ] Validar el comportamiento tras un reinicio real durante una operación. El ensayo de cierre forzado no reinicia el sistema operativo.
+- [x] Sincronizar package-lock.json con la versión del proyecto y excluir __pycache__/ de Git.
