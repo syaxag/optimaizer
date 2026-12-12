@@ -55,9 +55,17 @@ El ensayo duró 41,46 segundos contando su preparación y limpieza. Se cerró el
 
 ## Límites que permanecen
 
+### Verificación adicional del candidato 1.1.1
+
+El 12 de diciembre de 2026 se repitió la escena en la GPU real con el candidato 1.1.1. La prueba terminó con código 0. PresentMon midió 178,6 FPS medios, 159,2 FPS en el 1 % bajo y 3572 fotogramas en 20,0 segundos. El contador independiente de la escena dio 176,6 FPS, una diferencia del 1,1 %. La detección de la escena ya abierta tardó 1,5 segundos.
+
+Durante la revisión se detectaron capturas parciales y una consulta del resultado antes de terminar el cierre. El parche exige un instante válido para indicar que vio fotogramas, mantiene el estado de procesamiento hasta publicar el resultado y rechaza una captura con menos del 80 % del intervalo previsto en datos. La prueba espera explícitamente a que termine la publicación del resultado.
+
+Estos resultados comprueban la captura de una escena sintética. No representan una mejora de FPS causada por optimizar ni una partida completa en cada juego. La revisión visual mediante control de Windows se detuvo cuando el usuario pulsó Escape. No se continuaron acciones de interfaz después de esa detención.
+
 - `nic_power_off` y `nic_irq_mod_off` se omiten en GitHub Actions porque reinician la interfaz que mantiene conectado al runner. Ambos se probaron por separado en el equipo de desarrollo con elevación y reversión comprobada.
 - El cierre forzado se prueba matando un proceso. En una comprobación separada, se reinició Windows con el diario real de Modo Partida pendiente y se verificó su recuperación al arrancar Optimaizer. No se simuló una pérdida eléctrica.
 - GitHub usa una GPU virtual. La captura sobre una GPU real se comprobó por separado en el equipo de desarrollo, con elevación autorizada.
-- Los paquetes de prueba conservan la versión 1.0.0 y se generan con la configuración CI. No se publicaron como una nueva versión ni se generó una actualización firmada.
+- Los paquetes de prueba se generan con la configuración CI. El script conserva los casos de versiones anteriores y actualmente prueba la actualización desde 1.1.0. Las publicaciones 1.0.2 y 1.1.0 se generaron por separado con la firma del actualizador.
 
 La validación automática, la captura real de FPS, los dos ajustes de red y la recuperación tras reiniciar Windows quedaron aprobados. No se simuló una pérdida eléctrica durante una operación.

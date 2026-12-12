@@ -38,8 +38,8 @@ test("library shares one scan for 0, 50 and 200 games and refreshes preferences"
  }
 });
 
-test("automatic update stops when game, hidden window or focus changes at second 7", async()=>{
- for(const reason of ["game","hidden","focus"]){
+test("automatic update stops when a game, capture, hidden window or focus changes at second 7", async()=>{
+ for(const reason of ["game","hidden","focus","waiting","recording","processing"]){
   let tick,installed=0,focus=true;
   const node={querySelector(){return this},classList:{add(){},remove(){}},addEventListener(){},remove(){}};
   const state={};
@@ -54,6 +54,7 @@ test("automatic update stops when game, hidden window or focus changes at second
   if(reason==="game")state.gameActive=true;
   if(reason==="hidden")state.hidden=true;
   if(reason==="focus")focus=false;
+  if(["waiting","recording","processing"].includes(reason))state.fpsg={state:reason};
   tick();
   assert.equal(installed,0);
   assert.equal(state.updPending,true);

@@ -2643,6 +2643,10 @@ function boundBadge(bound) {
 async function renderFpsGame() {
   const el = $("#fpsgame"), st = state.fpsg;
   renderGuides();
+  if (st.state === "processing") {
+    el.innerHTML = `<div class="bench-top" role="status">${T("Procesando los fotogramas y cerrando la captura…")}</div>`;
+    return;
+  }
   if (st.state === "waiting" || st.state === "recording") {
     const rec = st.state === "recording";
     el.innerHTML = `<div class="bench-top"><div class="txt">${rec

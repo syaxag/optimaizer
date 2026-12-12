@@ -103,6 +103,9 @@ const server=http.createServer((req,res)=>{
     }
    }
    await page.evaluate(()=>go("mediciones"));
+   await page.evaluate(async()=>{state.fpsg={state:"processing",history:[]};await renderFpsGame();});
+   if(await page.locator("#fpsg-start").count())throw Error(lang+": a new capture can be started while results are processing");
+   if(!(await page.locator("#fpsgame [role=status]").textContent()).trim())throw Error(lang+": capture processing status is missing");
    await page.evaluate(async()=>{
     state.fpsg={state:"idle",history:[
      {exe:"cs2.exe",at:1,avg_fps:100,low1_fps:60,frametime_p95_ms:10,context:"Dust II · Bajo"},
