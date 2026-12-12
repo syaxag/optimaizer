@@ -51,7 +51,7 @@ const server=http.createServer((req,res)=>{
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="1")throw Error(lang+": compact preference was not persisted");
    await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=false;input.dispatchEvent(new Event("change",{bubbles:true}));});
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="0")throw Error(lang+": compact preference did not reset");
-   const viewports=[[980,640],[980,760],[1100,760],[1180,760],[1366,768],[1440,900],[1920,1080]];
+   const viewports=[[980,640],[980,760],[1100,760],[1101,760],[1180,760],[1366,768],[1440,900],[1920,1080]];
    for(const compact of [false,true]){
     await page.evaluate((on)=>{const input=document.querySelector("#compact-mode");input.checked=on;input.dispatchEvent(new Event("change",{bubbles:true}));},compact);
     for(const [width,height] of viewports){
@@ -61,15 +61,24 @@ const server=http.createServer((req,res)=>{
       await page.waitForTimeout(35);
       const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
       if(layout.scroll>layout.width+1)throw Error(`${lang}: ${view} overflows horizontally at ${width}x${height} (scroll ${layout.scroll}px)`);
+      if(view==="respaldo"){
+       const backup=await page.locator(".backup-head").evaluate(el=>{
+        const intro=el.firstElementChild.getBoundingClientRect();
+        const actions=el.querySelector(".backup-actions").getBoundingClientRect();
+        const bounds=el.getBoundingClientRect();
+        return {introWidth:intro.width,width:bounds.width,below:actions.top>=intro.bottom,contained:[...el.querySelectorAll("button")].every(button=>{const r=button.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1;})};
+       });
+       if(backup.introWidth<backup.width-1||!backup.below||!backup.contained)throw Error(`${lang}: backup heading or actions clipped at ${width}px (compact ${compact})`);
+      }
       if(width<=980){
        const crumbVisible=await page.locator(".crumb").evaluate(el=>getComputedStyle(el).display!=="none");
        if(crumbVisible)throw Error(`${lang}: clipped breadcrumb remains visible at ${width}px`);
       }
       const screenshotDir=process.env.OPTIMAIZER_UI_SCREENSHOT_DIR;
-      if(screenshotDir&&view==="panel"&&[980,1366,1920].includes(width)){
+      if(screenshotDir&&["panel","respaldo"].includes(view)&&[980,1366,1920].includes(width)){
        fs.mkdirSync(screenshotDir,{recursive:true});
        await page.evaluate(()=>document.querySelector("#toast")?.classList.add("hidden"));
-       await page.screenshot({path:path.join(screenshotDir,`${lang}-${compact?"compact":"normal"}-${width}x${height}.png`),fullPage:false});
+       await page.screenshot({path:path.join(screenshotDir,`${lang}-${view}-${compact?"compact":"normal"}-${width}x${height}.png`),fullPage:false});
       }
      }
     }
@@ -112,7 +121,7 @@ const server=http.createServer((req,res)=>{
     }
     await scaled.close();
    }
-   console.log(lang,"responsive matrix passed: 18 views, 7 viewport sizes, compact on/off, 125% and 150% scaling");
+   console.log(lang,"responsive matrix passed:",views.length,"views,",viewports.length,"viewport sizes, compact on/off, 125% and 150% scaling");
    await page.close();
   }
   if(errors.length)throw Error(errors.join("\n"));

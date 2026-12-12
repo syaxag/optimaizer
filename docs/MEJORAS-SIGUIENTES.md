@@ -1,6 +1,6 @@
 # Propuestas posteriores al plan de estabilidad
 
-Estas propuestas siguen la validacion del plan de estabilidad. El historial de cambios de ajustes de Windows ya esta implementado; las otras propuestas siguen en backlog.
+Esta página registra las mejoras implementadas hasta la versión 1.0.1. El [plan de la siguiente etapa](PLAN-1.1.md) detalla el parche de Respaldo, las prioridades y los criterios de entrega.
 
 | Orden | Propuesta | Beneficio para quien usa la app | Esfuerzo orientativo |
 |---|---|---|---|

@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 1.0.2 · Candidato
+
+- Respaldo mantiene el título y la descripción a todo el ancho. Sus acciones se distribuyen debajo y se ajustan a la ventana sin recortarse.
+- La matriz de interfaz comprueba el ancho interno de Respaldo e incluye el límite de 1101 píxeles.
+- La prueba de paquetes permite comprobar actualizaciones desde 1.0.1 y conservar el caso de 1.0.0.
+
 ## 1.0.1 · 12 de diciembre de 2026
 
 - La bandeja incorpora acceso a Mediciones, Herramientas, Inicio de Windows y Limpieza en el build publicado.
