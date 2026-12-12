@@ -30,7 +30,7 @@ function fpsMedianSummary(records, limit = 3) {
   const last = records.at(-1);
   if (!last || typeof last.context !== "string" || !last.context.trim()) return { count: 0, context: "", reason: "missing-context" };
   const key = last.context.trim().normalize("NFKC").toLowerCase();
-  const same = records.filter((r) => r && typeof r.context === "string" && r.context.trim().normalize("NFKC").toLowerCase() === key).slice(-limit);
+  const same = records.filter((r) => r && (!last.exe || String(r.exe || "").toLowerCase() === last.exe.toLowerCase()) && typeof r.context === "string" && r.context.trim().normalize("NFKC").toLowerCase() === key).slice(-limit);
   if (same.length < 2) return { count: same.length, context: last.context.trim(), reason: "more-runs-needed" };
   const median = (field) => {
     const values = same.map((r) => Number(r[field])).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);

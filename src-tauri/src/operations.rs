@@ -12,6 +12,8 @@ pub struct ProfileOperation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct OperationStep {
     id: String,
+    #[serde(default)]
+    definition: Value,
     before: Vec<Prev>,
     backup: Option<BackupEntry>,
     after: Option<Vec<Prev>>,
@@ -63,7 +65,7 @@ pub fn apply(operation: &str, id: &str, confirmed: bool) -> ApplyResult {
         if op.steps.iter().any(|step| step.id == id) { return Err("Duplicate operation step".into()); }
         let before = t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()?;
         let backup = load_backup_checked()?.get(id).cloned();
-        op.steps.push(OperationStep { id: id.into(), before, backup, after: None, restored: false });
+        op.steps.push(OperationStep { id: id.into(), definition: serde_json::to_value(&t.actions).map_err(|e| e.to_string())?, before, backup, after: None, restored: false });
         save(&operations)?; // Persist before changing Windows.
         let result = apply_tweak_locked(&t, confirmed);
         let after = t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()?;
@@ -86,6 +88,9 @@ pub fn undo(operation: &str) -> Result<Vec<ApplyResult>, String> {
         if step.restored { continue; }
         let mut run = || -> Result<ApplyResult, String> {
             let t = find(&step.id)?;
+            if serde_json::to_value(&t.actions).map_err(|e| e.to_string())? != step.definition {
+                return Err(tr!("El catálogo cambió. Revisa este ajuste individualmente.", "The catalog changed. Review this tweak individually.").into());
+            }
             if uses_active_plan(&t) && crate::game::is_active() { return Err(tr!("Desactiva Modo Partida antes de restaurar ajustes de energía.", "Turn off Match Mode before restoring power settings.").into()); }
             let after = step.after.as_ref().ok_or(tr!("Paso interrumpido. Revisa y restaura este ajuste desde Respaldo.", "Interrupted step. Review and restore this tweak from Backup."))?;
             let current = t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()?;
@@ -152,7 +157,7 @@ pub fn verify_recovery() -> Result<String, String> {
             let _guard = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let mut operations = read()?;
             operations.iter_mut().find(|entry| entry.id == interrupted).unwrap().steps.push(OperationStep {
-                id: t.id.clone(), before: original.clone(), backup: backup.get(&t.id).cloned(), after: None, restored: false,
+                id: t.id.clone(), definition: serde_json::to_value(&t.actions).map_err(|e| e.to_string())?, before: original.clone(), backup: backup.get(&t.id).cloned(), after: None, restored: false,
             });
             save(&operations)?;
         }

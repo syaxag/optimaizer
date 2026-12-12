@@ -1,6 +1,15 @@
 # Historial de cambios
 
-## 1.0.2 · Candidato
+## 1.1.0 · Candidato
+
+- Los ajustes explican su alcance y recuperación. El impacto se presenta como estimado y la limpieza advierte que elimina archivos.
+- Cada aplicación de perfil guarda una operación local con sus valores previos. Respaldo permite deshacer sus ajustes globales sin sobrescribir cambios externos. Los pasos interrumpidos quedan para revisión individual.
+- Mediciones permite fijar grupos de referencia y compararlos con nuevas pasadas del mismo juego y contexto, mostrando variación y resultados inconclusos.
+- Las fichas de juegos permiten guardar, editar, duplicar y eliminar perfiles con preferencias del ejecutable y ajustes globales revisables.
+- Las tareas fallidas permiten preparar diagnósticos con estados y códigos normalizados, sin incluir títulos o rutas personales.
+- El ensayo de paquetes comprueba la actualización desde 1.0.2.
+
+## 1.0.2 · 12 de diciembre de 2026
 
 - Respaldo mantiene el título y la descripción a todo el ancho. Sus acciones se distribuyen debajo y se ajustan a la ventana sin recortarse.
 - La matriz de interfaz comprueba el ancho interno de Respaldo e incluye el límite de 1101 píxeles.
