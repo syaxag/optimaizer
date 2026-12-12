@@ -55,9 +55,9 @@ El ensayo duró 41,46 segundos contando su preparación y limpieza. Se cerró el
 
 ## Límites que permanecen
 
-### Verificación adicional del candidato 1.1.1
+### Verificación adicional de 1.1.1
 
-El 12 de diciembre de 2026 se repitió la escena en la GPU real con el candidato 1.1.1. La prueba terminó con código 0. PresentMon midió 178,6 FPS medios, 159,2 FPS en el 1 % bajo y 3572 fotogramas en 20,0 segundos. El contador independiente de la escena dio 176,6 FPS, una diferencia del 1,1 %. La detección de la escena ya abierta tardó 1,5 segundos.
+El 12 de diciembre de 2026 se repitió la escena en la GPU real con el candidato que se publicó como 1.1.1. La prueba terminó con código 0. PresentMon midió 178,6 FPS medios, 159,2 FPS en el 1 % bajo y 3572 fotogramas en 20,0 segundos. El contador independiente de la escena dio 176,6 FPS, una diferencia del 1,1 %. La detección de la escena ya abierta tardó 1,5 segundos.
 
 Durante la revisión se detectaron capturas parciales y una consulta del resultado antes de terminar el cierre. El parche exige un instante válido para indicar que vio fotogramas, mantiene el estado de procesamiento hasta publicar el resultado y rechaza una captura con menos del 80 % del intervalo previsto en datos. La prueba espera explícitamente a que termine la publicación del resultado.
 
