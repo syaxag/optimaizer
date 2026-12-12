@@ -125,12 +125,14 @@ fn todos_los_ajustes_ida_y_vuelta() {
 
     // Fase 4: el Modo Partida automático de punta a punta (también cambia el plan de energía) y su inicio con Windows.
     type Prueba = fn() -> Result<String, String>;
-    let extras: [(&str, Prueba); 3] = [
+    let extras: [(&str, Prueba); 5] = [
         ("partida_automatica", crate::auto::punta_a_punta),
         ("inicio_con_windows", crate::auto::inicio_con_windows_ida_y_vuelta),
         // Fase 5: PresentMon arranca y se cierra limpio. La comparación con una escena 3D necesita gráfica real
         // (la de GitHub es "Hyper-V Video" y PresentMon no ve fotogramas): se hace en un PC, con permiso.
         ("fps_presentmon", crate::presentmon::prueba_arranque_y_parada),
+        ("recuperacion_cierre_forzado", crate::game::recovery_tests::forced_close_recovery),
+        ("paquetes_windows", crate::game::recovery_tests::windows_packages),
     ];
     for (id, prueba) in extras {
         if !(solo.is_empty() || solo.iter().any(|s| s == id)) {

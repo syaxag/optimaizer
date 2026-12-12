@@ -706,3 +706,7 @@ mod preference_tests {
         root.delete_subkey_all(path).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "recovery_tests.rs"]
+pub(crate) mod recovery_tests;
