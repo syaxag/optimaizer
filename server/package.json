@@ -2,11 +2,13 @@
   "name": "optimaizer-bench",
   "private": true,
   "description": "Recibe los resultados antes/después de Optimaizer, los guarda en un almacén privado y los publica en el Discord del equipo.",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "test": "node --test"
   },
   "dependencies": {
-    "@vercel/blob": "2.9.0"
+    "@vercel/blob": "2.4.0"
   }
 }

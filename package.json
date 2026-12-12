@@ -2,13 +2,13 @@
   "name": "optimaizer",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Optimizador gratuito para Windows 10/11 y juegos",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "test": "node --test tools/test_stability.js && node tools/test_fit.js && node tools/i18n_check.js",
+    "test": "node --test tools/test_stability.js && node tools/test_fit.js && node tools/test_fps_summary.js && node tools/i18n_check.js",
     "test:ui": "node tools/test_ui_smoke.cjs"
   },
   "devDependencies": {

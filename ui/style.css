@@ -160,6 +160,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 }
 .crumb { font: 600 12px var(--display); letter-spacing: 2px; text-transform: uppercase; color: var(--dim); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .crumb .root { display: none; } .stat { padding: 0 9px; gap: 7px; } .stat .val { width: 34px; } }
+@media (max-width: 1020px) { .topbar { gap: 8px; padding-right: 16px; padding-left: 16px; } .crumb { display: none; } }
 .crumb b { color: var(--text); font-weight: 600; }
 .top-right { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
 .stat { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 12px; border: 1px solid var(--line); background: var(--s1); border-radius: var(--r); }
@@ -879,6 +880,7 @@ select.input option { background: var(--s1); }
 #fpsgame .sample-cell { flex-direction: column; align-items: flex-end; gap: 2px; }
 #fpsgame .sample-cell small { max-width: 170px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; }
 #fpsgame .sample-delta { display: block; line-height: 1.6; }
+#fpsgame .fps-median { display: block; margin-top: 5px; max-width: 210px; white-space: normal; overflow-wrap: anywhere; color: var(--soft); font: 500 10px/1.4 "Segoe UI", system-ui, sans-serif; }
 #fpsgame .warning-text, .game-comparison .warning-text { display: block; margin-top: 4px; color: var(--warn); font-size: 11px; line-height: 1.35; white-space: normal; }
 #fpsgame .frametime-spark { display: block; width: 120px; height: 32px; margin: 2px 0 5px; }
 #fpsgame .frametime-spark polyline { fill: none; stroke: var(--acc); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

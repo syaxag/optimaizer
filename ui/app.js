@@ -2597,13 +2597,17 @@ async function renderFpsGame() {
   const rows = Object.entries(byGame).map(([exe, rs]) => {
     const f = rs[0], l = rs[rs.length - 1], two = rs.length > 1;
     const contextChanged = two && (!f.context?.trim() || !l.context?.trim() || f.context.trim().toLocaleLowerCase() !== l.context.trim().toLocaleLowerCase());
+    const median = fpsMedianSummary(rs, 3);
     const spark = fpsSparkline(l.series?.length ? l.series : f.series);
     const frameSpark = frametimeSparkline(l.frametime_series_p95_ms, two ? f.frametime_series_p95_ms : []);
     const bnd = boundBadge(l.bound || "") || '<span class="badge">' + T("Sin datos suficientes") + "</span>";
+    const medianText = median?.avg_fps != null
+      ? `<small class="fps-median">${T("Mediana de {n} pasadas comparables", { n: median.count })}: ${fmtNum(median.avg_fps, 0)} FPS · ${fmtNum(median.low1_fps, 0)} ${T("1% bajo")} · ${median.frametime_p95_ms != null ? fmtNum(median.frametime_p95_ms, 1) + " ms P95" : "P95 —"}</small>`
+      : `<small class="fps-median muted">${T(median?.reason === "missing-context" ? "Añade el mapa, modo y calidad gráfica para calcular una mediana comparable." : "Repite la medición en el mismo contexto para calcular una mediana.")}</small>`;
     return `<div class="k" title="${esc(exe)}"><div class="row gap" style="flex-wrap:wrap"><span>${esc(exe)}</span>${bnd}<button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="${T("Borrar las mediciones de este juego")}">×</button></div><small class="muted">${T("FPS por segundo")}</small>${spark}<small class="muted">${T("Frametime P95 por segundo")}</small>${frameSpark}${two && l.frametime_series_p95_ms?.length ? `<small class="frametime-legend"><i class="previous"></i>${T("Primera")} <i class="latest"></i>${T("Última")}</small>` : ""}</div>
       ${resultCell(f)}<div class="muted small">${day(f)}</div>
       ${two ? resultCell(l) : `<div class="n muted">—</div>`}<div class="muted small">${two ? day(l) : ""}</div>
-      <div class="n sample-delta">${two ? `${T("Media")} ${chg(f.avg_fps, l.avg_fps)}<br>${T("1% bajo")} ${chg(f.low1_fps, l.low1_fps)}<br>${T("Frametime P95")} ${chgFrame(f.frametime_p95_ms, l.frametime_p95_ms)}${contextChanged ? `<small class="warning-text">${T("Los contextos son distintos; esta comparación no es directa.")}</small>` : ""}` : "—"}</div>`;
+      <div class="n sample-delta">${two ? `${T("Media")} ${chg(f.avg_fps, l.avg_fps)}<br>${T("1% bajo")} ${chg(f.low1_fps, l.low1_fps)}<br>${T("Frametime P95")} ${chgFrame(f.frametime_p95_ms, l.frametime_p95_ms)}${contextChanged ? `<small class="warning-text">${T("Los contextos son distintos; esta comparación no es directa.")}</small>` : ""}` : "—"}${medianText}</div>`;
   }).join("");
   el.innerHTML = `<div class="bench-top"><div class="txt">${T("Mide los FPS de tu juego de verdad, antes y después de optimizar. Usa <b>PresentMon</b> de Intel, que lee los fotogramas desde Windows sin inyectar nada en el juego.")}</div>
       <div class="acts"><select id="fpsg-exe" class="input">${opts}<option value="__otro">${T("Otro juego…")}</option></select>
@@ -2611,7 +2615,7 @@ async function renderFpsGame() {
       <input id="fpsg-context" class="input" maxlength="120" placeholder="${T("Contexto: mapa/modo y calidad gráfica")}" aria-label="${T("Contexto: mapa/modo y calidad gráfica")}" />
       <button class="btn primary" id="fpsg-start">${icon("gauge")} ${T("Medir en mi juego")}</button></div></div>
     ${rows ? `<div class="bench-table"><div class="h">${T("Juego")}</div><div class="h n">${T("Primera")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Última")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Cambio")}</div>${rows}</div>` : ""}
-    <div class="bench-note">${T("Para comparar bien, indica el mapa/modo y la calidad gráfica y repite esa escena. La gráfica superpone el P95 de frametime por segundo de la primera y la última medición; cuanto más bajo y estable, menos tirones. En FPS, los cambios menores al 5% suelen ser variación normal entre pasadas; una caída del frametime es una mejora.")}</div>`;
+    <div class="bench-note">${T("Para comparar bien, indica el mapa/modo y la calidad gráfica y repite esa escena. La gráfica superpone el P95 de frametime por segundo de la primera y la última medición; cuanto más bajo y estable, menos tirones. En FPS, los cambios menores al 5% suelen ser variación normal entre pasadas; una caída del frametime es una mejora.")} ${T("La mediana de FPS en tus juegos usa hasta las tres pasadas recientes con el mismo contexto.")}</div>`;
   const sel = $("#fpsg-exe"), other = $("#fpsg-other");
   sel.addEventListener("change", () => { other.hidden = sel.value !== "__otro"; if (!other.hidden) other.focus(); });
   if (!games.length) { sel.value = "__otro"; other.hidden = false; }
@@ -2681,7 +2685,7 @@ function renderBench() {
         <button class="btn ${a || st.waiting_reboot ? "" : "primary"}" data-bench="after">${a ? icon("gauge") + " " + T("Medir de nuevo") : st.waiting_reboot ? T("Medir ahora") : icon("gauge") + " " + T("Medir el después")}</button>
         <button class="btn link" data-bench="before">${T("Empezar de cero")}</button></div></div>
       <div class="bench-table"><div class="h">${T("Medición")}</div><div class="h n">${T("Antes")} · ${when(b)}</div><div class="h n">${a ? T("Después") + " · " + when(a) : T("Después")}</div><div class="h n">${T("Cambio")}</div>${rows}</div>
-      <div class="bench-note">${b.applied ? T("El antes se midió con {n} ajustes de Optimaizer ya aplicados.", { n: b.applied }) + " " : ""}${T("En verde lo que mejoró de verdad (más de un 2%; en FPS, más de un 4%, porque varían un poco entre pasadas). Los FPS salen de una escena 3D de Optimaizer sin límite de Hz: comparan tu PC consigo mismo, no un juego concreto. La CPU y la memoria casi no cambian con ajustes de Windows: sirven de referencia.")}</div>`;
+    <div class="bench-note">${b.applied ? T("El antes se midió con {n} ajustes de Optimaizer ya aplicados.", { n: b.applied }) + " " : ""}${T("En verde lo que mejoró de verdad (más de un 2%; en FPS, más de un 4%, porque varían un poco entre pasadas). Los FPS salen de una escena 3D de Optimaizer sin límite de Hz: comparan tu PC consigo mismo, no un juego concreto. La CPU y la memoria casi no cambian con ajustes de Windows: sirven de referencia.")}</div>`;
   }
   if (state.benchReveal) {
     state.benchReveal = false;

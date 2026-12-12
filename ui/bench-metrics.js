@@ -24,6 +24,29 @@ const noiseOf = (k) => BENCH_NOISE[k] ?? 0.02;
 const benchDelta = (b, a) => (b == null || a == null || b === 0 ? null : (a - b) / b);
 const fmtNum = (v, d) => v == null ? "—" : Number(v).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 
+/** Mediana de hasta tres pasadas recientes del mismo juego y contexto. No mezcla escenas sin etiquetar. */
+function fpsMedianSummary(records, limit = 3) {
+  if (!Array.isArray(records) || !Number.isInteger(limit) || limit < 2) return null;
+  const last = records.at(-1);
+  if (!last || typeof last.context !== "string" || !last.context.trim()) return { count: 0, context: "", reason: "missing-context" };
+  const key = last.context.trim().normalize("NFKC").toLowerCase();
+  const same = records.filter((r) => r && typeof r.context === "string" && r.context.trim().normalize("NFKC").toLowerCase() === key).slice(-limit);
+  if (same.length < 2) return { count: same.length, context: last.context.trim(), reason: "more-runs-needed" };
+  const median = (field) => {
+    const values = same.map((r) => Number(r[field])).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    if (values.length < 2) return null;
+    const mid = Math.floor(values.length / 2);
+    return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+  };
+  return {
+    count: same.length,
+    context: last.context.trim(),
+    avg_fps: median("avg_fps"),
+    low1_fps: median("low1_fps"),
+    frametime_p95_ms: median("frametime_p95_ms"),
+  };
+}
+
 /** Cambio relativo orientado: positivo = mejor. */
 function benchGain(k, dir, b, a) {
   const f = BENCH_FLOOR[k] || 0;

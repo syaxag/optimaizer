@@ -25,6 +25,7 @@ const server=http.createServer((req,res)=>{
    await page.addInitScript((lang)=>{
     localStorage.setItem("optimaizer.lang",lang);
     localStorage.setItem("optimaizer.tour","done");
+    localStorage.setItem("optimaizer.motion","reduce");
    },lang);
    await page.goto("http://127.0.0.1:"+server.address().port+"/ui/");
    await page.waitForFunction(()=>typeof state!=="undefined"&&state.sys);
@@ -48,11 +49,70 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=true;input.dispatchEvent(new Event("change",{bubbles:true}));});
    if(!(await page.locator("html").evaluate(e=>e.classList.contains("compact"))))throw Error(lang+": compact mode did not activate");
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="1")throw Error(lang+": compact preference was not persisted");
-   await page.setViewportSize({width:980,height:640});
-   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth);
-   if(overflow)throw Error(lang+": compact layout overflows at 980px");
    await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=false;input.dispatchEvent(new Event("change",{bubbles:true}));});
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="0")throw Error(lang+": compact preference did not reset");
+   const viewports=[[980,640],[980,760],[1100,760],[1180,760],[1366,768],[1440,900],[1920,1080]];
+   for(const compact of [false,true]){
+    await page.evaluate((on)=>{const input=document.querySelector("#compact-mode");input.checked=on;input.dispatchEvent(new Event("change",{bubbles:true}));},compact);
+    for(const [width,height] of viewports){
+     await page.setViewportSize({width,height});
+     for(const view of views){
+      await page.evaluate(v=>go(v),view);
+      await page.waitForTimeout(35);
+      const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+      if(layout.scroll>layout.width+1)throw Error(`${lang}: ${view} overflows horizontally at ${width}x${height} (scroll ${layout.scroll}px)`);
+      if(width<=980){
+       const crumbVisible=await page.locator(".crumb").evaluate(el=>getComputedStyle(el).display!=="none");
+       if(crumbVisible)throw Error(`${lang}: clipped breadcrumb remains visible at ${width}px`);
+      }
+      const screenshotDir=process.env.OPTIMAIZER_UI_SCREENSHOT_DIR;
+      if(screenshotDir&&view==="panel"&&[980,1366,1920].includes(width)){
+       fs.mkdirSync(screenshotDir,{recursive:true});
+       await page.evaluate(()=>document.querySelector("#toast")?.classList.add("hidden"));
+       await page.screenshot({path:path.join(screenshotDir,`${lang}-${compact?"compact":"normal"}-${width}x${height}.png`),fullPage:false});
+      }
+     }
+    }
+   }
+   await page.evaluate(()=>go("mediciones"));
+   await page.evaluate(async()=>{
+    state.fpsg={state:"idle",history:[
+     {exe:"cs2.exe",at:1,avg_fps:100,low1_fps:60,frametime_p95_ms:10,context:"Dust II · Bajo"},
+     {exe:"cs2.exe",at:2,avg_fps:120,low1_fps:70,frametime_p95_ms:8,context:"dust ii · bajo"},
+     {exe:"cs2.exe",at:3,avg_fps:110,low1_fps:65,frametime_p95_ms:9,context:"Dust II · Bajo"},
+     {exe:"valorant.exe",at:4,avg_fps:200,low1_fps:100,frametime_p95_ms:7,context:""}
+    ]}; await renderFpsGame();
+   });
+   if(!(await page.locator(".fps-median").first().textContent()).includes(lang==="es"?"Mediana de 3":"Median of 3"))throw Error(lang+": comparable median is missing for a repeated game test");
+   if(!(await page.locator(".fps-median").last().textContent()).trim())throw Error(lang+": missing-context guidance is blank");
+   const screenshotDir=process.env.OPTIMAIZER_UI_SCREENSHOT_DIR;
+   if(screenshotDir){
+    for(const width of [980,1366]){
+     await page.setViewportSize({width,height:768});
+     await page.waitForTimeout(30);
+     await page.screenshot({path:path.join(screenshotDir,`${lang}-mediciones-${width}x768.png`),fullPage:false});
+    }
+   }
+   for(const scale of [1.25,1.5]){
+    const scaled=await browser.newPage({viewport:{width:980,height:640},deviceScaleFactor:scale});
+    scaled.on("pageerror",e=>errors.push(`${lang} @${scale}x: ${e.message}`));
+    await scaled.addInitScript((language)=>{
+     localStorage.setItem("optimaizer.lang",language);
+     localStorage.setItem("optimaizer.tour","done");
+     localStorage.setItem("optimaizer.motion","reduce");
+    },lang);
+    await scaled.goto("http://127.0.0.1:"+server.address().port+"/ui/");
+    await scaled.waitForFunction(()=>typeof state!=="undefined"&&state.sys);
+    const scaledViews=await scaled.locator("section[id^=view-]").evaluateAll(nodes=>nodes.map(x=>x.id.slice(5)));
+    for(const view of scaledViews){
+     await scaled.evaluate(v=>go(v),view);
+     await scaled.waitForTimeout(20);
+     const layout=await scaled.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+     if(layout.scroll>layout.width+1)throw Error(`${lang} @${scale}x: ${view} overflows at 980 CSS px`);
+    }
+    await scaled.close();
+   }
+   console.log(lang,"responsive matrix passed: 18 views, 7 viewport sizes, compact on/off, 125% and 150% scaling");
    await page.close();
   }
   if(errors.length)throw Error(errors.join("\n"));

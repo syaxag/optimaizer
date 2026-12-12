@@ -1,8 +1,9 @@
 // Captura las 9 imágenes de docs/screenshots/ desde la vista previa de ui/ usando Microsoft Edge headless (CDP).
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const [, , outDir, edge, profile] = process.argv;
+const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const port = 9334;
 const proc = spawn(
   edge,
@@ -56,7 +57,7 @@ await sleep(4500);
 await js(`
   document.querySelectorAll('.modal-bg, .tour').forEach(m => m.remove());
   if (typeof state !== 'undefined' && state.sys) {
-    state.version = '1.0.0';
+    state.version = ${JSON.stringify(version)};
     state.sys.rebar = { gpu: 'NVIDIA GeForce RTX 3060', supported: true, enabled: true, bar_mb: 12288, vram_mb: 12288 };
     if (typeof renderPanel === 'function') renderPanel();
     if (typeof renderFoot === 'function') renderFoot();

@@ -29,7 +29,7 @@ Los diálogos de confirmación, resultado, consentimiento, medición y búsqueda
 
 El modo compacto reduce el espaciado de contenido, tarjetas, instrucciones y ajustes sin reducir el tamaño de los controles interactivos; su preferencia se conserva localmente. La búsqueda global existente se abre con Ctrl+K o desde el botón superior y encuentra secciones, ajustes y herramientas.
 
-Con este punto quedan implementadas las ocho propuestas de la tabla. Para una siguiente etapa conviene priorizar pruebas de recuperación ante interrupciones y una revisión visual en distintos tamaños de ventana; son líneas futuras, no forman parte de este plan completado.
+Con este punto quedan implementadas las ocho propuestas de la tabla. La siguiente entrega 1.0.1 aborda las cuatro líneas siguientes: recuperación y actualización en Windows aislado, adaptación visual y escalado, medianas de FPS para pasadas comparables y distribución mediante WinGet.
 
 ## Mejoras adicionales implementadas
 
@@ -37,11 +37,17 @@ Con este punto quedan implementadas las ocho propuestas de la tabla. Para una si
 - La bandeja del sistema ya permitía abrir Optimaizer, alternar Modo Partida, liberar RAM en espera y salir. Se añadieron accesos directos a Mediciones, Herramientas, Inicio de Windows y Limpieza; el evento de navegación se limita a esas cuatro vistas.
 - El diagnóstico de Inicio de Windows agrupa las entradas por nombre y comando: antitrampas/drivers/seguridad, periféricos, aplicaciones conocidas opcionales y entradas por identificar. Mantiene la confirmación al desactivar elementos delicados y no estima tiempos de arranque ni ganancias de FPS; la decisión sigue siendo manual.
 - La comparación de perfiles muestra, para el equipo actual, ajustes compatibles, riesgos altos, confirmaciones, reinicios, ajustes omitidos por compatibilidad, limpieza y la ganancia orientativa ya asociada a cada perfil. Comparar no selecciona ni aplica un perfil.
+- La matriz visual recorre las 18 vistas en español e inglés con la interfaz compacta activada y desactivada, en ventanas desde 980 × 640 hasta 1920 × 1080 y escalas de dispositivo de 125 % y 150 %. Conserva capturas para revisión visual.
+- La tabla de FPS en juegos calcula la mediana de hasta las tres últimas pasadas del mismo ejecutable y contexto; no mezcla escenas sin etiqueta y explica cuándo hacen falta más pasadas.
+- El ensayo de paquetes comprueba portable, instalación limpia, actualización de la versión pública anterior, conservación del respaldo y limpieza de tareas al desinstalar, dentro de Windows desechable.
+- El release script exige una carpeta limpia, prueba la interfaz, el servidor y Rust, actualiza también `package-lock.json` y dirige la etiqueta a su commit publicado.
+- El servidor queda en `@vercel/blob` 2.4.0, sin las dependencias transitivas vulnerables de OIDC/Zod detectadas en la versión anterior.
 
 ## Validación de cierre
 
-- `npm test`: correcto; 5 pruebas de estabilidad, 11 pruebas de reglas de compatibilidad y 975 textos comprobados para traducción.
-- `npm run test:ui`: correcto en español e inglés; abrió las 18 vistas y comprobó la comparación de perfiles, el diagnóstico de inicio, accesos rápidos, persistencia del modo compacto y ancho de 980 px sin desbordamiento horizontal.
+- `npm test`: correcto; 5 pruebas de estabilidad, 11 pruebas de reglas de compatibilidad, mediana/contexto de FPS y cobertura de traducciones.
+- `npm run test:ui`: correcto en español e inglés; 18 vistas con 7 tamaños, modo compacto activado/desactivado y escalas de 125 % y 150 %, sin desbordamiento horizontal.
 - `cargo check`, `cargo test` y `cargo clippy --all-targets -- -D warnings`: correctos; Rust reportó 28 pruebas pasadas y 8 ignoradas por requerir reinicios, permisos o una máquina desechable.
-- Build Tauri: el instalador NSIS de 2,91 MiB se generó con la configuración de CI. El build normal también generó el ejecutable e instalador, pero el paso de firma del actualizador requiere `TAURI_SIGNING_PRIVATE_KEY`, que no está configurada en este equipo.
+- `server`: `npm test` pasa y `npm audit` reporta 0 vulnerabilidades después de cambiar a `@vercel/blob` 2.4.0.
+- Build Tauri: el instalador NSIS 1.0.1 de 2,91 MiB, el portable y la firma del actualizador se generaron con la clave local. El ensayo de instalación/actualización/desinstalación corre únicamente en los dos Windows desechables de GitHub Actions.
 - Prueba autorizada de PresentMon en escena 3D: 20 s, 180,0 FPS medios, 172,2 FPS en el 1 % bajo; la escena midió 180,0 FPS y PresentMon vio el juego ya abierto. Se comprobó que no quedaron proceso ni sesión de captura.
