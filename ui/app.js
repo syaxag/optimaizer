@@ -194,13 +194,13 @@ function renderTaskCenter() {
     const task = taskStore.items.find((item) => item.id === button.dataset.taskDiagnostic);
     if (!task) return;
     await go("respaldo");
-    $("#copy-report").click();
     // Only allow-listed status codes enter the report. Titles and step labels may contain paths.
     supportDiagnostic = {
       status: ["error", "partial", "interrupted"].includes(task.status) ? task.status : "unknown",
       reboot: !!task.rebootPending,
       steps: task.steps.map((step, index) => ({ index: index + 1, status: ["done", "warning", "error", "interrupted", "skipped"].includes(step.status) ? step.status : "unknown" })),
     };
+    await prepareSupportReport(supportDiagnostic);
   }));
   $$("[data-task-reboot]", box).forEach((button) => button.addEventListener("click", () => {
     const task = taskStore.items.find((x) => x.id === button.dataset.taskReboot);
@@ -2463,7 +2463,9 @@ function renderSupportReport() {
   if (!selected.size) lines.push(T("No seleccionaste datos adicionales."));
   $("#support-report-preview").textContent = lines.join("\n").trim();
 }
-$("#copy-report")?.addEventListener("click", async () => {
+async function prepareSupportReport(diagnostic = null) {
+  supportDiagnostic = diagnostic;
+  $('[data-report-section="diagnostic"]').checked = !!diagnostic;
   const card = $("#support-report");
   card.classList.remove("hidden");
   try {
@@ -2472,7 +2474,8 @@ $("#copy-report")?.addEventListener("click", async () => {
     renderSupportReport();
     card.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
   } catch (e) { card.classList.add("hidden"); toast(String(e), true); }
-});
+}
+$("#copy-report")?.addEventListener("click", () => prepareSupportReport());
 $("#support-report-close")?.addEventListener("click", () => $("#support-report").classList.add("hidden"));
 $$('[data-report-section]').forEach((input) => input.addEventListener("change", renderSupportReport));
 $("#support-report-copy")?.addEventListener("click", async () => {
