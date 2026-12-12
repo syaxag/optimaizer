@@ -462,7 +462,7 @@
             <p class="lead">Antes de cambiar algo guardamos tu valor original en <code>%LOCALAPPDATA%\Optimaizer\backup.json</code>. Puedes deshacer uno a uno o todo de golpe.</p>
           </div>
           <div class="row gap" style="flex-wrap:wrap">
-            <button class="btn" id="copy-report">Informe para Discord</button>
+            <button class="btn" id="copy-report">Preparar informe</button>
             <button class="btn" id="export-cfg">Exportar ajustes</button>
             <button class="btn" id="import-cfg">Importar ajustes</button>
             <input type="file" id="import-file" accept=".json,application/json" hidden />
@@ -470,6 +470,18 @@
             <button class="btn danger" id="revert-all">Revertir todo</button>
           </div>
         </div>
+        <section id="support-report" class="card support-report hidden" aria-live="polite">
+          <div class="support-report-head"><div><h2>Informe de soporte</h2><p class="muted small">Elige qué datos incluir. Revisa la vista previa antes de compartirla.</p></div><button class="btn link sm" id="support-report-close">Cerrar</button></div>
+          <div class="report-options">
+            <label class="check"><input type="checkbox" data-report-section="hardware" checked /> Hardware</label>
+            <label class="check"><input type="checkbox" data-report-section="system" checked /> Windows y Optimaizer</label>
+            <label class="check"><input type="checkbox" data-report-section="tweaks" /> Ajustes aplicados</label>
+            <label class="check"><input type="checkbox" data-report-section="fps" /> Mediciones de juegos</label>
+          </div>
+          <pre id="support-report-preview" class="report-preview" tabindex="0"></pre>
+          <p class="muted small">No incluye nombre de usuario, rutas personales, números de serie ni mensajes de error. Si incluyes mediciones, también se mostrará el nombre del ejecutable y el contexto que escribiste.</p>
+          <div class="row gap wrap"><button class="btn" id="support-report-copy">Copiar informe</button><button class="btn primary" id="support-report-download">Descargar .txt</button></div>
+        </section>
         <div id="applied-list" class="stack"></div>
         <div class="history-head">
           <div><h2>Historial de ajustes</h2><p class="muted">Últimos 100 cambios de Optimaizer. No se guardan mensajes ni valores originales.</p></div>

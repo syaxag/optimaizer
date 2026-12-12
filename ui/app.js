@@ -2234,28 +2234,66 @@ $("#export-cfg")?.addEventListener("click", async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast(T("Exportados {n} ajustes.", { n: ids.length }));
 });
-$("#copy-report")?.addEventListener("click", async () => {
-  const s = state.sys || {};
-  const applied = await invoke("applied_tweaks").catch(() => []);
-  const disp = (s.displays || []).map((d) => `${d.width}x${d.height}@${d.hz}/${d.max_hz}Hz`).join(", ") || (s.resolution ? `${s.resolution}@${s.refresh_hz || "?"}Hz` : "?");
-  const lines = [
-    "```txt",
-    `Optimaizer v${state.version || "?"} · Informe técnico (sin datos personales)`,
-    `CPU: ${s.cpu || "?"} (${s.cores || "?"}c/${s.threads || "?"}t)`,
-    `GPU: ${(s.gpus || []).join(" + ") || "?"}${s.rebar?.supported ? ` · ReBAR: ${s.rebar.enabled ? "ON" : "OFF"}` : ""}`,
-    `RAM: ${fmtBytes(s.ram_total || 0)} · ${s.ram_modules || "?"} mod · ${s.ram_configured || s.ram_speed || "?"} MT/s${s.ram_rated ? ` (spec ${s.ram_rated})` : ""}`,
-    `Disco: ${s.disk_type || "?"} (${fmtBytes(s.disk_free || 0)} libres de ${fmtBytes(s.disk_total || 0)})`,
-    `Pantalla: ${disp}`,
-    `Windows: ${s.os || "?"} ${s.display_version || ""} (${s.build || "?"}.${s.ubr || 0}) · ${s.is_laptop ? "Portátil" : "Escritorio"}`,
-    `Estado: Plan="${s.power_name || "?"}" · HAGS=${s.hags === 2 ? "ON" : "OFF"} · HVCI=${s.hvci_running ? "ON" : "OFF"} · Ajustes Optimaizer=${applied.length}`,
-    "```",
-  ].join("\n");
-  try {
-    await navigator.clipboard.writeText(lines);
-    toast(T("Informe anónimo copiado al portapapeles. Pégalo en Discord."));
-  } catch {
-    showResult(T("Informe para Discord"), { level: "ok", summary: T("Copia este bloque y pégalo en el canal de soporte:"), rows: [], note: lines });
+let supportReportData = null;
+function renderSupportReport() {
+  if (!supportReportData) return;
+  const selected = new Set($$("[data-report-section]:checked").map((input) => input.dataset.reportSection));
+  const { sys: s, applied, history } = supportReportData;
+  const lines = [`Optimaizer v${state.version || "?"} · ${T("Informe técnico")}`, `${T("Fecha")}: ${new Date().toLocaleDateString(LOCALE)}`, ""];
+  const section = (title, rows) => { lines.push(title, ...rows.map(([label, value]) => `  ${label}: ${value}`), ""); };
+  if (selected.has("hardware")) {
+    const displays = (s.displays || []).map((d) => `${d.width}x${d.height}@${d.hz || "?"}/${d.max_hz || "?"}Hz`).join(", ") || (s.resolution ? `${s.resolution}@${s.refresh_hz || "?"}Hz` : "?");
+    section(T("Hardware"), [
+      [T("Procesador"), `${s.cpu || "?"} (${s.cores || "?"}c/${s.threads || "?"}t)`],
+      [T("Gráficas"), (s.gpus || []).join(" + ") || "?"],
+      [T("Memoria"), `${fmtBytes(s.ram_total || 0)} · ${s.ram_modules || "?"} ${T("módulos")} · ${s.ram_configured || s.ram_speed || "?"} MT/s`],
+      [T("Disco"), `${s.disk_type || "?"} (${fmtBytes(s.disk_free || 0)} ${T("libres de")} ${fmtBytes(s.disk_total || 0)})`],
+      [T("Pantalla"), displays],
+    ]);
   }
+  if (selected.has("system")) section(T("Windows y Optimaizer"), [
+    [T("Sistema"), `${s.os || "?"} ${s.display_version || ""} (${s.build || "?"}.${s.ubr || 0}) · ${s.is_laptop ? T("Portátil") : T("Escritorio")}`],
+    [T("Plan de energía"), s.power_name || "?"],
+    [T("HAGS / HVCI"), `${s.hags === 2 ? "ON" : "OFF"} / ${s.hvci_running ? "ON" : "OFF"}`],
+  ]);
+  if (selected.has("tweaks")) {
+    const names = applied.map((id) => state.catalog?.tweaks?.find((t) => t.id === id)?.name || id);
+    section(T("Ajustes aplicados"), [[T("Total"), String(names.length)], ...(names.length ? [[T("Lista"), names.join(", ")]] : [])]);
+  }
+  if (selected.has("fps")) {
+    const latest = new Map();
+    for (const r of history) latest.set(r.exe, r);
+    const results = [...latest.values()].sort((a, b) => b.at - a.at).slice(0, 5);
+    lines.push(T("Mediciones de juegos"));
+    if (!results.length) lines.push(`  ${T("No hay mediciones guardadas.")}`);
+    else for (const r of results) lines.push(`  ${r.exe} · ${r.context || T("Contexto no registrado")} · ${fmtNum(r.avg_fps, 0)} FPS · ${fmtNum(r.low1_fps, 0)} ${T("1% bajo")}${r.frametime_p95_ms > 0 ? ` · P95 ${fmtNum(r.frametime_p95_ms, 1)} ms` : ""}`);
+    lines.push("");
+  }
+  if (!selected.size) lines.push(T("No seleccionaste datos adicionales."));
+  $("#support-report-preview").textContent = lines.join("\n").trim();
+}
+$("#copy-report")?.addEventListener("click", async () => {
+  const card = $("#support-report");
+  card.classList.remove("hidden");
+  try {
+    const [applied, fps] = await Promise.all([invoke("applied_tweaks").catch(() => []), invoke("fps_game_status").catch(() => ({ history: [] }))]);
+    supportReportData = { sys: state.sys || {}, applied, history: fps.history || [] };
+    renderSupportReport();
+    card.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
+  } catch (e) { card.classList.add("hidden"); toast(String(e), true); }
+});
+$("#support-report-close")?.addEventListener("click", () => $("#support-report").classList.add("hidden"));
+$$('[data-report-section]').forEach((input) => input.addEventListener("change", renderSupportReport));
+$("#support-report-copy")?.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#support-report-preview").textContent); toast(T("Informe copiado al portapapeles.")); }
+  catch { toast(T("No se pudo acceder al portapapeles. Puedes seleccionar y copiar la vista previa."), true); $("#support-report-preview").focus(); }
+});
+$("#support-report-download")?.addEventListener("click", () => {
+  const blob = new Blob([$("#support-report-preview").textContent], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a"), url = URL.createObjectURL(blob);
+  a.href = url; a.download = `optimaizer-informe-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast(T("Informe descargado."));
 });
 
 // ───────────────────────── actualizaciones automáticas ─────────────────────────

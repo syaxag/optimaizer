@@ -347,6 +347,13 @@ h3 { font: 600 16px var(--display); letter-spacing: .3px; margin: 0 0 6px; }
 .profile-summary-details li + li { margin-top: 4px; }
 .profile-summary-details p { margin: 6px 0 0; }
 @media (max-width: 700px) { .profile-summary-grid { grid-template-columns: 1fr; } .profile-summary-details { grid-template-columns: 1fr; gap: 10px; } }
+.support-report { margin-bottom: 18px; }
+.support-report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.support-report-head h2 { margin: 0 0 4px; }
+.support-report-head p { margin: 0; }
+.report-options { display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 14px 0; }
+.report-preview { max-height: 420px; overflow: auto; padding: 14px; background: var(--s0); border: 1px solid var(--line); border-radius: var(--r); color: var(--soft); font: 12px/1.6 var(--mono, Consolas, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-preview:focus-visible { outline: 1px solid rgba(var(--acc-rgb), .7); outline-offset: 2px; }
 .check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; cursor: pointer; }
 
 /* Casillas propias: cuadro limpio con marca de verificación */

@@ -9,7 +9,7 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 | 3 | Resumen antes de optimizar con cambios, advertencias y programas afectados | Decidir con informacion antes de confirmar | Implementado |
 | 4 | Ficha por juego con ruta editable, GPU, prioridad y mediciones comparables | Resolver detecciones incorrectas y mantener cada juego | Implementado |
 | 5 | Comparador de mediciones con graficas de frametime y contexto de la prueba | Entender tirones y evitar comparar escenas diferentes | Implementado |
-| 6 | Informe de soporte exportable con vista previa y control de los datos | Compartir informacion suficiente para diagnosticar un problema | 1–2 dias |
+| 6 | Informe de soporte exportable con vista previa y control de los datos | Compartir informacion suficiente para diagnosticar un problema | Implementado |
 | 7 | Accesibilidad con foco visible, dialogos navegables y contraste comprobado | Usar toda la interfaz con teclado o necesidades visuales diferentes | 2–3 dias |
 | 8 | Modo compacto y buscador global de ajustes y herramientas | Llegar rapido a una accion sin recorrer secciones | 2–3 dias |
 
@@ -23,4 +23,6 @@ La ficha de cada juego permite corregir y guardar localmente la ruta del ejecuta
 
 El comparador de FPS ahora guarda el contexto escrito para cada pasada y calcula el P95 de frametime total y segundo a segundo. La vista superpone la curva por segundo de la primera y última medición, compara FPS medio, 1% bajo y P95 de frametime, y avisa si los contextos no coinciden o faltan. El historial antiguo sigue visible; sus campos nuevos aparecen como no registrados.
 
-La siguiente propuesta recomendada es el informe de soporte exportable con vista previa y control de los datos. Los tiempos son estimaciones para una persona e incluyen pruebas.
+El informe de soporte ofrece selección independiente de hardware, estado de Windows/Optimaizer, ajustes aplicados y mediciones de juegos. La vista previa cambia con cada selección; se puede copiar o descargar en TXT. Las mediciones y la lista de ajustes se excluyen inicialmente, y la vista informa que no agrega usuario, rutas personales, números de serie ni mensajes de error.
+
+La siguiente propuesta recomendada es revisar la accesibilidad de teclado, diálogos y contraste. Los tiempos son estimaciones para una persona e incluyen pruebas.
