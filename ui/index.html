@@ -130,6 +130,7 @@
     <div class="topbar">
       <div class="crumb"><span class="root">Optimaizer / </span><b id="crumb">Panel</b></div>
       <div class="top-right">
+        <button class="pill cmdk-trigger" id="cmdk-btn" type="button">Ctrl+K</button>
         <div class="stat"><span class="lbl">CPU</span><div class="seg" id="cpu-seg"></div><span class="val" id="cpu-val">–</span></div>
         <div class="stat"><span class="lbl">RAM</span><div class="seg" id="ram-seg"></div><span class="val" id="ram-val">–</span></div>
         <span class="pill" id="pill-game">Partida</span>
@@ -256,6 +257,9 @@
             <div class="row gap between" style="margin-top:14px"><span class="muted small">¿Te queda poca RAM mientras juegas? Puede liberarse sola.</span><button class="btn sm" data-go="ram">Ir a RAM</button></div>
           </div>
         </div>
+        <div class="row between"><h2 style="flex:1">Mis juegos instalados</h2><button class="btn sm" id="inst-refresh">Actualizar</button></div>
+        <p class="muted small" style="margin-top:-4px">Detectados en Steam, Epic Games, Riot, Xbox y Battle.net. Con un clic dejas preparada la GPU dedicada y la prioridad de CPU sin tener que abrir el juego primero.</p>
+        <div id="inst-list" class="stack"></div>
         <div class="row between"><h2 style="flex:1">Programas abiertos</h2><button class="btn sm" id="proc-refresh">Actualizar</button></div>
         <p class="muted small" style="margin-top:-4px"><b>⭐ Siempre alta</b>: Windows abrirá ese juego con prioridad de CPU alta cada vez. <b>GPU dedicada</b>: obliga a usar la tarjeta gráfica potente (útil en portátiles y PCs con gráfica integrada).</p>
         <div id="proc-list" class="stack"></div>
@@ -387,7 +391,7 @@
           </div>
           <button class="btn primary" id="bios-reboot"><svg class="i"><use href="#i-power" /></svg>Reiniciar en la BIOS</button>
         </div>
-        <div id="bios-status" class="grid cols3"><div class="card skeleton">Leyendo la placa base…</div></div>
+        <div id="bios-status" class="grid cols4"><div class="card skeleton">Leyendo la placa base…</div></div>
         <div id="bios-amd"></div>
         <h2>Tu placa base y tu RAM</h2>
         <div id="bios-hw"></div>
@@ -455,7 +459,11 @@
             <h1>Respaldo y <em>restauración</em></h1>
             <p class="lead">Antes de cambiar algo guardamos tu valor original en <code>%LOCALAPPDATA%\Optimaizer\backup.json</code>. Puedes deshacer uno a uno o todo de golpe.</p>
           </div>
-          <div class="row gap">
+          <div class="row gap" style="flex-wrap:wrap">
+            <button class="btn" id="copy-report">Informe para Discord</button>
+            <button class="btn" id="export-cfg">Exportar ajustes</button>
+            <button class="btn" id="import-cfg">Importar ajustes</button>
+            <input type="file" id="import-file" accept=".json,application/json" hidden />
             <button class="btn" id="rp-btn">Crear punto de restauración</button>
             <button class="btn danger" id="revert-all">Revertir todo</button>
           </div>

@@ -218,6 +218,90 @@ pub const TOOLS: &[Tool] = &[
         reboot: false,
         admin: false,
     },
+    Tool {
+        id: "crash_analyzer",
+        group: "diag",
+        name: "Analizar cierres y pantallazos",
+        name_en: "Analyze crashes and BSODs",
+        what: "Revisa los últimos 14 días del registro de Windows buscando reinicios del driver de la gráfica (TDR), errores de hardware (WHEA), apagones forzados y cierres de juegos.",
+        what_en: "Scans the last 14 days of the Windows Event Log for graphics driver resets (TDR), hardware errors (WHEA), sudden power losses and game crashes.",
+        when: "Si un juego se cierra solo, la pantalla se pone negra un segundo o tuviste un pantallazo azul.",
+        when_en: "If a game closes by itself, the screen goes black for a second, or you had a blue screen.",
+        duration: "Segundos",
+        duration_en: "Seconds",
+        reboot: false,
+        admin: false,
+    },
+    Tool {
+        id: "net_route_check",
+        group: "diag",
+        name: "Red local vs. operadora",
+        name_en: "Home network vs. ISP check",
+        what: "Comprueba si tu cable Ethernet está limitado a 100 Mbps y compara el ping a tu router frente a Internet para saber si el lag está en tu casa o en tu compañía.",
+        what_en: "Checks if your Ethernet cable is capped at 100 Mbps and compares ping to your router vs. the Internet to tell whether lag is at home or with your ISP.",
+        when: "Si tienes subidas de ping, microcortes o descargas más lentas de lo contratado.",
+        when_en: "If you get ping spikes, micro-disconnects or slower downloads than your plan.",
+        duration: "~8 s",
+        duration_en: "~8 s",
+        reboot: false,
+        admin: false,
+    },
+    Tool {
+        id: "audio_check",
+        group: "diag",
+        name: "Comprobar audio competitivo",
+        name_en: "Check competitive audio",
+        what: "Detecta si tus cascos inalámbricos o Bluetooth están en modo telefónico 'Hands-Free' (sonido mono con mucha latencia) y muestra tus salidas de sonido activas.",
+        what_en: "Detects if your wireless or Bluetooth headset is in 'Hands-Free' phone mode (high-latency mono sound) and lists your active audio outputs.",
+        when: "Si el sonido del juego se oye enlatado al abrir Discord o notas retraso en los disparos.",
+        when_en: "If game audio sounds muffled when opening Discord or gunshots feel delayed.",
+        duration: "Al instante",
+        duration_en: "Instant",
+        reboot: false,
+        admin: false,
+    },
+    Tool {
+        id: "game_runtimes",
+        group: "apps",
+        name: "Librerías de juegos (VC++ y DirectX)",
+        name_en: "Game runtimes (VC++ & DirectX)",
+        what: "Verifica Microsoft Visual C++ 2015–2022 (64 y 32 bits) y DirectX; si falta alguna pieza, la instala desde el repositorio oficial de Microsoft con winget.",
+        what_en: "Checks Microsoft Visual C++ 2015–2022 (64-bit & 32-bit) and DirectX; if anything is missing, installs it from Microsoft's official repository via winget.",
+        when: "Tras formatear el PC o si un juego no abre por errores tipo 'Falta VCRUNTIME140.dll' o 'XINPUT1_3.dll'.",
+        when_en: "After formatting your PC or if a game won't start with 'VCRUNTIME140.dll' or 'XINPUT1_3.dll missing' errors.",
+        duration: "Segundos–2 min",
+        duration_en: "Seconds–2 min",
+        reboot: false,
+        admin: false,
+    },
+    Tool {
+        id: "anticheat_doctor",
+        group: "rep",
+        name: "Estado de Antitrampas y Xbox",
+        name_en: "Anti-cheat & Xbox Services status",
+        what: "Revisa Riot Vanguard, Easy Anti-Cheat, BattlEye y Xbox Gaming Services, además de TPM 2.0 y Secure Boot, para detectar qué impide abrir un juego competitivo.",
+        what_en: "Checks Riot Vanguard, Easy Anti-Cheat, BattlEye and Xbox Gaming Services, plus TPM 2.0 and Secure Boot, to spot what blocks a competitive game from launching.",
+        when: "Si Valorant, Fortnite, Apex, Call of Duty o Game Pass dan error al iniciar.",
+        when_en: "If Valorant, Fortnite, Apex, Call of Duty or Game Pass fail on launch.",
+        duration: "Segundos",
+        duration_en: "Seconds",
+        reboot: false,
+        admin: false,
+    },
+    Tool {
+        id: "gpu_stack_reset",
+        group: "rep",
+        name: "Reiniciar driver de gráfica",
+        name_en: "Restart graphics driver",
+        what: "Reinicia en caliente el adaptador gráfico de Windows (PnP) y el escritorio sin cerrar tus programas. La pantalla parpadeará un par de segundos.",
+        what_en: "Live-restarts the Windows graphics adapter (PnP) and desktop compositor without closing your apps. The screen will blink for a couple of seconds.",
+        when: "Si tras salir de un juego el escritorio queda a tirones, el HDR se ve lavado o un monitor no despierta.",
+        when_en: "If the desktop stutters after exiting a game, HDR looks washed out, or a monitor won't wake up.",
+        duration: "~5 s",
+        duration_en: "~5 s",
+        reboot: false,
+        admin: true,
+    },
 ];
 
 /// Resultado que la interfaz muestra en una ventana emergente.
@@ -295,6 +379,12 @@ pub fn run(id: &str) -> Result<ToolResult, String> {
     match id {
         "latency" => latency(),
         "disk_health" => disk_health(),
+        "crash_analyzer" => crash_analyzer(),
+        "net_route_check" => net_route_check(),
+        "audio_check" => audio_check(),
+        "game_runtimes" => game_runtimes(),
+        "anticheat_doctor" => anticheat_doctor(),
+        "gpu_stack_reset" => gpu_stack_reset(),
         _ => run_simple(id).map(ToolResult::ok),
     }
 }
@@ -646,6 +736,372 @@ fn winget_upgrade() -> Result<String, String> {
         );
     }
     Ok(msg)
+}
+
+fn crash_analyzer() -> Result<ToolResult, String> {
+    let script = r#"
+$since=(Get-Date).AddDays(-14)
+$tdr=@(Get-WinEvent -FilterHashtable @{LogName='System';Id=4101;StartTime=$since} -EA SilentlyContinue).Count
+$whea=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WHEA-Logger';StartTime=$since} -EA SilentlyContinue | Where-Object { $_.Level -le 3 }).Count
+$kp=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=41;StartTime=$since} -EA SilentlyContinue).Count
+$bsod=@(Get-WinEvent -FilterHashtable @{LogName='System';Id=1001;StartTime=$since} -EA SilentlyContinue | Where-Object { $_.ProviderName -match 'WER-SystemErrorReporting|BugCheck' }).Count
+$apps=@(Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000;StartTime=$since} -EA SilentlyContinue | ForEach-Object {
+  $x=[string]$_.Properties[0].Value
+  if ($x -and $x -match '\.exe$') { $x }
+} | Group-Object | Sort-Object Count -Descending | Select-Object -First 4 | ForEach-Object { "$($_.Name) ($($_.Count))" })
+[pscustomobject]@{ tdr=$tdr; whea=$whea; kp=$kp; bsod=$bsod; apps=$apps } | ConvertTo-Json -Compress
+"#;
+    let raw = ps::run(script)?;
+    let v: Value = serde_json::from_str(&raw).map_err(|_| tr!("No se pudo leer el Visor de eventos", "Couldn't read the Event Log").to_string())?;
+    let tdr = v["tdr"].as_u64().unwrap_or(0);
+    let whea = v["whea"].as_u64().unwrap_or(0);
+    let kp = v["kp"].as_u64().unwrap_or(0);
+    let bsod = v["bsod"].as_u64().unwrap_or(0);
+    let apps: Vec<String> = v["apps"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .or_else(|| v["apps"].as_str().filter(|s| !s.is_empty()).map(|s| vec![s.to_string()]))
+        .unwrap_or_default();
+
+    let rows = vec![
+        (tr!("Reinicios del driver de gráfica (TDR)", "Graphics driver resets (TDR)").into(), tdr.to_string()),
+        (tr!("Pantallazos azules (BSOD)", "Blue screens (BSOD)").into(), bsod.to_string()),
+        (tr!("Errores de hardware (WHEA)", "Hardware errors (WHEA)").into(), whea.to_string()),
+        (tr!("Apagados bruscos (Kernel-Power 41)", "Sudden shutdowns (Kernel-Power 41)").into(), kp.to_string()),
+        (
+            tr!("Programas con más cierres (14 días)", "Most crashed apps (14 days)").into(),
+            if apps.is_empty() { tr!("Ninguno", "None").into() } else { apps.join(", ") },
+        ),
+    ];
+    let level = if whea > 0 || bsod > 0 {
+        "bad"
+    } else if tdr > 0 || kp > 1 || !apps.is_empty() {
+        "warn"
+    } else {
+        "ok"
+    };
+    let summary = if level == "ok" {
+        tr!("Sin pantallazos, fallos de hardware ni reinicios de gráfica en los últimos 14 días.", "No blue screens, hardware errors or GPU driver resets in the last 14 days.").into()
+    } else if whea > 0 {
+        tr!("Se detectaron errores de hardware (WHEA): suelen deberse a undervolt/Curve Optimizer o perfil XMP/EXPO inestable.", "Hardware errors (WHEA) detected: usually caused by an unstable undervolt/Curve Optimizer or XMP/EXPO profile.").into()
+    } else if tdr > 0 {
+        trf!("El driver de tu gráfica se reinició {tdr} veces en 14 días.", "Your graphics driver reset {tdr} times in the last 14 days.")
+    } else {
+        tr!("Se registraron algunos cierres en los últimos 14 días. Revisa el detalle abajo.", "Some crashes were logged in the last 14 days. Check the details below.").into()
+    };
+    let note = if tdr > 0 {
+        tr!("Si la pantalla parpadea en negro o el juego crashea con error de GPU, reinstala el driver oficial limpio o baja el overclock de la gráfica.", "If the screen flashes black or games crash with GPU errors, clean-install the official driver or lower any GPU overclock.").into()
+    } else {
+        tr!("Solo lectura de los últimos 14 días del Visor de eventos de Windows.", "Read-only summary of the last 14 days from Windows Event Log.").into()
+    };
+    Ok(ToolResult { level, summary, rows, note })
+}
+
+fn net_route_check() -> Result<ToolResult, String> {
+    let script = r#"
+$ad=Get-NetAdapter -Physical -EA SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Sort-Object LinkSpeed -Descending | Select-Object -First 1
+$gw=(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -EA SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1).NextHop
+function Measure-Host($h) {
+  if (-not $h) { return $null }
+  $p=@(1..10 | ForEach-Object { Test-Connection -ComputerName $h -Count 1 -EA SilentlyContinue })
+  $t=@($p | Where-Object { $null -ne $_.ResponseTime } | ForEach-Object { [double]$_.ResponseTime })
+  $loss = [int]((10 - $t.Count) * 10)
+  if ($t.Count -eq 0) { return [pscustomobject]@{ ok=$false; loss=100; avg=0; max=0 } }
+  $avg = [math]::Round(($t | Measure-Object -Average).Average, 1)
+  $max = [math]::Round(($t | Measure-Object -Maximum).Maximum, 1)
+  [pscustomobject]@{ ok=$true; loss=$loss; avg=$avg; max=$max }
+}
+[pscustomobject]@{
+  name = if ($ad) { [string]$ad.InterfaceDescription } else { '' }
+  media = if ($ad) { [string]$ad.NdisPhysicalMedium } else { '' }
+  mbps = if ($ad -and $ad.ReceiveLinkSpeed) { [int]($ad.ReceiveLinkSpeed / 1000000) } else { 0 }
+  gw = [string]$gw
+  local = Measure-Host $gw
+  net = Measure-Host '1.1.1.1'
+} | ConvertTo-Json -Compress -Depth 3
+"#;
+    let raw = ps::run(script)?;
+    let v: Value = serde_json::from_str(&raw).map_err(|_| tr!("No se pudo analizar la red", "Couldn't analyze the network").to_string())?;
+    let name = v["name"].as_str().unwrap_or("");
+    let media = v["media"].as_str().unwrap_or("");
+    let mbps = v["mbps"].as_u64().unwrap_or(0);
+    let is_wifi = media.contains("Wireless") || media == "9" || name.to_ascii_lowercase().contains("wi-fi") || name.to_ascii_lowercase().contains("wireless");
+    let capped_100 = !is_wifi && mbps > 0 && mbps <= 100;
+    let loc_avg = v["local"]["avg"].as_f64().unwrap_or(0.0);
+    let loc_max = v["local"]["max"].as_f64().unwrap_or(0.0);
+    let loc_loss = v["local"]["loss"].as_u64().unwrap_or(0);
+    let net_ok = v["net"]["ok"].as_bool().unwrap_or(false);
+    let net_avg = v["net"]["avg"].as_f64().unwrap_or(0.0);
+    let net_max = v["net"]["max"].as_f64().unwrap_or(0.0);
+    let net_loss = v["net"]["loss"].as_u64().unwrap_or(100);
+
+    let mut rows = vec![
+        (
+            tr!("Conexión activa", "Active connection").into(),
+            format!("{} ({})", if is_wifi { "Wi-Fi" } else { "Ethernet" }, if mbps > 0 { format!("{mbps} Mbps") } else { "?".into() }),
+        ),
+    ];
+    if v["local"]["ok"].as_bool().unwrap_or(false) {
+        rows.push((
+            tr!("Tramo en tu casa (PC → Router)", "Home hop (PC → Router)").into(),
+            trf!("{loc_avg} ms media · {loc_max} ms pico · {loc_loss}% pérdida", "{loc_avg} ms avg · {loc_max} ms peak · {loc_loss}% loss"),
+        ));
+    }
+    rows.push((
+        tr!("Salida a Internet (Cloudflare)", "Internet hop (Cloudflare)").into(),
+        if net_ok {
+            trf!("{net_avg} ms media · {net_max} ms pico · {net_loss}% pérdida", "{net_avg} ms avg · {net_max} ms peak · {net_loss}% loss")
+        } else {
+            tr!("Sin respuesta", "No response").into()
+        },
+    ));
+
+    let home_bad = loc_loss > 0 || loc_avg > 6.0 || loc_max > 18.0;
+    let isp_bad = !net_ok || net_loss > 0 || (net_max - net_avg) > 25.0;
+    let level = if !net_ok || net_loss >= 20 {
+        "bad"
+    } else if capped_100 || home_bad || isp_bad || is_wifi {
+        "warn"
+    } else {
+        "ok"
+    };
+    let summary = if !net_ok {
+        tr!("No hay respuesta desde Internet (1.1.1.1). Comprueba tu router.", "No response from the Internet (1.1.1.1). Check your router.").into()
+    } else if capped_100 {
+        tr!("Tu cable Ethernet está negociando a solo 100 Mbps (cable CAT5 antiguo o con algún hilo dañado).", "Your Ethernet cable is negotiating at only 100 Mbps (old CAT5 cable or damaged wire).").into()
+    } else if home_bad {
+        tr!("La inestabilidad está dentro de tu casa (entre tu PC y el router). Si vas por Wi-Fi, prueba con cable Ethernet.", "Instability is inside your home (between your PC and router). If you're on Wi-Fi, try an Ethernet cable.").into()
+    } else if isp_bad {
+        tr!("Tu red local hasta el router va perfecta, pero hay picos o pérdida en tu operadora (ISP).", "Your local connection to the router is clean, but there are spikes or packet loss on your ISP's side.").into()
+    } else if is_wifi {
+        tr!("Conectado por Wi-Fi con buena señal. Para competir sin picos ocasionales, el cable Ethernet sigue siendo ideal.", "Connected via Wi-Fi with clean latency. For competitive play without occasional spikes, Ethernet is still ideal.").into()
+    } else {
+        tr!("Red local por cable a máxima velocidad y salida a Internet estable.", "Wired home network at full speed and stable Internet route.").into()
+    };
+    Ok(ToolResult { level, summary, rows, note: name.to_string() })
+}
+
+fn audio_check() -> Result<ToolResult, String> {
+    let script = r#"
+$ep=@(Get-PnpDevice -Class AudioEndpoint -Status OK -EA SilentlyContinue | Select-Object -ExpandProperty FriendlyName)
+if (-not $ep.Count) {
+  $ep=@(Get-CimInstance Win32_SoundDevice -EA SilentlyContinue | Where-Object { $_.Status -eq 'OK' } | Select-Object -ExpandProperty Name)
+}
+$ep | ConvertTo-Json -Compress
+"#;
+    let raw = ps::run(script).unwrap_or_else(|_| "[]".into());
+    let devs: Vec<String> = match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Array(a)) => a.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        Ok(Value::String(s)) if !s.is_empty() => vec![s],
+        _ => vec![],
+    };
+    let hands_free: Vec<&String> = devs
+        .iter()
+        .filter(|d| {
+            let l = d.to_ascii_lowercase();
+            l.contains("hands-free") || l.contains("manos libres") || l.contains("ag audio")
+        })
+        .collect();
+    let rows: Vec<(String, String)> = if devs.is_empty() {
+        vec![(tr!("Dispositivos detectados", "Detected devices").into(), tr!("Ninguno activo", "None active").into())]
+    } else {
+        devs.iter()
+            .take(8)
+            .map(|d| {
+                let hf = hands_free.contains(&d);
+                (
+                    d.clone(),
+                    if hf {
+                        tr!("Modo telefónico (alta latencia)", "Hands-Free phone profile (high latency)").into()
+                    } else {
+                        tr!("Activo", "Active").into()
+                    },
+                )
+            })
+            .collect()
+    };
+    let level = if hands_free.is_empty() { "ok" } else { "warn" };
+    let summary = if !hands_free.is_empty() {
+        tr!("Detectado perfil Bluetooth 'Hands-Free': si un juego o Discord usa ese micrófono, el audio pasa a mono con +150 ms de retraso.", "Bluetooth 'Hands-Free' profile detected: if a game or Discord uses that mic, audio drops to mono with +150 ms latency.").into()
+    } else {
+        tr!("Tus dispositivos de sonido activos no presentan perfil telefónico de alta latencia.", "Your active audio devices aren't using a high-latency Hands-Free phone profile.").into()
+    };
+    let note = if !hands_free.is_empty() {
+        tr!("Consejo: en Configuración → Sonido → Entrada, elige otro micrófono (o desactiva el micrófono 'Hands-Free') para mantener tus cascos en estéreo de baja latencia.", "Tip: in Settings → Sound → Input, pick a separate microphone (or disable the 'Hands-Free' mic) so your headset stays in low-latency stereo mode.").into()
+    } else {
+        String::new()
+    };
+    Ok(ToolResult { level, summary, rows, note })
+}
+
+fn game_runtimes() -> Result<ToolResult, String> {
+    if crate::game::is_active() {
+        return Err(tr!("Desactiva el Modo Partida antes de comprobar o instalar librerías.", "Turn off Match Mode before checking or installing runtimes.").into());
+    }
+    let _guard = BUSY.try_lock().map_err(|_| tr!("Ya hay otra herramienta en marcha. Espera a que termine.", "Another tool is already running. Wait for it to finish.").to_string())?;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let read_vc = |arch: &str| -> Option<(u32, String)> {
+        for base in [
+            format!(r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\{arch}"),
+            format!(r"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\{arch}"),
+        ] {
+            if let Ok(k) = hklm.open_subkey(&base) {
+                if k.get_value::<u32, _>("Installed").unwrap_or(0) == 1 {
+                    let bld = k.get_value::<u32, _>("Bld").unwrap_or(0);
+                    let ver = k.get_value::<String, _>("Version").unwrap_or_else(|_| format!("14.x ({bld})"));
+                    return Some((bld, ver));
+                }
+            }
+        }
+        None
+    };
+    let mut vc64 = read_vc("x64");
+    let mut vc86 = read_vc("x86");
+    let mut installed_now = Vec::new();
+    let has_winget = run_timed("winget.exe", &["--version"], 1).map(|(c, _)| c == 0).unwrap_or(false);
+
+    if vc64.is_none() && has_winget {
+        let (c, _) = run_timed("winget.exe", &["install", "--id", "Microsoft.VCRedist.2015+.x64", "--silent", "--accept-source-agreements", "--accept-package-agreements"], 5)?;
+        if c == 0 {
+            vc64 = read_vc("x64");
+            installed_now.push("VC++ x64");
+        }
+    }
+    if vc86.is_none() && has_winget {
+        let (c, _) = run_timed("winget.exe", &["install", "--id", "Microsoft.VCRedist.2015+.x86", "--silent", "--accept-source-agreements", "--accept-package-agreements"], 5)?;
+        if c == 0 {
+            vc86 = read_vc("x86");
+            installed_now.push("VC++ x86");
+        }
+    }
+    let sys32 = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("System32");
+    let dx12 = sys32.join("d3d12.dll").is_file();
+    let dx9_legacy = sys32.join("xinput1_3.dll").is_file() && sys32.join("d3dx9_43.dll").is_file();
+
+    let rows = vec![
+        ("Visual C++ 2015–2022 (64-bit)".into(), vc64.as_ref().map(|(_, v)| v.clone()).unwrap_or_else(|| tr!("Falta", "Missing").into())),
+        ("Visual C++ 2015–2022 (32-bit)".into(), vc86.as_ref().map(|(_, v)| v.clone()).unwrap_or_else(|| tr!("Falta", "Missing").into())),
+        ("DirectX 11 / 12".into(), if dx12 { tr!("Incluido en Windows", "Built into Windows").into() } else { tr!("Revisar con SFC", "Check with SFC").into() }),
+        ("DirectX 9 clásico (juegos antiguos)".into(), if dx9_legacy { tr!("Instalado", "Installed").into() } else { tr!("Se instala con el primer juego DX9 en Steam/Epic", "Installed automatically by Steam/Epic DX9 games").into() }),
+    ];
+    let ok = vc64.is_some() && vc86.is_some() && dx12;
+    let summary = if !installed_now.is_empty() && ok {
+        let joined = installed_now.join(", ");
+        trf!("Se instaló lo que faltaba ({joined}) y todas las librerías están listas.", "Installed missing packages ({joined}) and all game runtimes are ready.")
+    } else if ok {
+        tr!("Todas las librerías principales (Visual C++ 64/32 bits y DirectX) están instaladas.", "All core game runtimes (Visual C++ 64/32-bit and DirectX) are installed.").into()
+    } else {
+        tr!("Falta alguna librería Visual C++ y winget no pudo instalarla automáticamente.", "A Visual C++ runtime is missing and winget couldn't install it automatically.").into()
+    };
+    Ok(ToolResult {
+        level: if ok { "ok" } else { "warn" },
+        summary,
+        rows,
+        note: tr!("Paquetes oficiales firmados por Microsoft.", "Official Microsoft-signed runtime packages.").into(),
+    })
+}
+
+fn anticheat_doctor() -> Result<ToolResult, String> {
+    let script = r#"
+$svcs=@('vgc','EasyAntiCheat','EasyAntiCheat_EOS','BEService','GamingServices')
+$out=@()
+foreach ($n in $svcs) {
+  $s=Get-Service -Name $n -EA SilentlyContinue
+  if ($s) {
+    $w=Get-CimInstance Win32_Service -Filter "Name='$n'" -EA SilentlyContinue
+    $out+=[pscustomobject]@{ name=$n; status=[string]$s.Status; start=if($w){[string]$w.StartMode}else{''} }
+  }
+}
+$out | ConvertTo-Json -Compress
+"#;
+    let raw = ps::run(script).unwrap_or_else(|_| "[]".into());
+    let list: Vec<Value> = match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Array(a)) => a,
+        Ok(v @ Value::Object(_)) => vec![v],
+        _ => vec![],
+    };
+    let bios = crate::bios::info();
+    let tpm2 = bios["tpm"].as_u64() == Some(2);
+    let sb = bios["secure_boot"].as_bool() == Some(true);
+
+    let mut disabled_ac = Vec::new();
+    let mut rows = vec![
+        ("TPM 2.0".into(), if tpm2 { tr!("Activo", "Active").into() } else { tr!("Inactivo (requerido por Vanguard/FACEIT/CoD)", "Inactive (required by Vanguard/FACEIT/CoD)").into() }),
+        ("Secure Boot".into(), if sb { tr!("Activo", "Active").into() } else { tr!("Inactivo (requerido por Vanguard/BF6/CoD)", "Inactive (required by Vanguard/BF6/CoD)").into() }),
+    ];
+    for item in &list {
+        let n = item["name"].as_str().unwrap_or("");
+        let st = item["status"].as_str().unwrap_or("");
+        let mode = item["start"].as_str().unwrap_or("");
+        let label = match n {
+            "vgc" => "Riot Vanguard (vgc)",
+            "BEService" => "BattlEye (BEService)",
+            "GamingServices" => "Xbox Gaming Services",
+            _ => n,
+        };
+        if mode.eq_ignore_ascii_case("Disabled") {
+            disabled_ac.push(label.to_string());
+            rows.push((label.into(), tr!("Deshabilitado (impedirá abrir el juego)", "Disabled (will block the game from launching)").into()));
+        } else {
+            let state_txt = if st.eq_ignore_ascii_case("Running") {
+                tr!("En marcha", "Running")
+            } else {
+                tr!("Listo (se abre con el juego)", "Ready (starts with the game)")
+            };
+            rows.push((label.into(), state_txt.into()));
+        }
+    }
+    let has_vanguard = list.iter().any(|i| i["name"].as_str() == Some("vgc"));
+    let level = if !disabled_ac.is_empty() || (has_vanguard && (!tpm2 || !sb)) {
+        "warn"
+    } else {
+        "ok"
+    };
+    let summary = if !disabled_ac.is_empty() {
+        let joined = disabled_ac.join(", ");
+        trf!("Servicios bloqueados: {joined}. Pásalos a Manual o reinstala el antitrampas.", "Blocked services: {joined}. Set them to Manual or reinstall the anti-cheat.")
+    } else if has_vanguard && (!tpm2 || !sb) {
+        tr!("Tienes Riot Vanguard instalado, pero falta activar TPM 2.0 o Secure Boot en la BIOS.", "Riot Vanguard is installed, but TPM 2.0 or Secure Boot is off in your BIOS.").into()
+    } else {
+        tr!("Requisitos de antitrampas (TPM 2.0, Secure Boot) y servicios instalados sin bloqueos.", "Anti-cheat requirements (TPM 2.0, Secure Boot) and installed services look healthy.").into()
+    };
+    Ok(ToolResult {
+        level,
+        summary,
+        rows,
+        note: tr!("Los antitrampas suelen permanecer detenidos mientras no estás jugando: eso es lo normal y no gasta recursos.", "Anti-cheat services normally stay stopped while you aren't playing so they use zero resources.").into(),
+    })
+}
+
+fn gpu_stack_reset() -> Result<ToolResult, String> {
+    if crate::game::is_active() {
+        return Err(tr!("Cierra tu juego y apaga el Modo Partida antes de reiniciar el driver gráfico.", "Close your game and turn off Match Mode before restarting the graphics driver.").into());
+    }
+    if !win::is_admin() {
+        return Err(tr!(
+            "Necesita permisos: cierra Optimaizer y ábrelo con clic derecho → Ejecutar como administrador.",
+            "Administrator rights needed: close Optimaizer and reopen it with right-click → Run as administrator."
+        )
+        .into());
+    }
+    let _guard = BUSY.try_lock().map_err(|_| tr!("Ya hay otra herramienta en marcha. Espera a que termine.", "Another tool is already running. Wait for it to finish.").to_string())?;
+    let script = r#"
+$gpus=@(Get-PnpDevice -Class Display -Status OK -EA SilentlyContinue | Where-Object { $_.FriendlyName -notmatch 'Basic|Remote|Virtual|Parsec|Meta' })
+if (-not $gpus.Count) { throw 'No display adapter' }
+$names=@()
+foreach ($g in $gpus) {
+  pnputil.exe /restart-device "$($g.InstanceId)" | Out-Null
+  $names += [string]$g.FriendlyName
+}
+$names -join ', '
+"#;
+    let restarted = ps::run(script)?;
+    Ok(ToolResult {
+        level: "ok",
+        summary: tr!("Driver de gráfica reiniciado correctamente.", "Graphics driver restarted cleanly.").into(),
+        rows: vec![(tr!("Adaptadores reiniciados", "Restarted adapters").into(), restarted)],
+        note: tr!("El escritorio (DWM) y las salidas de vídeo se han refrescado sin necesidad de reiniciar Windows.", "The desktop compositor (DWM) and display outputs were refreshed without restarting Windows.").into(),
+    })
 }
 
 // ───────────────────────── Apps preinstaladas ─────────────────────────

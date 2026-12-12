@@ -52,7 +52,8 @@ function stagger(el) {
 }
 const CAT_ICON = { juegos: "pad", energia: "bolt", rendimiento: "gauge", privacidad: "eye", servicios: "cog", red: "wifi", seguridad: "shield", estabilidad: "check", interfaz: "palette" };
 const TOOL_ICON = { trim: "disk", component_cleanup: "layers", sfc: "check", dism: "wrench", net_reset: "wifi", store_reset: "bag", restore_ui: "undo",
-  latency: "pulse", disk_health: "ssd", battery_report: "battery", winget_upgrade: "download" };
+  latency: "pulse", disk_health: "ssd", battery_report: "battery", winget_upgrade: "download",
+  crash_analyzer: "warn", net_route_check: "wifi", audio_check: "pulse", game_runtimes: "box", anticheat_doctor: "shield", gpu_stack_reset: "gpu" };
 const TOOL_GROUPS = [["diag", T("Comprobar"), T("No cambian nada: solo miden y te dicen qué hacer.")], ["apps", T("Programas"), T("Mantén al día tus apps y la Tienda.")], ["mant", T("Mantenimiento"), T("Tareas periódicas para que el equipo no se degrade.")], ["rep", T("Reparar"), T("Solo cuando algo falla.")]];
 /** Colaboración: rellena web / discord para que aparezcan los botones en la sección Rycerz eSports. */
 const PARTNER = {
@@ -213,7 +214,32 @@ document.addEventListener("click", (e) => {
   if (g) go(g.dataset.go);
   const r = e.target.closest("[data-run]");
   if (r) quickTool(r);
+  const fx = e.target.closest("[data-fix]");
+  if (fx) quickFix(fx);
 });
+
+/** Aplica un ajuste concreto en 1 clic directamente desde el diagnóstico del Panel. */
+async function quickFix(b) {
+  if (state.busy || b.disabled) return;
+  const id = b.dataset.fix, label = b.innerHTML;
+  const t = state.catalog?.tweaks.find((x) => x.id === id);
+  if (t?.confirm && !(await ask(t.name, t.warning, T("Aplicar"), true))) return;
+  state.busy = true;
+  b.disabled = true;
+  b.innerHTML = '<span class="loader"></span>' + T("Aplicando…");
+  try {
+    const r = await invoke("apply_tweak", { id });
+    if (r.ok && r.restart_explorer) await invoke("restart_explorer").catch(() => {});
+    await refreshStatus(true);
+    toast(r.ok ? (r.reboot ? T("{name} activado — reinicia para completar.", { name: t?.name || id }) : T("{name} aplicado.", { name: t?.name || id })) : r.message, !r.ok);
+  } catch (err) {
+    toast(String(err), true);
+  } finally {
+    state.busy = false;
+    b.disabled = false;
+    b.innerHTML = label;
+  }
+}
 
 /** Ejecuta una herramienta rápida desde un botón (p. ej. abrir ajustes de pantalla o medir el ping). */
 async function quickTool(b) {
@@ -362,7 +388,7 @@ function profileWhy(p) {
 function renderProfiles() {
   const rec = recommendedLevel();
   $("#profiles").innerHTML = PROFILES.map((p) => `
-    <div class="card profile ${state.selectedProfile === p.lvl ? "selected" : ""}" data-lvl="${p.lvl}" style="--pc:${p.color}">
+    <div class="card profile ${state.selectedProfile === p.lvl ? "selected" : ""}" data-lvl="${p.lvl}" role="button" tabindex="0" style="--pc:${p.color}">
       ${p.lvl === rec ? `<span class="recommended">${T("Recomendado")}</span>` : ""}
       <div class="p-name">${p.name}</div>
       <div class="p-tag">${p.tag}</div>
@@ -590,21 +616,26 @@ async function applySafe(cat) {
 const pendingTw = new Map();
 const twIsOn = (id) => state.status[id]?.state === "on";
 /** Barra de cambios pendientes (la comparten Ajustes e Inicio de Windows). */
-function pendingBar(box, on, off, apply, discard) {
+function pendingBar(box, on, off, apply, discard, extraHtml = "") {
   const n = on + off;
   box.hidden = !n;
   if (!n) { box.innerHTML = ""; return; }
   const parts = [];
-  if (on) parts.push(T(on === 1 ? "{n} para activar" : "{n} para activar", { n: on }));
-  if (off) parts.push(T(off === 1 ? "{n} para desactivar" : "{n} para desactivar", { n: off }));
-  box.innerHTML = `<span><b>${T(n === 1 ? "{n} cambio sin aplicar" : "{n} cambios sin aplicar", { n })}</b> <span class="muted">· ${parts.join(" · ")}</span></span>
+  if (on) parts.push(T("{n} para activar", { n: on }));
+  if (off) parts.push(T("{n} para desactivar", { n: off }));
+  box.innerHTML = `<span class="row gap" style="flex-wrap:wrap"><b>${T(n === 1 ? "{n} cambio sin aplicar" : "{n} cambios sin aplicar", { n })}</b> <span class="muted">· ${parts.join(" · ")}</span>${extraHtml}</span>
     <span class="row gap"><button class="btn sm" data-p="discard">${T("Descartar")}</button><button class="btn primary sm" data-p="apply">${icon("check")} ${T("Aplicar cambios")}</button></span>`;
   box.querySelector('[data-p="apply"]').addEventListener("click", apply);
   box.querySelector('[data-p="discard"]').addEventListener("click", discard);
 }
 function renderTwPending() {
-  const v = [...pendingTw.values()];
-  pendingBar($("#tw-pending"), v.filter(Boolean).length, v.filter((x) => !x).length, applyPendingTweaks, () => { pendingTw.clear(); renderTweaks(); });
+  const entries = [...pendingTw.entries()];
+  const tws = entries.map(([id]) => state.catalog?.tweaks.find((t) => t.id === id)).filter(Boolean);
+  const tags = [];
+  if (tws.some((t) => t.reboot)) tags.push(`<span class="badge care">${T("Pedirá reiniciar")}</span>`);
+  if (tws.some((t) => t.restart_explorer)) tags.push(`<span class="badge">${T("Reinicia el Explorador")}</span>`);
+  const v = entries.map(([, x]) => x);
+  pendingBar($("#tw-pending"), v.filter(Boolean).length, v.filter((x) => !x).length, applyPendingTweaks, () => { pendingTw.clear(); renderTweaks(); }, tags.join(""));
 }
 async function toggleTweak(inp) {
   const t = state.catalog.tweaks.find((x) => x.id === inp.dataset.tw);
@@ -753,14 +784,14 @@ function renderPanel() {
   const allGpus = s.gpus || [];
   const mainGpus = gInfo.dedicated.length ? gInfo.dedicated : allGpus;
   const igpus = gInfo.dedicated.length ? allGpus.filter((n) => !gInfo.dedicated.includes(n)) : [];
-  const card = (ic, label, value, sub = "") => `<div class="card hw"><div class="ic">${icon(ic)}</div><div><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div></div>`;
+  const card = (ic, label, value, sub = "", nav = "") => `<div class="card hw ${nav ? "hw-link" : ""}" ${nav ? `data-go="${nav}" role="button" tabindex="0"` : ""}><div class="ic">${icon(ic)}</div><div><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div></div>`;
   $("#hw").innerHTML = [
-    card("cpu", T("Procesador"), s.cpu || "—", s.cores ? T("{c} núcleos · {t} hilos", { c: s.cores, t: s.threads }) : ""),
-    card("gpu", T("Gráfica"), mainGpus.join(" + ") || "—", igpus.length ? `+ ${igpus.join(" + ")}` : ""),
-    card("ram", T("Memoria RAM"), fmtBytes(s.ram_total), s.ram_speed ? T("{n} módulo(s) · {mhz} MHz", { n: s.ram_modules, mhz: s.ram_configured || s.ram_speed }) : ""),
-    card("disk", T("Disco del sistema"), T("{size} libres", { size: fmtBytes(s.disk_free) }), T("{type} de {size}", { type: s.disk_type || "", size: fmtBytes(s.disk_total) })),
+    card("cpu", T("Procesador"), s.cpu || "—", s.cores ? T("{c} núcleos · {t} hilos", { c: s.cores, t: s.threads }) : "", "ajustes"),
+    card("gpu", T("Gráfica"), mainGpus.join(" + ") || "—", igpus.length ? `+ ${igpus.join(" + ")}` : (s.rebar?.vram_mb >= 1024 ? `${Math.round(s.rebar.vram_mb / 1024)} GB VRAM` : ""), "drivers"),
+    card("ram", T("Memoria RAM"), fmtBytes(s.ram_total), s.ram_speed ? T("{n} módulo(s) · {mhz} MHz", { n: s.ram_modules, mhz: s.ram_configured || s.ram_speed }) : "", "bios"),
+    card("disk", T("Disco del sistema"), T("{size} libres", { size: fmtBytes(s.disk_free) }), T("{type} de {size}", { type: s.disk_type || "", size: fmtBytes(s.disk_total) }), "limpieza"),
     card("win", "Windows", s.os || "—", s.build ? T("{ver} · compilación {build}", { ver: s.display_version || "", build: `${s.build}.${s.ubr}` }) : ""),
-    card("pc", T("Tipo de equipo"), s.is_laptop ? T("Portátil") : T("Escritorio"), s.is_laptop ? (s.on_ac ? T("Conectado a la corriente") : T("Usando batería")) : (s.model || "")),
+    card("pc", T("Tipo de equipo"), s.is_laptop ? T("Portátil") : T("Escritorio"), s.is_laptop ? (s.on_ac ? T("Conectado a la corriente") : T("Usando batería")) : (s.model || ""), "bios"),
   ].join("");
 
   const d = [];
@@ -786,18 +817,32 @@ function renderPanel() {
   if (s.is_laptop) item("good", planT, T("En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado)."));
   else if (isDualCcdX3d(s)) item(perfPlan ? "warn" : "good", planT, perfPlan ? T("Tu Ryzen X3D rinde más en juegos con el plan Equilibrado: con este no aparca los núcleos sin caché 3D.") : T("Es el plan correcto para tu Ryzen X3D: deja que aparque los núcleos sin caché 3D al jugar."), "", true, 40);
   else if (isCoreUltra(s)) item(perfPlan ? "warn" : "good", planT, perfPlan ? T("Tu Intel Core Ultra coordina mejor sus núcleos P y E con el plan Equilibrado.") : T("Es el plan recomendado para tu Intel Core Ultra."), "", true, 30);
-  else item(perfPlan ? "good" : "warn", planT, perfPlan ? T("Plan de alto rendimiento activo: la CPU no baja frecuencias.") : T("Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos."), perfPlan ? "" : btn("perfiles", T("Optimizar")), true, 50);
-  if (s.game_dvr === 1) item("warn", T("Grabación en segundo plano activada"), T("La Game Bar puede estar capturando vídeo mientras juegas."), btn("perfiles", T("Optimizar")), true, 20);
+  else item(perfPlan ? "good" : "warn", planT, perfPlan ? T("Plan de alto rendimiento activo: la CPU no baja frecuencias.") : T("Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos."), perfPlan ? "" : (s.is_admin ? `<button class="btn sm" data-fix="power_ultimate">${T("Activar ahora")}</button>` : btn("perfiles", T("Optimizar"))), true, 50);
+  if (s.game_dvr === 1) item("warn", T("Grabación en segundo plano activada"), T("La Game Bar puede estar capturando vídeo mientras juegas."), `<button class="btn sm" data-fix="game_dvr_off">${T("Quitar ahora")}</button>`, true, 20);
   const hagsFit = fit({ id: "hags_on" });
   if (s.hags !== 2 && hagsFit.v === "good") item("warn", T("Programación de GPU por hardware (HAGS) desactivada"),
     hagsFit.v === "good" || hagsFit.v === "low" ? esc(hagsFit.why) : T("Necesaria para DLSS Frame Generation en NVIDIA RTX 40/50 y reduce algo de latencia."),
-    btn("ajustes", T("Activar")), hagsFit.v !== "low", hagsFit.v === "good" ? 65 : hagsFit.v === "low" ? 5 : 30);
+    s.is_admin ? `<button class="btn sm" data-fix="hags_on">${T("Activar ahora")}</button>` : btn("ajustes", T("Activar")), hagsFit.v !== "low", hagsFit.v === "good" ? 65 : hagsFit.v === "low" ? 5 : 30);
+  if (s.rebar?.supported) {
+    if (!s.rebar.enabled && !s.is_laptop)
+      item("warn", T("Resizable BAR (ReBAR / SAM) desactivado"), T("Tu {gpu} permite que el procesador acceda a toda la memoria de vídeo de una vez: activarlo en la BIOS suele dar entre un 3% y un 12% más de FPS en juegos DirectX 12.", { gpu: esc(s.rebar.gpu) }), btn("bios", T("Ver cómo")), true, 62);
+    else if (s.rebar.enabled)
+      item("good", T("Resizable BAR activado"), T("El procesador accede directamente a la memoria de tu {gpu}.", { gpu: esc(s.rebar.gpu) }));
+  }
   const rs = ramSpeedCheck(s);
   if (rs) item(rs.lvl, rs.t, rs.d, rs.act, true, rs.w);
   if (s.ram_modules === 1) item("warn", T("Un solo módulo de RAM"), T("Con un módulo la RAM funciona en canal simple: en juegos puede costar 10–20% de FPS frente a dos módulos (dual channel)."), "", true, 80);
-  if (s.refresh_hz && s.refresh_max > s.refresh_hz + 1)
-    item("bad", T("Tu pantalla va a {now} Hz pero admite {max} Hz", { now: s.refresh_hz, max: s.refresh_max }), T("Windows a veces deja el monitor a 60 Hz tras instalar drivers o cambiar el cable. Súbelo en Pantalla avanzada → Frecuencia de actualización: es la mejora de fluidez que más se nota."), `<button class="btn sm" data-run="display_settings">${T("Cambiar")}</button>`, true, 95);
-  else if (s.refresh_hz >= 100) item("good", T("Pantalla a {now} Hz", { now: s.refresh_hz }), T("Tu monitor ya funciona a su frecuencia máxima."));
+  const displays = Array.isArray(s.displays) && s.displays.length ? s.displays : (s.refresh_hz ? [{ name: "", hz: s.refresh_hz, max_hz: s.refresh_max, primary: true }] : []);
+  const cappedDisp = displays.filter((m) => m.hz && m.max_hz > m.hz + 1);
+  if (cappedDisp.length) {
+    for (const m of cappedDisp) {
+      const label = displays.length > 1 && m.name ? `${esc(m.name)}: ` : "";
+      item("bad", label + T("Tu pantalla va a {now} Hz pero admite {max} Hz", { now: m.hz, max: m.max_hz }), T("Windows a veces deja el monitor a 60 Hz tras instalar drivers o cambiar el cable. Súbelo en Pantalla avanzada → Frecuencia de actualización: es la mejora de fluidez que más se nota."), `<button class="btn sm" data-run="display_settings">${T("Cambiar")}</button>`, true, 95);
+    }
+  } else if (displays.some((m) => m.hz >= 100)) {
+    const summary = displays.length > 1 ? displays.map((m) => `${esc(m.name || m.id)}: ${m.hz} Hz`).join(" · ") : T("Tu monitor ya funciona a su frecuencia máxima.");
+    item("good", T("Pantalla a {now} Hz", { now: Math.max(...displays.map((m) => m.hz || 0)) }), summary);
+  }
   for (const g of driverAges()) {
     if (g.days > 180) item("warn", T("Driver de {gpu} de hace {m} meses", { gpu: g.short, m: Math.round(g.days / 30) }), T("Los drivers nuevos traen mejoras de rendimiento para juegos recientes y corrigen fallos. Descárgalo solo de la web oficial."), `<button class="btn sm" data-url="${g.url}">${T("Descargar")}</button>`, true, 45);
     else item("good", T("Driver de {gpu} reciente", { gpu: g.short }), T("Versión {v}, del {d}.", { v: esc(g.version), d: esc(g.date) }));
@@ -847,6 +892,16 @@ function renderScore() {
   const ticks = $$("#score-ticks line"), lit = Math.round((score / 100) * ticks.length);
   ticks.forEach((t, i) => setTimeout(() => t.classList.toggle("on", i < lit), 300 + i * 18));
   countUp($("#score-num"), score);
+  try {
+    const k = "optimaizer.firstScore";
+    let first = +(localStorage.getItem(k) || 0);
+    if (!first || score < first) { first = score; localStorage.setItem(k, String(score)); }
+    let badge = $("#score-delta");
+    if (score >= first + 4) {
+      if (!badge) { badge = document.createElement("span"); badge.id = "score-delta"; badge.className = "badge safe"; $(".hero-actions")?.appendChild(badge); }
+      badge.textContent = T("Antes {a} → Ahora {b}", { a: first, b: score });
+    } else if (badge) badge.remove();
+  } catch {}
   const [grade, title, lead] =
     score >= 85 ? [T("Nivel PRO"), T("Tu PC está <em>a tope</em>"), T("Ya tienes casi todo optimizado. Revisa los avisos de abajo: lo que queda suele estar en la BIOS o en la seguridad.")]
     : score >= 60 ? [T("Buen nivel"), T("Tu PC puede dar <em>más</em>"), T("Te faltan {n} ajustes del perfil recomendado. Un clic y listo.", { n: list.length - on })]
@@ -1007,11 +1062,47 @@ $("#startup-refresh").addEventListener("click", () => loadStartup());
 
 // ───────────────────────── modo partida ─────────────────────────
 async function loadGame() {
+  loadInstalledGames();
   loadProcs();
   loadPersistent();
   loadGpuPrefs();
   loadAutoGame();
 }
+
+async function loadInstalledGames() {
+  const box = $("#inst-list");
+  if (!box) return;
+  if (!box.querySelector(".proc")) box.innerHTML = loading(T("Buscando tus juegos instalados…"));
+  let games = [];
+  try { games = await invoke("list_installed_games"); }
+  catch (e) { box.innerHTML = `<p class="muted">${esc(String(e))}</p>`; return; }
+  box.innerHTML = games.length ? games.map((g) => {
+    const ready = g.priority && g.gpu;
+    return `<div class="proc">
+      <div class="pic">${esc((g.name || "?")[0])}</div>
+      <div style="min-width:0"><div class="pn">${esc(g.name)} <span class="badge">${esc(g.source)}</span></div><div class="pt">${esc(g.exe)}</div></div>
+      <span class="badge ${ready ? "safe" : ""}">${ready ? T("Preparado") : g.gpu ? T("GPU dedicada") : g.priority ? T("Prioridad activa") : T("Sin configurar")}</span>
+      <div class="row gap">
+        <button class="btn sm ${ready ? "ghost" : "primary"}" data-inst-exe="${esc(g.exe)}" data-inst-path="${esc(g.path)}" data-inst-on="${ready ? "0" : "1"}">${ready ? T("Quitar") : T("Preparar juego")}</button>
+      </div>
+    </div>`;
+  }).join("") : `<p class="muted">${T("No encontramos juegos instalados en las carpetas habituales de Steam, Epic, Riot, Xbox o Battle.net. Si tu juego está en otra ruta, ábrelo y aparecerá abajo en «Programas abiertos».")}</p>`;
+  stagger(box);
+  $$("[data-inst-exe]", box).forEach((b) => b.addEventListener("click", async () => {
+    const on = b.dataset.instOn === "1";
+    b.disabled = true;
+    try {
+      await invoke("set_gpu_preference", { path: b.dataset.instPath, high: on });
+      if (state.sys?.is_admin) await invoke("set_persistent_priority", { exe: b.dataset.instExe, enabled: on });
+      toast(on ? T("{exe} preparado: GPU dedicada y prioridad para jugar", { exe: b.dataset.instExe }) : T("Configuración quitada para {exe}", { exe: b.dataset.instExe }));
+      loadInstalledGames();
+      loadPersistent();
+      loadGpuPrefs();
+      loadAutoGame();
+    } catch (e) { toast(String(e), true); b.disabled = false; }
+  }));
+}
+$("#inst-refresh")?.addEventListener("click", loadInstalledGames);
 /** Tras activar o apagar el Modo Partida la RAM cambia: si su vista está abierta, se repinta. */
 function updateRam() {
   if ($("#view-ram")?.classList.contains("active")) renderRamStatus();
@@ -1131,7 +1222,7 @@ async function loadProcs() {
     $("#gm-state").textContent = "";
   }
   $("#proc-list").innerHTML = procs.map((p) => `
-    <div class="proc ${state.selectedPid === p.Id ? "selected" : ""}" data-pid="${p.Id}">
+    <div class="proc ${state.selectedPid === p.Id ? "selected" : ""}" data-pid="${p.Id}" role="button" tabindex="0">
       <div class="pic">${esc((p.ProcessName || "?")[0])}</div>
       <div style="min-width:0"><div class="pn">${esc(p.ProcessName)}</div><div class="pt">${esc(p.MainWindowTitle)}</div></div>
       <span class="badge">${p.MemMB} MB · ${esc(p.Priority || "?")}</span>
@@ -1337,7 +1428,7 @@ async function loadTools() {
     const t = tools.find((x) => x.id === b.dataset.tool);
     if (t.id === "winget_upgrade") {
       if (!(await ask(t.name, T("Se actualizarán en segundo plano tus programas instalados. Guarda antes lo que tengas abierto: algunos navegadores o apps pueden cerrarse y reabrirse solos al actualizarse."), T("Actualizar todo"), true))) return;
-    } else if (!["restore_ui", "latency", "disk_health", "battery_report"].includes(t.id) && !(await ask(t.name, t.what + "\n\n" + T("Tiempo aproximado: {d}. Puedes seguir usando el PC mientras tanto.", { d: t.duration }), T("Ejecutar")))) return;
+    } else if (!["restore_ui", "latency", "disk_health", "battery_report", "crash_analyzer", "net_route_check", "audio_check", "anticheat_doctor"].includes(t.id) && !(await ask(t.name, t.what + "\n\n" + T("Tiempo aproximado: {d}. Puedes seguir usando el PC mientras tanto.", { d: t.duration }), T("Ejecutar")))) return;
     b.disabled = true;
     const res = $("#res-" + t.id);
     res.style.color = "";
@@ -1470,11 +1561,11 @@ async function installDrivers() {
 
 // ───────────────────────── BIOS y RAM ─────────────────────────
 const BIOS_GUIDE = {
-  asus: { name: "ASUS", key: T("Supr (o F2). Pulsa F7 para el modo avanzado"), xmp: "Ai Tweaker → Ai Overclock Tuner → XMP I / EXPO I", tpmAmd: "Advanced → AMD fTPM configuration → Firmware TPM", tpmIntel: "Advanced → PCH-FW Configuration → PTT → Enable", sb: "Boot → Secure Boot → OS Type: Windows UEFI mode" },
-  msi: { name: "MSI", key: T("Supr. Pulsa F7 para el modo avanzado"), xmp: "OC → Extreme Memory Profile (XMP) / A-XMP / EXPO → Profile 1", tpmAmd: "Settings → Security → Trusted Computing → AMD fTPM switch", tpmIntel: "Settings → Security → Trusted Computing → Intel Platform Trust Technology (PTT)", sb: "Settings → Security → Secure Boot → Enabled" },
-  gigabyte: { name: "Gigabyte / AORUS", key: T("Supr. Pulsa F2 para el modo avanzado"), xmp: "Tweaker → Extreme Memory Profile (X.M.P.) → EXPO1 / Profile1", tpmAmd: "Settings → Miscellaneous → AMD CPU fTPM → Enabled", tpmIntel: "Settings → Miscellaneous → Intel Platform Trust Technology (PTT) → Enabled", sb: "Boot → Secure Boot → Enabled" },
-  asrock: { name: "ASRock", key: T("F2 o Supr. Pulsa F6 para el modo avanzado"), xmp: "OC Tweaker → DRAM Profile Setting → XMP / EXPO", tpmAmd: "Security → AMD fTPM switch → AMD CPU fTPM", tpmIntel: "Security → Intel Platform Trust Technology → Enabled", sb: "Security → Secure Boot → Enabled" },
-  generic: { name: T("tu placa"), key: T("Supr, F2, F10 o Esc (depende de la marca)"), xmp: T("Busca un menú de overclock o memoria (\"OC\", \"Tweaker\", \"Ai Tweaker\") y la opción XMP, EXPO o DOCP"), tpmAmd: T("Busca \"AMD fTPM\" en Security o Advanced"), tpmIntel: T("Busca \"Intel PTT\" en Security o Advanced"), sb: T("Busca \"Secure Boot\" en Boot o Security") },
+  asus: { name: "ASUS", key: T("Supr (o F2). Pulsa F7 para el modo avanzado"), xmp: "Ai Tweaker → Ai Overclock Tuner → XMP I / EXPO I", rebar: "Advanced → PCI Subsystem Settings → Above 4G Decoding: Enabled → Re-Size BAR Support: Auto / Enabled", tpmAmd: "Advanced → AMD fTPM configuration → Firmware TPM", tpmIntel: "Advanced → PCH-FW Configuration → PTT → Enable", sb: "Boot → Secure Boot → OS Type: Windows UEFI mode" },
+  msi: { name: "MSI", key: T("Supr. Pulsa F7 para el modo avanzado"), xmp: "OC → Extreme Memory Profile (XMP) / A-XMP / EXPO → Profile 1", rebar: "Settings → Advanced → PCIe/PCI Sub-system Settings → Above 4G memory: Enabled → Re-Size BAR Support: Enabled", tpmAmd: "Settings → Security → Trusted Computing → AMD fTPM switch", tpmIntel: "Settings → Security → Trusted Computing → Intel Platform Trust Technology (PTT)", sb: "Settings → Security → Secure Boot → Enabled" },
+  gigabyte: { name: "Gigabyte / AORUS", key: T("Supr. Pulsa F2 para el modo avanzado"), xmp: "Tweaker → Extreme Memory Profile (X.M.P.) → EXPO1 / Profile1", rebar: "Settings → IO Ports → Above 4G Decoding: Enabled → Re-Size BAR Support: Auto / Enabled", tpmAmd: "Settings → Miscellaneous → AMD CPU fTPM → Enabled", tpmIntel: "Settings → Miscellaneous → Intel Platform Trust Technology (PTT) → Enabled", sb: "Boot → Secure Boot → Enabled" },
+  asrock: { name: "ASRock", key: T("F2 o Supr. Pulsa F6 para el modo avanzado"), xmp: "OC Tweaker → DRAM Profile Setting → XMP / EXPO", rebar: "Advanced → PCI Configuration → Above 4G Decoding: Enabled → Re-Size BAR Support: Enabled", tpmAmd: "Security → AMD fTPM switch → AMD CPU fTPM", tpmIntel: "Security → Intel Platform Trust Technology → Enabled", sb: "Security → Secure Boot → Enabled" },
+  generic: { name: T("tu placa"), key: T("Supr, F2, F10 o Esc (depende de la marca)"), xmp: T("Busca un menú de overclock o memoria (\"OC\", \"Tweaker\", \"Ai Tweaker\") y la opción XMP, EXPO o DOCP"), rebar: T("Busca \"Above 4G Decoding\" y \"Re-Size BAR Support\" (o \"Smart Access Memory\") en PCI / IO Ports / Advanced"), tpmAmd: T("Busca \"AMD fTPM\" en Security o Advanced"), tpmIntel: T("Busca \"Intel PTT\" en Security o Advanced"), sb: T("Busca \"Secure Boot\" en Boot o Security") },
 };
 const boardKey = (m = "") => isLaptop() ? "generic" : /asus/i.test(m) ? "asus" : /micro-star|msi/i.test(m) ? "msi" : /gigabyte/i.test(m) ? "gigabyte" : /asrock/i.test(m) ? "asrock" : "generic";
 
@@ -1500,6 +1591,12 @@ async function loadBios() {
     <div class="card bios-card ${ok === true ? "good" : ok === false ? "warn" : ""}">
       <div class="row between"><div class="row gap">${icon(icn)}<h3 style="margin:0">${title}</h3></div><span class="tag">${tag || (ok === true ? T("Activado") : ok === false ? T("Desactivado") : T("Sin datos"))}</span></div>
       <div class="big">${value}</div><div class="muted small">${desc}</div></div>`;
+  const rb = b.rebar || state.sys?.rebar;
+  const rbCard = rb?.supported
+    ? card(rb.enabled, "Resizable BAR", rb.enabled ? T("Activo") : T("Inactivo"),
+        rb.enabled ? T("La CPU accede a toda la VRAM de tu {gpu} sin el límite antiguo de 256 MB.", { gpu: esc(rb.gpu) })
+          : T("Tu {gpu} está limitada a bloques de 256 MB: actívalo en la BIOS para ganar hasta un 10% de FPS en DX12.", { gpu: esc(rb.gpu) }), "gpu")
+    : card(null, "Resizable BAR", T("No aplica"), T("Disponible en gráficas dedicadas modernas (NVIDIA RTX 30/40/50, AMD RX 6000+ e Intel Arc)."), "gpu", T("No aplica"));
   $("#bios-status").innerHTML = [
     lap ? card(null, T("Velocidad de la RAM"), `${conf} <small>MT/s</small>`, T("En portátiles la velocidad de la RAM la fija el fabricante: no hay perfil XMP/EXPO que activar en la BIOS."), "ram", T("De fábrica"))
     : card(xmpOn, T("Perfil {p} de la RAM", { p: profile }), rated ? `${conf} <small>${T("de {r} MT/s", { r: rated })}</small>` : `${conf} <small>MT/s</small>`,
@@ -1507,6 +1604,7 @@ async function loadBios() {
         : capped ? T("Tu procesador y tu placa (chipset B o H) limitan la RAM a {cap} MT/s aunque el módulo sea más rápido. No hay nada que activar.", { cap: capI })
         : xmpOn ? (rated ? T("Tu memoria ya funciona a la velocidad para la que se fabricó.") : T("Funciona por encima de la velocidad estándar: el perfil está activo."))
         : ram.length ? T("No pudimos leer para qué velocidad se fabricó tu RAM. Mira la etiqueta del módulo: si dice más de {c} MT/s, activa {p} en la BIOS.", { c: conf, p: profile }) : T("Windows no informa de los módulos de RAM en este PC."), "ram"),
+    rbCard,
     card(b.tpm === 2 ? true : b.tpm ? false : false, "TPM 2.0", b.tpm === 2 ? "TPM 2.0" : b.tpm === 1 ? "TPM 1.2" : T("No detectado"),
       T("Lo exigen Windows 11 y antitrampas como Riot Vanguard (Valorant), FACEIT y Call of Duty."), "lock"),
     card(b.secure_boot, "Secure Boot", b.secure_boot ? T("Activo") : b.firmware === "UEFI" ? T("Inactivo") : T("Modo BIOS antiguo"),
@@ -1532,7 +1630,7 @@ async function loadBios() {
   const xmpPath = boardKey(b.board_maker) === "asus" && amd ? (ram[0]?.ddr === "DDR5" ? "Ai Tweaker → Ai Overclock Tuner → EXPO I / DOCP I" : "Ai Tweaker → Ai Overclock Tuner → D.O.C.P.") : g.xmp;
   const steps = [
     [T("Entrar"), T("Pulsa <b>Reiniciar en la BIOS</b> (arriba). Si prefieres hacerlo a mano: {key} justo al encender.", { key: esc(g.key) })],
-    ...(lap ? [] : [[`${profile}`, esc(xmpPath)]]),
+    ...(lap ? [] : [[`${profile}`, esc(xmpPath)], ["Resizable BAR", esc(g.rebar)]]),
     ["TPM", esc(amd ? g.tpmAmd : g.tpmIntel)],
     ["Secure Boot", b.firmware && b.firmware !== "UEFI"
       ? T("Tu Windows arranca en modo BIOS antiguo (CSM). <b>No actives Secure Boot ni apagues CSM todavía</b>: si el disco es MBR, Windows dejaría de arrancar. Primero hay que convertir el disco a GPT (herramienta mbr2gpt de Windows).")
@@ -1707,9 +1805,12 @@ function renderReady() {
   const rs = ramSpeedCheck(s);
   const preferBalanced = isDualCcdX3d(s) || isCoreUltra(s);
   const perfPlan = /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan);
+  const dispList = Array.isArray(s.displays) && s.displays.length ? s.displays : (s.refresh_hz ? [{ hz: s.refresh_hz, max_hz: s.refresh_max }] : []);
+  const dispOk = dispList.length ? dispList.every((m) => m.max_hz <= m.hz + 1) : null;
   const checks = [
-    { ok: s.refresh_hz ? s.refresh_max <= s.refresh_hz + 1 : null, t: T("Monitor a su frecuencia máxima"), d: s.refresh_hz ? T("{now} Hz de {max} Hz posibles.", { now: s.refresh_hz, max: s.refresh_max }) : T("No se pudo leer la pantalla."), act: `<button class="btn sm" data-run="display_settings">${T("Ajustar")}</button>` },
+    { ok: dispOk, t: T("Monitor a su frecuencia máxima"), d: dispList.length ? dispList.map((m) => `${m.name ? m.name + ": " : ""}${m.hz} / ${m.max_hz} Hz`).join(" · ") : T("No se pudo leer la pantalla."), act: `<button class="btn sm" data-run="display_settings">${T("Ajustar")}</button>` },
     { ok: rs ? rs.lvl === "good" : null, t: T("RAM con XMP / EXPO"), d: rs ? rs.t : T("Funciona a {now} MHz. Se activa en la BIOS (perfil XMP, EXPO o DOCP).", { now: s.ram_configured || "?" }), act: `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>` },
+    ...(s.rebar?.supported && !s.is_laptop ? [{ ok: !!s.rebar.enabled, t: "Resizable BAR / SAM", d: s.rebar.enabled ? T("Activado en {gpu}.", { gpu: s.rebar.gpu }) : T("Desactivado en {gpu}: actívalo en la BIOS.", { gpu: s.rebar.gpu }), act: `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>` }] : []),
     { ok: drivers.length ? drivers.every((g) => g.days <= 180) : null, t: T("Driver de gráfica al día"), d: drivers.length ? drivers.map((g) => `${g.short}: ${g.date}`).join(" · ") : T("Sin gráfica dedicada detectada."), act: drivers[0] ? `<button class="btn sm" data-url="${drivers[0].url}">${T("Descargar")}</button>` : "" },
     { ok: s.game_mode === 1 || st("game_mode_on"), t: T("Modo Juego de Windows activado"), d: T("Prioriza el juego frente a tareas de fondo."), act: `<button class="btn sm" data-go="ajustes">${T("Ajustes")}</button>` },
     { ok: s.game_dvr === 0 || st("game_dvr_off"), t: T("Sin grabación en segundo plano"), d: T("La Game Bar no debe estar grabando mientras compites."), act: `<button class="btn sm" data-go="perfiles">${T("Optimizar")}</button>` },
@@ -1772,6 +1873,70 @@ $("#rp-btn").addEventListener("click", async () => {
   $("#rp-btn").disabled = true;
   try { toast(await invoke("create_restore_point")); } catch (e) { toast(String(e), true); }
   $("#rp-btn").disabled = false;
+});
+$("#export-cfg")?.addEventListener("click", async () => {
+  const ids = await invoke("applied_tweaks").catch(() => []);
+  if (!ids.length) return toast(T("Todavía no tienes ajustes aplicados para exportar."));
+  const payload = { app: "Optimaizer", version: state.version || "1.0", date: new Date().toISOString().slice(0, 10), tweaks: ids };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `optimaizer-ajustes-${payload.date}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(T("Exportados {n} ajustes.", { n: ids.length }));
+});
+$("#import-cfg")?.addEventListener("click", () => $("#import-file")?.click());
+$("#import-file")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || state.busy) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { return toast(T("El archivo no es un JSON válido de Optimaizer."), true); }
+  const raw = Array.isArray(data?.tweaks) ? data.tweaks : [];
+  const valid = raw.map((id) => state.catalog?.tweaks.find((t) => t.id === id)).filter(Boolean);
+  if (!valid.length) return toast(T("Ese archivo no contiene ajustes reconocibles."), true);
+  const safe = valid.filter((t) => !tweakSupported(t) && fit(t).v !== "bad" && state.status[t.id]?.state !== "on");
+  const skipped = valid.filter((t) => tweakSupported(t) || fit(t).v === "bad");
+  if (!safe.length) return toast(skipped.length ? T("Todos los ajustes del archivo ya están activos o no convienen en este PC.") : T("Todos esos ajustes ya están activos en tu PC."));
+  const msg = safe.map((t) => `• ${t.name}`).join("\n") + (skipped.length ? "\n\n" + T("Se omiten {n} ajustes incompatibles con este PC.", { n: skipped.length }) : "");
+  if (!(await ask(T("Importar {n} ajustes", { n: safe.length }), msg, T("Aplicar {n}", { n: safe.length }), safe.some((t) => t.confirm)))) return;
+  state.busy = true;
+  let okN = 0, explorer = false;
+  try {
+    for (const t of safe) {
+      const r = await invoke("apply_tweak", { id: t.id }).catch(() => ({ ok: false }));
+      if (r.ok) { okN++; explorer ||= !!r.restart_explorer; }
+    }
+    if (explorer) await invoke("restart_explorer").catch(() => {});
+    await refreshStatus();
+  } finally { state.busy = false; }
+  loadApplied();
+  renderScore();
+  toast(T("{n} ajustes importados y aplicados.", { n: okN }));
+});
+$("#copy-report")?.addEventListener("click", async () => {
+  const s = state.sys || {};
+  const applied = await invoke("applied_tweaks").catch(() => []);
+  const disp = (s.displays || []).map((d) => `${d.width}x${d.height}@${d.hz}/${d.max_hz}Hz`).join(", ") || (s.resolution ? `${s.resolution}@${s.refresh_hz || "?"}Hz` : "?");
+  const lines = [
+    "```txt",
+    `Optimaizer v${state.version || "?"} · Informe técnico (sin datos personales)`,
+    `CPU: ${s.cpu || "?"} (${s.cores || "?"}c/${s.threads || "?"}t)`,
+    `GPU: ${(s.gpus || []).join(" + ") || "?"}${s.rebar?.supported ? ` · ReBAR: ${s.rebar.enabled ? "ON" : "OFF"}` : ""}`,
+    `RAM: ${fmtBytes(s.ram_total || 0)} · ${s.ram_modules || "?"} mod · ${s.ram_configured || s.ram_speed || "?"} MT/s${s.ram_rated ? ` (spec ${s.ram_rated})` : ""}`,
+    `Disco: ${s.disk_type || "?"} (${fmtBytes(s.disk_free || 0)} libres de ${fmtBytes(s.disk_total || 0)})`,
+    `Pantalla: ${disp}`,
+    `Windows: ${s.os || "?"} ${s.display_version || ""} (${s.build || "?"}.${s.ubr || 0}) · ${s.is_laptop ? "Portátil" : "Escritorio"}`,
+    `Estado: Plan="${s.power_name || "?"}" · HAGS=${s.hags === 2 ? "ON" : "OFF"} · HVCI=${s.hvci_running ? "ON" : "OFF"} · Ajustes Optimaizer=${applied.length}`,
+    "```",
+  ].join("\n");
+  try {
+    await navigator.clipboard.writeText(lines);
+    toast(T("Informe anónimo copiado al portapapeles. Pégalo en Discord."));
+  } catch {
+    showResult(T("Informe para Discord"), { level: "ok", summary: T("Copia este bloque y pégalo en el canal de soporte:"), rows: [], note: lines });
+  }
 });
 
 // ───────────────────────── actualizaciones automáticas ─────────────────────────
@@ -1995,10 +2160,30 @@ async function loadFpsGame() {
 async function fpsGameCandidates() {
   const names = new Set();
   try { (await invoke("auto_game_status")).games.forEach((g) => names.add(g.exe)); } catch {}
+  try { (await invoke("list_installed_games")).forEach((g) => g.exe && names.add(g.exe.toLowerCase())); } catch {}
   (state.fpsg?.history || []).forEach((r) => names.add(r.exe));
   try { (await invoke("list_game_processes")).forEach((p) => p.ProcessName && names.add(p.ProcessName.toLowerCase() + ".exe")); } catch {}
   ["optimaizer.exe", "explorer.exe", "msedgewebview2.exe", "applicationframehost.exe", "textinputhost.exe", "systemsettings.exe"].forEach((n) => names.delete(n));
   return [...names].sort();
+}
+
+function fpsSparkline(series) {
+  if (!Array.isArray(series) || series.length < 3) return "";
+  const min = Math.min(...series), max = Math.max(...series);
+  const span = Math.max(10, max - min);
+  const pts = series.map((v, i) => {
+    const x = ((i / (series.length - 1)) * 116 + 2).toFixed(1);
+    const y = (22 - ((v - min) / span) * 18).toFixed(1);
+    return `${x},${y}`;
+  }).join(" ");
+  return `<svg class="spark" viewBox="0 0 120 24" aria-hidden="true"><polyline points="${pts}" /></svg>`;
+}
+
+function boundBadge(bound) {
+  if (bound === "cpu") return `<span class="badge care" title="${T("El procesador estuvo ocupado casi todo el tiempo de dibujo: optimizar Windows y cerrar procesos de fondo es lo que más ayuda aquí.")}">${T("Límite: CPU")}</span>`;
+  if (bound === "gpu") return `<span class="badge" title="${T("La tarjeta gráfica llevó el peso: bajar sombras/resolución o usar DLSS/FSR subirá más los FPS.")}">${T("Límite: GPU")}</span>`;
+  if (bound === "cap") return `<span class="badge" title="${T("V-Sync o un límite de FPS mantuvo los fotogramas fijos.")}">${T("V-Sync / Tope")}</span>`;
+  return "";
 }
 
 async function renderFpsGame() {
@@ -2027,7 +2212,9 @@ async function renderFpsGame() {
   };
   const rows = Object.entries(byGame).map(([exe, rs]) => {
     const f = rs[0], l = rs[rs.length - 1], two = rs.length > 1;
-    return `<div class="k" title="${esc(exe)}">${esc(exe)} <button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="${T("Borrar las mediciones de este juego")}">×</button></div>
+    const spark = fpsSparkline(l.series?.length ? l.series : f.series);
+    const bnd = boundBadge(l.bound || f.bound);
+    return `<div class="k" title="${esc(exe)}"><div class="row gap" style="flex-wrap:wrap"><span>${esc(exe)}</span>${bnd}<button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="${T("Borrar las mediciones de este juego")}">×</button></div>${spark}</div>
       <div class="n">${fmtNum(f.avg_fps, 0)} · ${fmtNum(f.low1_fps, 0)}<small class="muted">&nbsp;${day(f)}</small></div>
       <div class="n">${two ? `${fmtNum(l.avg_fps, 0)} · ${fmtNum(l.low1_fps, 0)}<small class="muted">&nbsp;${day(l)}</small>` : "—"}</div>
       <div class="n">${two ? `${chg(f.avg_fps, l.avg_fps)}&nbsp;·&nbsp;${chg(f.low1_fps, l.low1_fps)}` : "—"}</div>`;
@@ -2093,7 +2280,13 @@ function renderBench() {
       const dl = a ? benchDelta(b[k], a[k]) : null;
       const ch = g == null || dl == null ? "—" : Math.abs(g) <= nz ? "≈" : `${dl > 0 ? "+" : "−"}${fmtNum(Math.abs(dl) * 100, 0)}%`;
       const u = unit ? ` ${unit}` : "";
-      return `<div class="k" title="${esc(name)}">${esc(name)}</div><div class="n">${fmtNum(b[k], d)}${u}</div><div class="n">${a ? fmtNum(a[k], d) + u : "—"}</div><div class="n ${cls}">${ch}</div>`;
+      let bars = "";
+      if (a && b[k] != null && a[k] != null) {
+        const mx = Math.max(b[k], a[k], 0.001);
+        const bw = Math.max(4, Math.round((b[k] / mx) * 100)), aw = Math.max(4, Math.round((a[k] / mx) * 100));
+        bars = `<div class="b-bars"><i class="b0" style="width:${bw}%"></i><i class="b1 ${cls}" style="width:${aw}%"></i></div>`;
+      }
+      return `<div class="k" title="${esc(name)}"><div>${esc(name)}</div>${bars}</div><div class="n">${fmtNum(b[k], d)}${u}</div><div class="n">${a ? fmtNum(a[k], d) + u : "—"}</div><div class="n ${cls}">${ch}</div>`;
     }).join("");
     const when = (r) => new Date(r.at * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
     el.innerHTML = `<div class="bench-top">${head}<div class="txt">${esc(msg)}</div>
@@ -2370,6 +2563,124 @@ function benchWelcome() {
     if (a.dataset.a === "1") runBench("before");
     else setTimeout(() => window.tourOffer?.(), 600); // sin medir: el tutorial se ofrece igual, una sola vez
   });
+}
+
+$("#cmdk-btn")?.addEventListener("click", openCmdK);
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openCmdK();
+    return;
+  }
+  const el = document.activeElement;
+  if (!el) return;
+  if ((e.key === "Enter" || e.key === " ") && el.getAttribute("role") === "button" && el.tagName !== "BUTTON") {
+    e.preventDefault();
+    el.click();
+    return;
+  }
+  if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && el.classList.contains("tab")) {
+    const bar = el.closest(".tabs");
+    if (!bar) return;
+    const tabs = [...bar.querySelectorAll(".tab")];
+    const idx = tabs.indexOf(el);
+    if (idx < 0) return;
+    e.preventDefault();
+    const next = tabs[(idx + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  }
+});
+
+async function openCmdK() {
+  if (document.querySelector(".cmdk-bg")) { document.querySelector(".cmdk-bg")?.remove(); return; }
+  if (!state.toolsList) { try { state.toolsList = await invoke("list_tools"); } catch { state.toolsList = []; } }
+  const bg = document.createElement("div");
+  bg.className = "modal-bg cmdk-bg";
+  bg.innerHTML = `<div class="card glow cmdk" role="dialog" aria-modal="true">
+    <input class="search cmdk-in" placeholder="${T("Buscar ajuste, herramienta o sección…")}" />
+    <div class="cmdk-list"></div>
+    <div class="cmdk-foot muted small"><span>↑↓ ${T("navegar")} · Enter ${T("abrir")} · Esc ${T("cerrar")}</span></div>
+  </div>`;
+  document.body.appendChild(bg);
+  const inp = bg.querySelector(".cmdk-in"), listEl = bg.querySelector(".cmdk-list");
+  let results = [], sel = 0;
+
+  const buildItems = () => {
+    const items = [];
+    const views = [
+      ["panel", T("Panel"), "home"], ["perfiles", T("Perfiles de optimización"), "gauge"], ["ajustes", T("Todos los ajustes"), "sliders"],
+      ["juego", T("Modo Partida"), "pad"], ["ram", "RAM", "ram"], ["limpieza", T("Limpieza"), "trash"],
+      ["inicio", T("Inicio de Windows"), "power"], ["apps", T("Apps preinstaladas"), "box"], ["drivers", "Drivers", "chip"],
+      ["bios", T("BIOS y RAM"), "board"], ["overclock", T("Overclock guiado"), "bolt"], ["herramientas", T("Herramientas"), "wrench"],
+      ["mediciones", T("Mediciones (Antes y después)"), "pulse"], ["respaldo", T("Respaldo y restauración"), "undo"], ["rycerz", "Rycerz eSports", "trophy"],
+    ];
+    for (const [id, name, ic] of views) items.push({ kind: T("Sección"), title: name, sub: "", ic, act: () => go(id) });
+    for (const t of state.catalog?.tweaks || []) {
+      const on = state.status[t.id]?.state === "on";
+      items.push({
+        kind: on ? T("Ajuste · Activo") : T("Ajuste"),
+        title: t.name,
+        sub: t.description,
+        ic: CAT_ICON[t.category] || "sliders",
+        act: async () => {
+          await go("ajustes");
+          state.tab = "all";
+          $("#tw-search").value = t.name;
+          filters.tw = "all";
+          renderTweaks();
+        },
+      });
+    }
+    for (const tl of state.toolsList || []) {
+      items.push({
+        kind: T("Herramienta"),
+        title: tl.name,
+        sub: tl.what,
+        ic: TOOL_ICON[tl.id] || "wrench",
+        act: async () => {
+          await go("herramientas");
+          await loadTools();
+          const btn = $(`[data-tool="${tl.id}"]`);
+          const card = btn?.closest(".tool");
+          card?.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "center" });
+          btn?.focus();
+        },
+      });
+    }
+    return items;
+  };
+  const allItems = buildItems();
+
+  const render = () => {
+    const q = inp.value.trim().toLowerCase();
+    results = (q ? allItems.filter((x) => (x.title + " " + x.sub + " " + x.kind).toLowerCase().includes(q)) : allItems).slice(0, 18);
+    if (sel >= results.length) sel = 0;
+    listEl.innerHTML = results.length ? results.map((r, i) => `
+      <button type="button" class="cmdk-row ${i === sel ? "sel" : ""}" data-idx="${i}">
+        <span class="ic">${icon(r.ic)}</span>
+        <span class="cmdk-txt"><b>${esc(r.title)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
+        <span class="badge">${esc(r.kind)}</span>
+      </button>`).join("") : `<div class="muted small" style="padding:14px">${T("Sin resultados.")}</div>`;
+  };
+
+  const close = () => bg.remove();
+  const runSel = () => { const r = results[sel]; if (r) { close(); r.act(); } };
+
+  inp.addEventListener("input", () => { sel = 0; render(); });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); if (results.length) { sel = (sel + 1) % results.length; render(); } }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (results.length) { sel = (sel - 1 + results.length) % results.length; render(); } }
+    else if (e.key === "Enter") { e.preventDefault(); runSel(); }
+  });
+  listEl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-idx]");
+    if (b) { sel = +b.dataset.idx; runSel(); }
+  });
+  bg.addEventListener("click", (e) => { if (e.target === bg) close(); });
+  render();
+  inp.focus();
 }
 
 $("#lang-sel").value = LANG;

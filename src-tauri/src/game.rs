@@ -304,3 +304,290 @@ pub fn list_gpu_preferences() -> Vec<String> {
 pub fn kill(pid: u32) -> Result<(), String> {
     ps::exec("taskkill.exe", &["/PID", &pid.to_string(), "/T"]).map(|_| ())
 }
+
+// ───────────────────────── Biblioteca de juegos instalados ─────────────────────────
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct InstalledGame {
+    pub name: String,
+    pub source: &'static str,
+    pub exe: String,
+    pub path: String,
+    pub priority: bool,
+    pub gpu: bool,
+}
+
+const HELPER_EXES: &[&str] = &[
+    "unins", "crash", "unitycrashhandler", "easyanticheat", "beservice", "beclient", "dxsetup",
+    "vcredist", "vc_redist", "dotnet", "ue4prereq", "ueprereq", "cefprocess", "steamerror",
+    "epicwebhelper", "riotclient", "gamelaunchhelper", "crs-handler", "bugreport", "updater",
+];
+
+fn is_helper_exe(file_lower: &str) -> bool {
+    HELPER_EXES.iter().any(|h| file_lower.contains(h))
+        || NON_GAME_PROCS.iter().any(|p| file_lower == format!("{p}.exe"))
+}
+
+fn collect_exes(dir: &std::path::Path, depth: u8, out: &mut Vec<(std::path::PathBuf, u64)>) {
+    if depth > 3 || out.len() >= 60 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        if ft.is_symlink() {
+            continue;
+        }
+        let p = entry.path();
+        if ft.is_dir() {
+            let dn = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(dn.as_str(), "redist" | "_commonredist" | "directx" | "vcredist" | "installers" | "support") {
+                continue;
+            }
+            collect_exes(&p, depth + 1, out);
+        } else if ft.is_file() {
+            let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if fname.ends_with(".exe") && !is_helper_exe(&fname) {
+                let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                if len >= 200 * 1024 {
+                    out.push((p, len));
+                }
+            }
+        }
+    }
+}
+
+/// Elige el ejecutable real del juego dentro de su carpeta (prefiere `*-Win64-Shipping.exe` o el `.exe` principal más grande).
+fn best_game_exe(root: &std::path::Path, hint: Option<&str>) -> Option<std::path::PathBuf> {
+    let mut exes = Vec::new();
+    collect_exes(root, 0, &mut exes);
+    if let Some(shipping) = exes.iter().find(|(p, _)| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase().ends_with("-win64-shipping.exe"))
+            .unwrap_or(false)
+    }) {
+        return Some(shipping.0.clone());
+    }
+    if let Some(h) = hint {
+        let joined = root.join(h);
+        if joined.is_file() {
+            let fname = joined.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if !is_helper_exe(&fname) && !fname.contains("launcher") {
+                return Some(joined);
+            }
+        }
+    }
+    exes.into_iter()
+        .max_by_key(|(p, len)| {
+            let fname = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            // Penaliza launchers pequeños frente al binario real del motor del juego.
+            if fname.contains("launcher") { len / 4 } else { *len }
+        })
+        .map(|(p, _)| p)
+}
+
+fn vdf_val(text: &str, key: &str) -> Option<String> {
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split('"').collect();
+        if parts.len() >= 4 && parts[1].eq_ignore_ascii_case(key) {
+            return Some(parts[3].replace(r"\\", r"\"));
+        }
+    }
+    None
+}
+
+fn scan_steam(out: &mut Vec<(String, &'static str, std::path::PathBuf)>) {
+    let steam_root = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Valve\Steam")
+        .and_then(|k| k.get_value::<String, _>("SteamPath"))
+        .or_else(|_| {
+            RegKey::predef(HKEY_LOCAL_MACHINE)
+                .open_subkey(r"SOFTWARE\WOW6432Node\Valve\Steam")
+                .and_then(|k| k.get_value::<String, _>("InstallPath"))
+        });
+    let Ok(root_str) = steam_root else { return };
+    let root = std::path::PathBuf::from(root_str.replace('/', r"\"));
+    let mut libs = vec![root.clone()];
+    if let Ok(vdf) = std::fs::read_to_string(root.join(r"steamapps\libraryfolders.vdf")) {
+        for line in vdf.lines() {
+            let parts: Vec<&str> = line.split('"').collect();
+            if parts.len() >= 4 && parts[1].eq_ignore_ascii_case("path") {
+                let p = std::path::PathBuf::from(parts[3].replace(r"\\", r"\"));
+                if !libs.contains(&p) {
+                    libs.push(p);
+                }
+            }
+        }
+    }
+    for lib in libs {
+        let apps = lib.join("steamapps");
+        let Ok(rd) = std::fs::read_dir(&apps) else { continue };
+        for e in rd.flatten() {
+            let fname = e.file_name().to_string_lossy().to_string();
+            if !fname.starts_with("appmanifest_") || !fname.ends_with(".acf") {
+                continue;
+            }
+            let Ok(acf) = std::fs::read_to_string(e.path()) else { continue };
+            let appid = vdf_val(&acf, "appid").unwrap_or_default();
+            let Some(name) = vdf_val(&acf, "name") else { continue };
+            let Some(dir_name) = vdf_val(&acf, "installdir") else { continue };
+            let low = name.to_ascii_lowercase();
+            if appid == "228980"
+                || low.contains("steamworks common")
+                || low.starts_with("proton ")
+                || low.starts_with("steam linux runtime")
+            {
+                continue;
+            }
+            let game_dir = apps.join("common").join(dir_name);
+            if let Some(exe) = best_game_exe(&game_dir, None) {
+                out.push((name, "Steam", exe));
+            }
+        }
+    }
+}
+
+fn scan_epic(out: &mut Vec<(String, &'static str, std::path::PathBuf)>) {
+    let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
+    let manifests = std::path::Path::new(&pd).join(r"Epic\EpicGamesLauncher\Data\Manifests");
+    let Ok(rd) = std::fs::read_dir(manifests) else { return };
+    for e in rd.flatten() {
+        if !e.file_name().to_string_lossy().ends_with(".item") {
+            continue;
+        }
+        let Ok(txt) = std::fs::read_to_string(e.path()) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&txt) else { continue };
+        let name = v["DisplayName"].as_str().unwrap_or("").trim();
+        let loc = v["InstallLocation"].as_str().unwrap_or("").trim();
+        let launch = v["LaunchExecutable"].as_str().unwrap_or("").trim();
+        if name.is_empty() || loc.is_empty() {
+            continue;
+        }
+        let dir = std::path::Path::new(loc);
+        if let Some(exe) = best_game_exe(dir, (!launch.is_empty()).then_some(launch)) {
+            out.push((name.to_string(), "Epic Games", exe));
+        }
+    }
+}
+
+fn scan_riot(out: &mut Vec<(String, &'static str, std::path::PathBuf)>) {
+    let mut dirs: Vec<(String, std::path::PathBuf)> = vec![
+        ("VALORANT".into(), std::path::PathBuf::from(r"C:\Riot Games\VALORANT\live")),
+        ("League of Legends".into(), std::path::PathBuf::from(r"C:\Riot Games\League of Legends")),
+        ("2XKO".into(), std::path::PathBuf::from(r"C:\Riot Games\2XKO\live")),
+    ];
+    let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
+    if let Ok(rd) = std::fs::read_dir(std::path::Path::new(&pd).join(r"Riot Games\Metadata")) {
+        for e in rd.flatten() {
+            let sub_name = e.file_name().to_string_lossy().to_string();
+            if sub_name.to_ascii_lowercase().contains("riot_client") {
+                continue;
+            }
+            let Ok(files) = std::fs::read_dir(e.path()) else { continue };
+            for f in files.flatten() {
+                if !f.file_name().to_string_lossy().ends_with(".product_settings.yaml") {
+                    continue;
+                }
+                let Ok(yaml) = std::fs::read_to_string(f.path()) else { continue };
+                for line in yaml.lines() {
+                    if let Some(rest) = line.trim().strip_prefix("product_install_full_path:") {
+                        let p = std::path::PathBuf::from(rest.trim().trim_matches('"').trim_matches('\''));
+                        let title = if sub_name.to_ascii_lowercase().contains("valorant") {
+                            "VALORANT".into()
+                        } else if sub_name.to_ascii_lowercase().contains("league") {
+                            "League of Legends".into()
+                        } else {
+                            sub_name.split('.').next().unwrap_or(&sub_name).to_uppercase()
+                        };
+                        if !dirs.iter().any(|(_, d)| d == &p) {
+                            dirs.push((title, p));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (name, dir) in dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        // En League of Legends el cliente de partida es Game\League of Legends.exe (no LeagueClient.exe).
+        let lol_game = dir.join(r"Game\League of Legends.exe");
+        let exe = if lol_game.is_file() { Some(lol_game) } else { best_game_exe(&dir, None) };
+        if let Some(exe) = exe {
+            out.push((name, "Riot Games", exe));
+        }
+    }
+}
+
+fn scan_xbox_and_bnet(out: &mut Vec<(String, &'static str, std::path::PathBuf)>) {
+    for drive in ["C", "D", "E", "F"] {
+        let root = std::path::PathBuf::from(format!(r"{drive}:\XboxGames"));
+        let Ok(rd) = std::fs::read_dir(root) else { continue };
+        for e in rd.flatten() {
+            if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let content = e.path().join("Content");
+            let search = if content.is_dir() { content } else { e.path() };
+            if let Some(exe) = best_game_exe(&search, None) {
+                out.push((name, "Xbox", exe));
+            }
+        }
+    }
+    if let Ok(uninst) = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
+    {
+        for sub in uninst.enum_keys().flatten() {
+            let Ok(k) = uninst.open_subkey(&sub) else { continue };
+            let pub_name = k.get_value::<String, _>("Publisher").unwrap_or_default();
+            if !pub_name.to_ascii_lowercase().contains("blizzard") {
+                continue;
+            }
+            let disp = k.get_value::<String, _>("DisplayName").unwrap_or_default();
+            let loc = k.get_value::<String, _>("InstallLocation").unwrap_or_default();
+            if disp.is_empty() || disp.to_ascii_lowercase().contains("battle.net") || loc.is_empty() {
+                continue;
+            }
+            if let Some(exe) = best_game_exe(std::path::Path::new(&loc), None) {
+                out.push((disp, "Battle.net", exe));
+            }
+        }
+    }
+}
+
+/// Detecta juegos instalados en Steam, Epic Games, Riot Games, Xbox y Battle.net (solo lectura, < 50 ms).
+pub fn list_installed() -> Vec<InstalledGame> {
+    let mut raw = Vec::new();
+    scan_steam(&mut raw);
+    scan_epic(&mut raw);
+    scan_riot(&mut raw);
+    scan_xbox_and_bnet(&mut raw);
+
+    let persist: Vec<String> = list_persistent().into_iter().map(|s| s.to_ascii_lowercase()).collect();
+    let gpus: Vec<String> = list_gpu_preferences().into_iter().map(|s| s.to_ascii_lowercase()).collect();
+
+    let mut seen = std::collections::HashSet::new();
+    let mut list = Vec::new();
+    for (name, source, path_buf) in raw {
+        let Some(exe_os) = path_buf.file_name() else { continue };
+        let exe = exe_os.to_string_lossy().to_string();
+        let exe_low = exe.to_ascii_lowercase();
+        let path = path_buf.to_string_lossy().to_string();
+        let path_low = path.to_ascii_lowercase();
+        if !seen.insert(path_low.clone()) {
+            continue;
+        }
+        list.push(InstalledGame {
+            name,
+            source,
+            priority: persist.contains(&exe_low),
+            gpu: gpus.contains(&path_low),
+            exe,
+            path,
+        });
+    }
+    list.sort_by_key(|a| a.name.to_ascii_lowercase());
+    list
+}

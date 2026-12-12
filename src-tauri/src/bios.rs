@@ -222,6 +222,7 @@ pub fn info() -> Value {
     v["firmware"] = json!(firmware());
     v["tpm"] = json!(tpm_version());
     v["secure_boot"] = json!(secure_boot());
+    v["rebar"] = json!(win::gpu_rebar_status());
     v["is_admin"] = json!(win::is_admin());
     v
 }

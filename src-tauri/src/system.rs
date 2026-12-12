@@ -128,6 +128,8 @@ pub fn info() -> Value {
         obj.insert("refresh_max".into(), Value::from(max));
         obj.insert("resolution".into(), Value::from(format!("{w}x{h}")));
     }
+    obj.insert("displays".into(), serde_json::json!(win::all_displays()));
+    obj.insert("rebar".into(), serde_json::json!(win::gpu_rebar_status()));
     obj.insert("monitors".into(), Value::from(win::monitor_count()));
     v
 }

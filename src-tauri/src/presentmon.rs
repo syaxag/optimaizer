@@ -68,6 +68,12 @@ pub struct FpsResult {
     pub seconds: f64,
     /// Ajustes de Optimaizer aplicados en ese momento.
     pub applied: usize,
+    /// Serie de FPS segundo a segundo (hasta 60 puntos) para dibujar la curva de estabilidad.
+    #[serde(default)]
+    pub series: Vec<u16>,
+    /// Cuello de botella estimado: "cpu" | "gpu" | "cap" | "".
+    #[serde(default)]
+    pub bound: String,
 }
 
 enum Phase {
@@ -436,7 +442,11 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
     ) else {
         return Err(tr!("PresentMon no escribió las columnas esperadas", "PresentMon didn't write the expected columns").into());
     };
-    let mut groups: std::collections::HashMap<(String, String), Vec<(f64, f64)>> = Default::default();
+    let sync_col = col("SyncInterval");
+    let cpu_busy_col = col("MsCPUBusy");
+    let cpu_wait_col = col("MsCPUWait");
+    type FrameRow = (f64, f64, f64, f64, i32);
+    let mut groups: std::collections::HashMap<(String, String), Vec<FrameRow>> = Default::default();
     for line in lines {
         let f: Vec<&str> = line.split(',').collect();
         let get = |i: usize| f.get(i).map(|s| s.trim()).unwrap_or("");
@@ -444,8 +454,11 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
             continue;
         }
         let (Ok(at), Ok(ms)) = (get(t).parse::<f64>(), get(ft).parse::<f64>()) else { continue };
+        let cb = cpu_busy_col.and_then(|c| get(c).parse::<f64>().ok()).unwrap_or(0.0);
+        let cw = cpu_wait_col.and_then(|c| get(c).parse::<f64>().ok()).unwrap_or(0.0);
+        let sy = sync_col.and_then(|c| get(c).parse::<i32>().ok()).unwrap_or(0);
         if at >= from_ms && at < to_ms && ms > 0.0 && ms < 5000.0 {
-            groups.entry((get(pid).to_string(), get(sc).to_string())).or_default().push((at, ms));
+            groups.entry((get(pid).to_string(), get(sc).to_string())).or_default().push((at, ms, cb, cw, sy));
         }
     }
     let frames = groups.into_values().max_by_key(|v| v.len()).unwrap_or_default();
@@ -458,9 +471,47 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
     }
     let total: f64 = frames.iter().map(|f| f.1).sum();
     let mut ms: Vec<f64> = frames.iter().map(|f| f.1).collect();
-    ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     // Percentil 99: con 100 fotogramas, el más lento.
     let p99 = ms[((ms.len() as f64 * 0.99) as usize).min(ms.len() - 1)];
+
+    // Curva segundo a segundo (hasta 60 tramos).
+    let t_min = frames.first().map(|f| f.0).unwrap_or(0.0);
+    let t_max = frames.last().map(|f| f.0).unwrap_or(t_min);
+    let span = (t_max - t_min).max(1000.0);
+    let buckets_n = ((span / 1000.0).ceil() as usize).clamp(1, 60);
+    let step = span / buckets_n as f64;
+    let mut b_cnt = vec![0usize; buckets_n];
+    let mut b_ms = vec![0.0f64; buckets_n];
+    for &(at_t, frame_ms, _, _, _) in &frames {
+        let idx = (((at_t - t_min) / step) as usize).min(buckets_n - 1);
+        b_cnt[idx] += 1;
+        b_ms[idx] += frame_ms;
+    }
+    let series: Vec<u16> = b_cnt
+        .into_iter()
+        .zip(b_ms)
+        .filter(|(c, m)| *c > 0 && *m > 0.0)
+        .map(|(c, m)| (1000.0 * c as f64 / m).round().clamp(1.0, 9999.0) as u16)
+        .collect();
+
+    // Diagnóstico orientativo de cuello de botella con MsCPUBusy / MsCPUWait / SyncInterval.
+    let sum_cb: f64 = frames.iter().map(|f| f.2).sum();
+    let sum_cw: f64 = frames.iter().map(|f| f.3).sum();
+    let vsync_frames = frames.iter().filter(|f| f.4 > 0).count();
+    let bound = if vsync_frames * 2 > frames.len() {
+        "cap".to_string()
+    } else if sum_cb > 0.0 && total > 0.0 {
+        let ratio = sum_cb / (sum_cb + sum_cw).max(total);
+        if ratio >= 0.82 {
+            "cpu".to_string()
+        } else {
+            "gpu".to_string()
+        }
+    } else {
+        String::new()
+    };
+
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     Ok(FpsResult {
         exe: exe.to_string(),
@@ -470,6 +521,8 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
         frames: frames.len(),
         seconds: (total / 100.0).round() / 10.0,
         applied: 0,
+        series,
+        bound,
     })
 }
 

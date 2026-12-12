@@ -380,7 +380,36 @@ pub fn is_admin() -> bool {
 #[link(name = "user32")]
 extern "system" {
     fn EnumDisplaySettingsW(device: *const u16, mode: u32, devmode: *mut u32) -> BOOL;
+    fn EnumDisplayDevicesW(device: *const u16, dev_num: u32, display_device: *mut DisplayDeviceW, flags: u32) -> BOOL;
     fn GetSystemMetrics(index: i32) -> i32;
+}
+
+#[repr(C)]
+struct DisplayDeviceW {
+    cb: u32,
+    device_name: [u16; 32],
+    device_string: [u16; 128],
+    state_flags: u32,
+    device_id: [u16; 128],
+    device_key: [u16; 128],
+}
+
+impl Default for DisplayDeviceW {
+    fn default() -> Self {
+        Self {
+            cb: std::mem::size_of::<Self>() as u32,
+            device_name: [0; 32],
+            device_string: [0; 128],
+            state_flags: 0,
+            device_id: [0; 128],
+            device_key: [0; 128],
+        }
+    }
+}
+
+fn from_wide_nul(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end]).trim().to_string()
 }
 
 /// Pantallas conectadas al escritorio (SM_CMONITORS).
@@ -389,30 +418,241 @@ pub fn monitor_count() -> u32 {
 }
 
 /// DEVMODEW como bloque de 220 bytes: ancho (offset 172), alto (176) y frecuencia (184).
-fn display_mode(index: u32) -> Option<(u32, u32, u32)> {
+fn display_mode_for(device: *const u16, index: u32) -> Option<(u32, u32, u32)> {
     let mut m = [0u32; 55];
     m[17] = 220; // dmSize (offset 68) en la parte baja de la palabra 17
-    if unsafe { EnumDisplaySettingsW(std::ptr::null(), index, m.as_mut_ptr()) } == 0 {
+    if unsafe { EnumDisplaySettingsW(device, index, m.as_mut_ptr()) } == 0 {
         return None;
     }
     Some((m[43], m[44], m[46]))
 }
 
-/// (Hz actuales, Hz máximos a la misma resolución, ancho, alto) de la pantalla principal.
-pub fn display_refresh() -> Option<(u32, u32, u32, u32)> {
-    let (w, h, hz) = display_mode(0xFFFF_FFFF)?;
+fn refresh_for_device(device: *const u16) -> Option<(u32, u32, u32, u32)> {
+    let (w, h, hz) = display_mode_for(device, 0xFFFF_FFFF)?;
     if hz <= 1 {
         return None;
     }
     let mut max = hz;
     for i in 0..4000 {
-        match display_mode(i) {
+        match display_mode_for(device, i) {
             Some((mw, mh, mhz)) if mw == w && mh == h => max = max.max(mhz),
             Some(_) => {}
             None => break,
         }
     }
     Some((hz, max, w, h))
+}
+
+/// (Hz actuales, Hz máximos a la misma resolución, ancho, alto) de la pantalla principal.
+pub fn display_refresh() -> Option<(u32, u32, u32, u32)> {
+    refresh_for_device(std::ptr::null())
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct DisplayInfo {
+    pub id: String,
+    pub name: String,
+    pub primary: bool,
+    pub width: u32,
+    pub height: u32,
+    pub hz: u32,
+    pub max_hz: u32,
+}
+
+/// Todas las pantallas activas del escritorio con su resolución, Hz actuales y Hz máximos posibles.
+pub fn all_displays() -> Vec<DisplayInfo> {
+    const ATTACHED_TO_DESKTOP: u32 = 0x1;
+    const PRIMARY_DEVICE: u32 = 0x4;
+    let mut out = Vec::new();
+    for idx in 0..16 {
+        let mut dd = DisplayDeviceW::default();
+        if unsafe { EnumDisplayDevicesW(std::ptr::null(), idx, &mut dd, 0) } == 0 {
+            break;
+        }
+        if dd.state_flags & ATTACHED_TO_DESKTOP == 0 {
+            continue;
+        }
+        let Some((hz, max_hz, width, height)) = refresh_for_device(dd.device_name.as_ptr()) else {
+            continue;
+        };
+        let mut mon = DisplayDeviceW::default();
+        let mon_name = if unsafe { EnumDisplayDevicesW(dd.device_name.as_ptr(), 0, &mut mon, 0) } != 0 {
+            // DeviceID suele traer el código EDID del modelo (p. ej. MONITOR\AUS2592\... -> AUS2592)
+            let dev_id = from_wide_nul(&mon.device_id);
+            let code = dev_id.split('\\').nth(1).unwrap_or("").trim();
+            let friendly = from_wide_nul(&mon.device_string);
+            if !code.is_empty() && (friendly.is_empty() || friendly.contains("PnP")) {
+                format!("{friendly} ({code})")
+            } else if !friendly.is_empty() {
+                friendly
+            } else {
+                from_wide_nul(&dd.device_string)
+            }
+        } else {
+            from_wide_nul(&dd.device_string)
+        };
+        let raw_id = from_wide_nul(&dd.device_name);
+        let short_id = raw_id.trim_start_matches(r"\\.\").to_string();
+        out.push(DisplayInfo {
+            id: short_id,
+            name: mon_name,
+            primary: dd.state_flags & PRIMARY_DEVICE != 0,
+            width,
+            height,
+            hz,
+            max_hz,
+        });
+    }
+    out.sort_by_key(|d| !d.primary);
+    out
+}
+
+#[link(name = "cfgmgr32")]
+extern "system" {
+    fn CM_Locate_DevNodeW(dev_inst: *mut u32, device_id: *const u16, flags: u32) -> u32;
+    fn CM_Get_First_Log_Conf(log_conf: *mut usize, dev_inst: u32, flags: u32) -> u32;
+    fn CM_Free_Log_Conf_Handle(log_conf: usize) -> u32;
+    fn CM_Get_Next_Res_Des(res_des: *mut usize, cur_res: usize, for_res: u32, res_id: *mut u32, flags: u32) -> u32;
+    fn CM_Free_Res_Des_Handle(res_des: usize) -> u32;
+    fn CM_Get_Res_Des_Data(res_des: usize, buffer: *mut u8, buffer_len: u32, flags: u32) -> u32;
+}
+
+fn supports_rebar_gpu(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    if l.contains("rtx") {
+        // RTX 30xx, 40xx, 50xx+ soportan Resizable BAR (no RTX 20xx ni GTX).
+        if let Some(pos) = l.find("rtx") {
+            let digits: String = l[pos + 3..].chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() == 4 {
+                if let Ok(series) = digits[..2].parse::<u32>() {
+                    return series >= 30;
+                }
+            }
+        }
+    }
+    if l.contains("radeon") && l.contains("rx") {
+        // Radeon RX 6000, 7000, 9000+ (Smart Access Memory).
+        if let Some(pos) = l.find("rx") {
+            let digits: String = l[pos + 2..].chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() == 4 {
+                if let Ok(series) = digits[..1].parse::<u32>() {
+                    return series >= 6;
+                }
+            }
+        }
+    }
+    if l.contains("arc") && (l.contains(" a") || l.contains(" b")) {
+        // Intel Arc serie A / B dedicada.
+        return ["a3", "a5", "a7", "b5", "b7"].iter().any(|p| l.contains(p));
+    }
+    false
+}
+
+fn max_bar_bytes_for_instance(instance_id: &str) -> Option<u64> {
+    const ALLOC_LOG_CONF: u32 = 2;
+    const RES_MEM: u32 = 1;
+    const RES_MEM_LARGE: u32 = 7;
+    let w = wide(instance_id);
+    unsafe {
+        let mut dev: u32 = 0;
+        if CM_Locate_DevNodeW(&mut dev, w.as_ptr(), 0) != 0 {
+            return None;
+        }
+        let mut conf: usize = 0;
+        if CM_Get_First_Log_Conf(&mut conf, dev, ALLOC_LOG_CONF) != 0 {
+            return None;
+        }
+        let mut max_span: u64 = 0;
+        for res_type in [RES_MEM, RES_MEM_LARGE] {
+            let mut cur = conf;
+            loop {
+                let mut next: usize = 0;
+                let mut out_type: u32 = 0;
+                let cr = CM_Get_Next_Res_Des(&mut next, cur, res_type, &mut out_type, 0);
+                if cur != conf {
+                    CM_Free_Res_Des_Handle(cur);
+                }
+                if cr != 0 || next == 0 {
+                    break;
+                }
+                cur = next;
+                let mut buf = [0u8; 64];
+                if CM_Get_Res_Des_Data(cur, buf.as_mut_ptr(), buf.len() as u32, 0) == 0 {
+                    let base = u64::from_le_bytes(buf[8..16].try_into().unwrap_or([0; 8]));
+                    let end = u64::from_le_bytes(buf[16..24].try_into().unwrap_or([0; 8]));
+                    if end >= base {
+                        max_span = max_span.max(end.saturating_sub(base).saturating_add(1));
+                    }
+                }
+            }
+        }
+        CM_Free_Log_Conf_Handle(conf);
+        (max_span > 0).then_some(max_span)
+    }
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct RebarInfo {
+    pub gpu: String,
+    pub supported: bool,
+    pub enabled: bool,
+    pub bar_mb: u64,
+    pub vram_mb: u64,
+}
+
+/// Estado de Resizable BAR / Smart Access Memory en la gráfica dedicada principal (solo lectura, sin admin).
+pub fn gpu_rebar_status() -> Option<RebarInfo> {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let class_path = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let pci_root = hklm.open_subkey(r"SYSTEM\CurrentControlSet\Enum\PCI").ok()?;
+    let mut drivers_to_pci = std::collections::HashMap::new();
+    for dev_key in pci_root.enum_keys().flatten() {
+        let Ok(dk) = pci_root.open_subkey(&dev_key) else { continue };
+        for inst_key in dk.enum_keys().flatten() {
+            let Ok(ik) = dk.open_subkey(&inst_key) else { continue };
+            if let Ok(drv) = ik.get_value::<String, _>("Driver") {
+                drivers_to_pci.insert(drv.to_ascii_lowercase(), format!(r"PCI\{dev_key}\{inst_key}"));
+            }
+        }
+    }
+    let class_key = hklm.open_subkey(class_path).ok()?;
+    let mut best: Option<RebarInfo> = None;
+    for sub in class_key.enum_keys().flatten() {
+        if sub.len() != 4 || !sub.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(sk) = class_key.open_subkey(&sub) else { continue };
+        let Ok(desc) = sk.get_value::<String, _>("DriverDesc") else { continue };
+        let vram_bytes = sk
+            .get_value::<u64, _>("HardwareInformation.qwMemorySize")
+            .ok()
+            .or_else(|| {
+                sk.get_raw_value("HardwareInformation.qwMemorySize")
+                    .ok()
+                    .filter(|r| r.bytes.len() == 8)
+                    .map(|r| u64::from_le_bytes(r.bytes[..8].try_into().unwrap_or([0; 8])))
+            })
+            .unwrap_or(0);
+        let drv_tag = format!(r"{{4d36e968-e325-11ce-bfc1-08002be10318}}\{sub}").to_ascii_lowercase();
+        let Some(inst_id) = drivers_to_pci.get(&drv_tag) else { continue };
+        let Some(bar_bytes) = max_bar_bytes_for_instance(inst_id) else { continue };
+        let supported = supports_rebar_gpu(&desc);
+        // Sin ReBAR la ventana PCIe estándar es de 256 MB; con ReBAR supera los 512 MB (normalmente 1–32 GB).
+        let enabled = bar_bytes > 512 * 1024 * 1024;
+        let cand = RebarInfo {
+            gpu: desc,
+            supported,
+            enabled,
+            bar_mb: bar_bytes / (1024 * 1024),
+            vram_mb: vram_bytes / (1024 * 1024),
+        };
+        if best.as_ref().is_none_or(|b| (!b.supported && cand.supported) || (cand.supported == b.supported && cand.vram_mb > b.vram_mb)) {
+            best = Some(cand);
+        }
+    }
+    best
 }
 
 #[link(name = "dwmapi")]

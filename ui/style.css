@@ -287,6 +287,8 @@ h3 { font: 600 16px var(--display); letter-spacing: .3px; margin: 0 0 6px; }
 .hero-meta b { display: block; font: 700 22px var(--display); color: var(--text); letter-spacing: 0; }
 
 .hw { display: flex; gap: 13px; align-items: flex-start; }
+.hw-link { cursor: pointer; }
+.hw-link:hover { border-color: var(--acc); }
 .hw .ic { width: 38px; height: 38px; flex-shrink: 0; display: grid; place-items: center; border-radius: var(--r); background: var(--s0); border: 1px solid var(--line2); color: var(--acc); }
 .hw .label { color: var(--dim); font-weight: 600; font-size: 10.5px; letter-spacing: 1.8px; text-transform: uppercase; }
 .hw .value { font-weight: 600; font-size: 14px; line-height: 1.3; margin: 2px 0; overflow-wrap: anywhere; }
@@ -471,6 +473,24 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .cat-intro { margin: 0 0 14px; padding: 11px 14px; border-radius: var(--r); background: var(--s1); border: 1px solid var(--line); border-left: 2px solid var(--acc2); color: var(--soft); font-size: 13px; }
 .search { background: var(--s1); border: 1px solid var(--line2); color: var(--text); border-radius: var(--r); padding: 9px 13px; width: 260px; font: inherit; outline: none; }
 .search:focus { border-color: var(--acc); }
+.cmdk-trigger { cursor: pointer; background: var(--s1); border: 1px solid var(--line2); color: var(--muted); transition: border-color var(--t-fast), color var(--t-fast); }
+.cmdk-trigger:hover { border-color: var(--acc); color: var(--text); }
+.cmdk { width: min(620px, 92vw); padding: 14px; display: flex; flex-direction: column; gap: 10px; max-height: 80vh; }
+.cmdk-in { width: 100%; font-size: 14.5px; padding: 11px 14px; }
+.cmdk-list { overflow-y: auto; display: flex; flex-direction: column; gap: 3px; max-height: 52vh; }
+.cmdk-row { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; color: var(--text); padding: 8px 10px; border-radius: var(--r); cursor: pointer; font: inherit; }
+.cmdk-row.sel, .cmdk-row:hover { background: var(--s2); border-color: var(--acc); }
+.cmdk-row .ic { color: var(--acc); display: grid; place-items: center; }
+.cmdk-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cmdk-txt b { font-weight: 600; font-size: 13.5px; }
+.cmdk-txt small { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmdk-foot { border-top: 1px solid var(--line); padding-top: 8px; display: flex; justify-content: flex-end; }
+.spark { width: 120px; height: 22px; display: block; margin-top: 3px; }
+.spark polyline { fill: none; stroke: var(--acc); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.b-bars { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; max-width: 180px; }
+.b-bars i { display: block; height: 3px; border-radius: 2px; background: var(--line3); }
+.b-bars i.b1.better { background: var(--acc); }
+.b-bars i.b1.worse { background: var(--warn); }
 
 /* Limpieza */
 .bigstat { display: flex; align-items: center; gap: 22px; padding: 20px 24px; margin-bottom: 14px; }
@@ -821,4 +841,13 @@ select.input option { background: var(--s1); }
 .ram-split .f, .ram-legend .f::before { background: var(--line2); }
 .ram-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .ram-legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
-@media (max-width: 900px) { .ram-stats { grid-template-columns: 1fr; } }
+@media (max-width: 900px) {
+  .ram-stats, .cols2, .cols4 { grid-template-columns: 1fr; }
+  .bench-table, #fpsgame .bench-table { grid-template-columns: minmax(0, 1fr) auto auto auto; font-size: 12px; }
+  .bench-table > div { padding: 6px 8px; }
+  .table { overflow-x: auto; }
+}
+.hw-link:focus-visible, .profile:focus-visible, .proc:focus-visible, .tab:focus-visible, .btn:focus-visible, .cmdk-trigger:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}

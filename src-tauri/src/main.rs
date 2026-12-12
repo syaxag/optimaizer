@@ -182,6 +182,11 @@ fn memory_status() -> Value {
 }
 
 #[tauri::command]
+async fn list_installed_games() -> Result<Vec<game::InstalledGame>, String> {
+    bg(game::list_installed).await
+}
+
+#[tauri::command]
 async fn game_mode_start(app: tauri::AppHandle, pid: Option<u32>) -> Result<Value, String> {
     let r = bg(move || game::start(pid)).await?;
     auto::set_auto_session(false);
@@ -245,11 +250,13 @@ fn refresh_tray(app: &tauri::AppHandle) {
 
 /// Menú del icono junto al reloj, en el idioma actual.
 fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let open = MenuItem::with_id(app, "open", tr!("Abrir Optimaizer", "Open Optimaizer"), true, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop", tr!("Desactivar Modo Partida", "Turn off Match Mode"), true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", tr!("Activar / Desactivar Modo Partida", "Toggle Match Mode"), true, None::<&str>)?;
+    let purge = MenuItem::with_id(app, "purge", tr!("Liberar RAM en espera", "Free standby RAM"), true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", tr!("Salir (restaura todo)", "Quit (restores everything)"), true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &stop, &quit])
+    Menu::with_items(app, &[&open, &toggle, &purge, &sep, &quit])
 }
 
 /// Aviso discreto de Windows. Mientras juegas a pantalla completa, Windows no lo muestra encima del juego:
@@ -592,6 +599,7 @@ fn main() {
             ram_top,
             ram_close,
             ram_auto_set,
+            list_installed_games,
             game_mode_start,
             game_mode_stop,
             game_mode_status,
@@ -672,12 +680,32 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show_main(app),
-                    "stop" => {
+                    "toggle" => {
                         if game::is_active() {
-                            end_game_mode(app, "tray")
+                            end_game_mode(app, "tray");
                         } else {
-                            show_main(app) // solo esperando a tus juegos: no hay nada que desactivar
+                            let app2 = app.clone();
+                            std::thread::spawn(move || {
+                                use tauri::Emitter;
+                                let r = game::start(None);
+                                auto::set_auto_session(false);
+                                refresh_tray(&app2);
+                                let _ = app2.emit("game-mode-auto", serde_json::json!({ "steps": r["steps"], "exe": "bandeja" }));
+                                notify(&app2, tr!("Modo Partida activado", "Match Mode active"), tr!("Activado desde la bandeja del sistema.", "Turned on from the system tray."));
+                            });
                         }
+                    }
+                    "purge" => {
+                        let app2 = app.clone();
+                        std::thread::spawn(move || {
+                            match ram::purge() {
+                                Ok(b) => {
+                                    let mb = b / (1024 * 1024);
+                                    notify(&app2, tr!("RAM en espera liberada", "Standby RAM freed"), &trf!("{mb} MB liberados.", "{mb} MB freed."));
+                                }
+                                Err(err) => notify(&app2, "Optimaizer", &err),
+                            }
+                        });
                     }
                     "quit" => {
                         if game::is_active() {
