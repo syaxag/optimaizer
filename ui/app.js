@@ -553,6 +553,8 @@ function selectProfile(lvl, keep = false) {
     $("#pp-list").insertAdjacentHTML("beforeend", `<p class="muted small">${T(skipped.length > 1 ? "Se omiten porque en tu PC no te convienen (puedes activarlos a mano en Ajustes):" : "Se omite porque en tu PC no te conviene (puedes activarlo a mano en Ajustes):")}</p>` +
       skipped.map((t) => `<div class="tw"><span></span><div><div class="name">${esc(t.name)}</div>${fitLine(t)}</div></div>`).join(""));
   $("#pp-clean").innerHTML = cleanTargetsFor(lvl).map((c) => `<span class="chip">${icon("broom")} ${esc(c.name)}</span>`).join("") || '<span class="muted">—</span>';
+  $$("#pp-list .pp-item").forEach((input) => input.addEventListener("change", () => renderProfileSummary(lvl)));
+  renderProfileSummary(lvl);
   stagger($("#pp-list"));
   $("#profile-preview").classList.remove("hidden");
   if (keep) return;
@@ -563,6 +565,33 @@ function selectProfile(lvl, keep = false) {
 
 function cleanTargetsFor(lvl) {
   return (state.scan.length ? state.scan : CLEAN_FALLBACK).filter((c) => c.level >= 1 && c.level <= lvl);
+}
+function renderProfileSummary(lvl) {
+  const chosen = $$("#pp-list .pp-item:checked").map((input) => state.catalog.tweaks.find((t) => t.id === input.value)).filter(Boolean);
+  const warnings = chosen.filter((t) => t.warning || t.confirm);
+  const reboots = chosen.filter((t) => t.reboot);
+  const explorer = chosen.filter((t) => t.restart_explorer);
+  const cleanTargets = cleanTargetsFor(lvl);
+  const cleanIds = new Set(cleanTargets.map((c) => c.id));
+  const openApps = [...new Set(state.scan.filter((c) => cleanIds.has(c.id)).flatMap((c) => c.running || []))];
+  const noteItems = warnings.map((t) => `<li><b>${esc(t.name)}:</b> ${esc(t.warning || T("Este ajuste requiere confirmación manual."))}</li>`);
+  if (reboots.length) noteItems.push(`<li>${T("{n} ajustes marcados pedirán reiniciar Windows.", { n: reboots.length })}</li>`);
+  if (explorer.length) noteItems.push(`<li>${T("{n} ajustes pueden reiniciar el Explorador de Windows.", { n: explorer.length })}</li>`);
+  if (!noteItems.length) noteItems.push(`<li>${T("No hay advertencias ni reinicios previstos para los ajustes marcados.")}</li>`);
+  const appsText = openApps.length
+    ? T("{apps} está abierto. No se cerrará; los archivos que estén en uso se omitirán.", { apps: esc(openApps.join(", ")) })
+    : state.scan.length
+      ? T("No se detectaron aplicaciones abiertas en las cachés que limpiará este perfil.")
+      : T("Aún no se han detectado aplicaciones abiertas. Al limpiar, los archivos en uso se omiten.");
+  $("#pp-summary").innerHTML = `
+    <div class="profile-summary-head"><b>${T("Resumen antes de aplicar")}</b><span class="muted small">${T("Revisa estos efectos antes de confirmar.")}</span></div>
+    <div class="profile-summary-grid">
+      <div><span>${T("Ajustes marcados")}</span><b>${chosen.length}</b></div>
+      <div><span>${T("Elementos de limpieza")}</span><b>${cleanTargets.length}</b></div>
+      <div><span>${T("Ajustes que requieren reinicio")}</span><b>${reboots.length}</b></div>
+    </div>
+    <div class="profile-summary-details"><div><b>${T("Advertencias y reinicios")}</b><ul>${noteItems.join("")}</ul></div>
+      <div><b>${T("Aplicaciones relacionadas con la limpieza")}</b><p>${appsText}</p></div></div>`;
 }
 const CLEAN_FALLBACK = [
   { id: "user_temp", name: T("Archivos temporales del usuario"), level: 1 }, { id: "win_temp", name: T("Temporales de Windows"), level: 1 },
@@ -1095,6 +1124,7 @@ function scan() {
     try {
       state.scan = await invoke("scan_junk");
       renderClean();
+      if (!$("#profile-preview").classList.contains("hidden") && state.selectedProfile) renderProfileSummary(state.selectedProfile);
     } finally { $("#scan-btn").disabled = false; scanning = null; }
   })();
   return scanning;

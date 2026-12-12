@@ -335,6 +335,18 @@ h3 { font: 600 16px var(--display); letter-spacing: .3px; margin: 0 0 6px; }
 
 .preview-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin: 26px 0 12px; }
 .preview-head h2 { margin: 0; flex: 1; }
+.profile-summary { margin: 0 0 16px; padding: 16px; }
+.profile-summary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.profile-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.profile-summary-grid > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); }
+.profile-summary-grid span, .profile-summary-details { color: var(--muted); font-size: 12px; }
+.profile-summary-grid b { color: var(--text); font: 700 16px var(--display); }
+.profile-summary-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding-top: 12px; border-top: 1px solid var(--line); line-height: 1.5; }
+.profile-summary-details > div > b { color: var(--soft); }
+.profile-summary-details ul { margin: 6px 0 0; padding-left: 18px; }
+.profile-summary-details li + li { margin-top: 4px; }
+.profile-summary-details p { margin: 6px 0 0; }
+@media (max-width: 700px) { .profile-summary-grid { grid-template-columns: 1fr; } .profile-summary-details { grid-template-columns: 1fr; gap: 10px; } }
 .check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; cursor: pointer; }
 
 /* Casillas propias: cuadro limpio con marca de verificación */

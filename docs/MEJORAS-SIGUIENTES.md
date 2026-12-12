@@ -6,7 +6,7 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 |---|---|---|---|
 | 1 | Historial de cambios con fecha, resultado y boton de reintentar o restaurar | Entender que cambio y resolver operaciones pendientes | Implementado |
 | 2 | Centro de tareas con progreso, resultado por paso y aviso de reinicio | Ver que esta trabajando y que falta | Implementado |
-| 3 | Resumen antes de optimizar con cambios, advertencias y programas afectados | Decidir con informacion antes de confirmar | 1–2 dias |
+| 3 | Resumen antes de optimizar con cambios, advertencias y programas afectados | Decidir con informacion antes de confirmar | Implementado |
 | 4 | Ficha por juego con ruta editable, GPU, prioridad y mediciones comparables | Resolver detecciones incorrectas y mantener cada juego | 3–4 dias |
 | 5 | Comparador de mediciones con graficas de frametime y contexto de la prueba | Entender tirones y evitar comparar escenas diferentes | 3–5 dias |
 | 6 | Informe de soporte exportable con vista previa y control de los datos | Compartir informacion suficiente para diagnosticar un problema | 1–2 dias |
@@ -15,4 +15,6 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 
 El historial persiste hasta 100 operaciones de aplicar o restaurar ajustes de Windows en `%LOCALAPPDATA%\\Optimaizer\\history.json`. Incluye fecha, ID, resultado y reinicio requerido; omite mensajes de Windows y valores originales. Los fallos se pueden reintentar y los ajustes que siguen aplicados se pueden restaurar.
 
-El centro de tareas conserva las últimas 20 operaciones en el almacenamiento local de la app, marca como interrumpida una tarea que quedó ejecutándose al cerrar, muestra el resultado de cada paso y deja reconocer manualmente los reinicios completados. Se integra con perfiles, importación, lotes de ajustes, limpieza, herramientas y restauraciones. La siguiente propuesta recomendada es el resumen previo a optimizar con cambios, riesgos y programas afectados. Los tiempos son estimaciones para una persona e incluyen pruebas.
+El centro de tareas conserva las últimas 20 operaciones en el almacenamiento local de la app, marca como interrumpida una tarea que quedó ejecutándose al cerrar, muestra el resultado de cada paso y deja reconocer manualmente los reinicios completados. Se integra con perfiles, importación, lotes de ajustes, limpieza, herramientas y restauraciones.
+
+La vista previa del perfil resume los ajustes marcados, los elementos de limpieza, advertencias, reinicios previstos y aplicaciones abiertas detectadas en las cachés incluidas. El resumen se actualiza al marcar o desmarcar ajustes y al terminar el análisis de limpieza. Aclara que no cierra aplicaciones y que los archivos en uso se omiten. La siguiente propuesta recomendada es la ficha por juego con ruta editable, GPU, prioridad y mediciones comparables. Los tiempos son estimaciones para una persona e incluyen pruebas.
