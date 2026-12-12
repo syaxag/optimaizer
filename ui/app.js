@@ -2296,9 +2296,9 @@ async function loadProfileOperations() {
       if (state.busy || !(await ask(T("Deshacer esta optimización"), T("Se restaurarán los valores previos de esta operación. Se omitirán los conflictos y los pasos interrumpidos. Los archivos eliminados no se recuperan."), T("Restaurar"), true))) return;
       state.busy = true;
       button.disabled = true;
+      const task = taskBegin(T("Deshacer esta optimización"), operations.find((op) => op.id === button.dataset.undoOperation)?.steps.filter((step) => !step.restored).length || 1);
       try {
         const results = await invoke("profile_operation_undo", { operation: button.dataset.undoOperation });
-        const task = taskBegin(T("Deshacer esta optimización"), results.length);
         results.forEach((r) => {
           const step = taskStepStart(task, state.catalog.tweaks.find((t) => t.id === r.id)?.name || r.id);
           taskStepFinish(task, step, r.ok ? "done" : "error", r.ok && r.reboot);
@@ -2310,7 +2310,7 @@ async function loadProfileOperations() {
         await refreshStatus();
         await loadApplied();
         renderScore();
-      } catch (e) { toast(String(e), true); }
+      } catch (e) { taskFinish(task, "error"); toast(String(e), true); }
       finally { state.busy = false; button.disabled = false; }
     }));
   } catch (e) { box.innerHTML = `<p class="muted">${esc(String(e))}</p>`; }

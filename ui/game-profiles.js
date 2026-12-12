@@ -68,6 +68,7 @@ function renderSavedGameProfiles(host, game) {
     if (invalid.length) return toast(T("El perfil contiene ajustes incompatibles. Edita la selección antes de aplicar."), true);
     const description = [T("Preferencias permanentes del juego"), T("GPU: {gpu} · Prioridad: {priority}", { gpu: profile.gpu ? T("dedicada") : T("predeterminada"), priority: profile.priority ? T("alta") : T("normal") }), T("Ajustes globales de Windows"), ...tweaks.map((t) => t.name + (t.warning ? "\n" + t.warning : "") + (t.reboot ? "\n" + T("Requiere reinicio") : ""))].join("\n");
     if (!(await ask(profile.name, description + (running.length ? "\n" + T("El juego está abierto. Reinícialo después para usar las preferencias nuevas.") : ""), T("Aplicar"), true))) return;
+    if (state.busy || state.gameActive) return toast(T("Termina la operación activa y desactiva Modo Partida antes de aplicar un perfil."), true);
     state.busy = true;
     const task = taskBegin(profile.name, tweaks.length + 2);
     try {
