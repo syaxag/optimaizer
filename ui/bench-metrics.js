@@ -47,6 +47,33 @@ function fpsMedianSummary(records, limit = 3) {
   };
 }
 
+/** Compare a fixed baseline with new, disjoint captures of the same game and scene. */
+function fpsReferenceComparison(reference, history) {
+  const key = (r) => String(r.exe || "").toLowerCase() + "|" + String(r.context || "").trim().normalize("NFKC").toLowerCase();
+  const identity = (r) => key(r) + "|" + String(r.at);
+  const valid = (r) => r && r.exe && r.at != null && r.context?.trim() &&
+    ["avg_fps", "low1_fps", "frametime_p95_ms"].every((field) => Number.isFinite(Number(r[field])) && Number(r[field]) > 0);
+  if (!Array.isArray(reference) || reference.length < 2 || reference.length > 3 || !reference.every(valid)) return null;
+  const ids = new Set(reference.map(identity));
+  if (ids.size !== reference.length || !reference.every((r) => key(r) === key(reference[0]))) return null;
+  if (!Array.isArray(history) || !reference.every((r) => history.some((item) => identity(item) === identity(r)))) return null;
+  const seen = new Set();
+  const current = history.filter((r) => {
+    if (!valid(r) || key(r) !== key(reference[0]) || ids.has(identity(r)) || Number(r.at) <= Math.max(...reference.map((x) => Number(x.at))) || seen.has(identity(r))) return false;
+    seen.add(identity(r));
+    return true;
+  }).slice(-3);
+  if (current.length < 2) return { pending: true, count: current.length };
+  const before = fpsMedianSummary(reference), after = fpsMedianSummary(current);
+  const metrics = ["avg_fps", "low1_fps", "frametime_p95_ms"].map((field) => {
+    const spread = (rows, median) => (Math.max(...rows.map((r) => Number(r[field]))) - Math.min(...rows.map((r) => Number(r[field])))) / median;
+    const delta = (after[field] - before[field]) / before[field];
+    const variation = Math.max(spread(reference, before[field]), spread(current, after[field]));
+    return { field, before: before[field], after: after[field], delta, variation, inconclusive: Math.abs(delta) <= Math.max(0.05, variation), improved: field === "frametime_p95_ms" ? delta < 0 : delta > 0 };
+  });
+  return { pending: false, before, after, metrics };
+}
+
 /** Cambio relativo orientado: positivo = mejor. */
 function benchGain(k, dir, b, a) {
   const f = BENCH_FLOOR[k] || 0;

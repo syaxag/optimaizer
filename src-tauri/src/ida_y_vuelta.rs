@@ -125,7 +125,8 @@ fn todos_los_ajustes_ida_y_vuelta() {
 
     // Fase 4: el Modo Partida automático de punta a punta (también cambia el plan de energía) y su inicio con Windows.
     type Prueba = fn() -> Result<String, String>;
-    let extras: [(&str, Prueba); 5] = [
+    let extras: [(&str, Prueba); 6] = [
+        ("recuperacion_perfil", crate::tweaks::operations::verify_recovery),
         ("partida_automatica", crate::auto::punta_a_punta),
         ("inicio_con_windows", crate::auto::inicio_con_windows_ida_y_vuelta),
         // Fase 5: PresentMon arranca y se cierra limpio. La comparación con una escena 3D necesita gráfica real

@@ -52,6 +52,23 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=false;input.dispatchEvent(new Event("change",{bubbles:true}));});
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="0")throw Error(lang+": compact preference did not reset");
    const viewports=[[980,640],[980,760],[1100,760],[1101,760],[1180,760],[1366,768],[1440,900],[1920,1080]];
+   await page.evaluate(async()=>{await go("juego");await loadInstalledGames();});
+   await page.locator("[data-game-sheet]").first().click();
+   await page.locator("[data-profile-name]").fill("Prueba guardada");
+   await page.locator("[data-profile-gpu]").check();
+   await page.locator("[data-profile-tweak]").first().check();
+   await page.locator("[data-profile-save]").click();
+   const savedProfile=await page.evaluate(()=>JSON.parse(localStorage.getItem("optimaizer.gameProfiles.v1"))[0]);
+   if(savedProfile.name!=="Prueba guardada"||!savedProfile.gpu||savedProfile.tweaks.length!==1)throw Error(lang+": game profile did not persist the selection");
+   await page.locator("[data-profile-edit]").first().click();
+   if(await page.locator("[data-profile-name]").inputValue()!=="Prueba guardada"||!(await page.locator("[data-profile-gpu]").isChecked()))throw Error(lang+": editing lost the saved profile");
+   // A failed task can generate diagnostics without including its potentially private title.
+   await page.evaluate(()=>{const id=taskBegin("C:\\Users\\private-user\\game.exe",1);const step=taskStepStart(id,"PRIVATE_STEP");taskStepFinish(id,step,"error");taskFinish(id,"error");go("tareas");});
+   await page.locator("[data-task-diagnostic]").first().click();
+   await page.locator("#support-report-preview").waitFor();
+   await page.locator('[data-report-section="diagnostic"]').check();
+   const diagnostic=await page.locator("#support-report-preview").textContent();
+   if(diagnostic.includes("private-user")||diagnostic.includes("PRIVATE_STEP")||!diagnostic.includes("error"))throw Error(lang+": task diagnostics leak private labels or omit failure status");
    for(const compact of [false,true]){
     await page.evaluate((on)=>{const input=document.querySelector("#compact-mode");input.checked=on;input.dispatchEvent(new Event("change",{bubbles:true}));},compact);
     for(const [width,height] of viewports){

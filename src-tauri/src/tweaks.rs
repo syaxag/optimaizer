@@ -19,6 +19,9 @@ static BACKUP_LOCK: Mutex<()> = Mutex::new(());
 static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 const HISTORY_LIMIT: usize = 100;
 
+#[path = "operations.rs"]
+pub mod operations;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OperationHistoryEntry {
     pub at: u64,
@@ -596,13 +599,17 @@ pub fn apply_confirmed(id: &str) -> ApplyResult {
 }
 
 fn apply_tweak_confirmed(t: &Tweak, confirmed: bool) -> ApplyResult {
+    let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    apply_tweak_locked(t, confirmed)
+}
+
+fn apply_tweak_locked(t: &Tweak, confirmed: bool) -> ApplyResult {
     let id = t.id.as_str();
     // Durante el Modo Partida está puesto el plan temporal de alto rendimiento: lo que se guardara como
     // «original» sería ese plan, y al salir del Modo Partida se desharía el ajuste sin avisar.
     if uses_active_plan(t) && crate::game::is_active() {
         return ApplyResult { id: id.into(), ok: false, message: tr!("Desactiva el Modo Partida antes de cambiar ajustes de energía", "Turn off Match Mode before changing power settings").into(), reboot: false, restart_explorer: false, unchanged: false };
     }
-    let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut backup = match load_backup_checked() { Ok(b) => b, Err(e) => return failed(id, e) };
     let missing = backup.get(id).map(|e| e.prev.len() < t.actions.len()).unwrap_or(true);
     let created = !backup.contains_key(id);
