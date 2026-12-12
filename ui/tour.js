@@ -21,7 +21,7 @@ const HELP = {
   mediciones: { sel: "#bench-guide", tour: true, title: T("Mediciones"),
     text: T("Mide tu PC antes y después de optimizar, y los FPS de tus juegos de verdad. Los pasos te dicen qué toca en cada momento.") },
   respaldo: { sel: "#view-respaldo .view-head", tour: true, title: T("Respaldo"),
-    text: T("Todo lo que aplica Optimaizer se puede deshacer aquí, uno a uno o todo junto, con tu valor original exacto.") },
+    text: T("Restaura los ajustes con los valores originales guardados y revisa el resultado de cada paso. Los archivos eliminados por la limpieza no se recuperan aquí.") },
   ajustes: { sel: "#view-ajustes .view-head", title: T("Ajustes"),
     text: T("Todos los ajustes uno a uno, con lo que hacen, su riesgo y su efecto en tu PC. Para quien quiere decidir cada cosa.") },
   inicio: { sel: "#view-inicio .view-head", title: T("Inicio de Windows"),
