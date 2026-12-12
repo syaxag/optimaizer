@@ -33,10 +33,12 @@ fn crash_worker() {
 pub(crate) fn forced_close_recovery() -> Result<String, String> {
     if !disposable() { return Err("Disposable Windows required".into()); }
     const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    const MANUAL: &str = "0e7a1100-0000-4000-8000-000000000001";
     let original = active_plan().ok_or("Cannot read initial power plan")?;
     let ready = crate::tweaks::data_dir().join("crash-ready");
     let mut child: Option<std::process::Child> = None;
     let result = (|| {
+        ps::exec("powercfg.exe", &["/duplicatescheme", BALANCED, MANUAL])?;
         for manual in [false, true] {
             ps::exec("powercfg.exe", &["/setactive", BALANCED])?;
             let _ = std::fs::remove_file(&ready);
@@ -57,10 +59,11 @@ pub(crate) fn forced_close_recovery() -> Result<String, String> {
             worker.wait().map_err(|e| e.to_string())?;
             child = None;
             assert!(plan_file().exists(), "forced close must preserve the original");
-            if manual { ps::exec("powercfg.exe", &["/setactive", BALANCED])?; }
+            if manual { ps::exec("powercfg.exe", &["/setactive", MANUAL])?; }
             // Este proceso tiene una sesión nueva, igual que al volver a abrir la aplicación.
             restore_leftover_plan();
-            if active_plan().as_deref() != Some(BALANCED) || plan_file().exists() {
+            let expected = if manual { MANUAL } else { BALANCED };
+            if active_plan().as_deref() != Some(expected) || plan_file().exists() {
                 return Err(format!("Recovery failed with manual change = {manual}"));
             }
         }
@@ -69,5 +72,6 @@ pub(crate) fn forced_close_recovery() -> Result<String, String> {
     if let Some(mut worker) = child { let _ = worker.kill(); let _ = worker.wait(); }
     let _ = std::fs::remove_file(ready);
     let _ = ps::exec("powercfg.exe", &["/setactive", &original]);
+    let _ = ps::exec("powercfg.exe", &["/delete", MANUAL]);
     result
 }

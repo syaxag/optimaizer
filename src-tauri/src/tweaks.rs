@@ -857,6 +857,32 @@ fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn legacy_original_restores_after_new_version_load() {
+        const BASE: &str = r"Software\OptimaizerLegacyMigrationTest";
+        let root = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = root.create_subkey(BASE).unwrap();
+        key.set_value("Value", &1u32).unwrap();
+        let tweak: Tweak = serde_json::from_value(serde_json::json!({
+            "id":"selftest_legacy_restore", "category":"juegos", "name":"test", "description":"",
+            "level":0, "risk":"bajo", "actions":[
+                {"t":"reg","path":format!(r"HKCU\{BASE}"),"name":"Value","kind":"dword","value":1}
+            ]
+        })).unwrap();
+        {
+            let _guard = BACKUP_LOCK.lock().unwrap();
+            let mut backup = load_backup_checked().unwrap();
+            let legacy = serde_json::json!({"applied_at":1,"prev":[{"t":"reg","existed":true,"vtype":4,"hex":"07000000","key_from":null}]});
+            backup.insert(tweak.id.clone(), serde_json::from_value(legacy).unwrap());
+            save_backup(&backup).unwrap();
+        }
+        let result = revert_tweak(&tweak);
+        assert!(result.ok, "{}", result.message);
+        assert_eq!(key.get_value::<u32, _>("Value").unwrap(), 7);
+        assert!(!load_backup_checked().unwrap().contains_key(&tweak.id));
+        root.delete_subkey_all(BASE).unwrap();
+    }
+
+    #[test]
     fn legacy_backup_and_read_errors_remain_recoverable() {
         let file = std::env::temp_dir().join(format!("optimaizer-legacy-{}.json", std::process::id()));
         let legacy = r#"{"old":{"applied_at":1,"prev":[{"t":"ps","value":"original"}]}}"#;

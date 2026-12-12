@@ -221,11 +221,16 @@ static OP: Mutex<()> = Mutex::new(());
 /// Ya no vacía la RAM en espera ni la caché DNS al activar: lo primero tira la caché de archivos que el juego
 /// acaba de cargar (tirones) y lo segundo no cambia el ping ni los FPS. Siguen como botones aparte.
 pub fn start(pid: Option<u32>) -> Value {
+    restore_leftover_plan();
     let _op = OP.lock().unwrap_or_else(|e| e.into_inner());
     let mut steps: Vec<String> = vec![];
     if ACTIVE.load(Ordering::SeqCst) {
         steps.push(tr!("El Modo Partida ya estaba activo", "Match Mode was already on").into());
         return serde_json::json!({ "active": true, "steps": steps });
+    }
+    if plan_file().exists() {
+        steps.push(tr!("Hay un plan pendiente de recuperar. No se iniciaron nuevos cambios.", "A power plan still needs recovery. No new changes were started.").into());
+        return serde_json::json!({ "active": false, "steps": steps });
     }
     ACTIVE.store(true, Ordering::SeqCst);
     SESSION.fetch_add(1, Ordering::SeqCst);
@@ -299,6 +304,7 @@ pub fn restore_leftover_plan() {
         let mut lines = text.lines().map(str::trim);
         let prev = lines.next().unwrap_or("");
         let temp = lines.next().unwrap_or("");
+        if !is_guid(prev) { return; }
         let still_temp = match active_plan() {
             Some(now) if is_guid(temp) => now.eq_ignore_ascii_case(temp),
             // Archivo de una versión anterior (sin el plan temporal apuntado): solo si sigue en uno de los nuestros.
