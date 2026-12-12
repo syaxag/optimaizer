@@ -25,9 +25,9 @@ El comparador de FPS ahora guarda el contexto escrito para cada pasada y calcula
 
 El informe de soporte ofrece selección independiente de hardware, estado de Windows/Optimaizer, ajustes aplicados y mediciones de juegos. La vista previa cambia con cada selección; se puede copiar o descargar en TXT. Las mediciones y la lista de ajustes se excluyen inicialmente, y la vista informa que no agrega usuario, rutas personales, números de serie ni mensajes de error.
 
-Los diálogos de confirmación, resultado, consentimiento, medición y búsqueda mantienen el foco dentro del diálogo, lo devuelven al control que lo abrió y permiten cerrarse con Escape cuando corresponde. El buscador comunica opciones y selección con ARIA. Se añadió un foco visible general y soporte de colores forzados; se aclaró el rojo de error tras una revisión estática de contraste sobre la paleta oscura. No se ejecutaron pruebas ni compilación.
+Los diálogos de confirmación, resultado, consentimiento, medición y búsqueda mantienen el foco dentro del diálogo, lo devuelven al control que lo abrió y permiten cerrarse con Escape cuando corresponde. El buscador comunica opciones y selección con ARIA. Se añadió un foco visible general y soporte de colores forzados; se aclaró el rojo de error tras una revisión estática de contraste sobre la paleta oscura.
 
-El modo compacto reduce el espaciado de contenido, tarjetas, instrucciones y ajustes sin reducir el tamaño de los controles interactivos; su preferencia se conserva localmente. La búsqueda global existente se abre con Ctrl+K o desde el botón superior y encuentra secciones, ajustes y herramientas. No se ejecutaron pruebas ni compilación para este cambio.
+El modo compacto reduce el espaciado de contenido, tarjetas, instrucciones y ajustes sin reducir el tamaño de los controles interactivos; su preferencia se conserva localmente. La búsqueda global existente se abre con Ctrl+K o desde el botón superior y encuentra secciones, ajustes y herramientas.
 
 Con este punto quedan implementadas las ocho propuestas de la tabla. Para una siguiente etapa conviene priorizar pruebas de recuperación ante interrupciones y una revisión visual en distintos tamaños de ventana; son líneas futuras, no forman parte de este plan completado.
 
@@ -37,3 +37,11 @@ Con este punto quedan implementadas las ocho propuestas de la tabla. Para una si
 - La bandeja del sistema ya permitía abrir Optimaizer, alternar Modo Partida, liberar RAM en espera y salir. Se añadieron accesos directos a Mediciones, Herramientas, Inicio de Windows y Limpieza; el evento de navegación se limita a esas cuatro vistas.
 - El diagnóstico de Inicio de Windows agrupa las entradas por nombre y comando: antitrampas/drivers/seguridad, periféricos, aplicaciones conocidas opcionales y entradas por identificar. Mantiene la confirmación al desactivar elementos delicados y no estima tiempos de arranque ni ganancias de FPS; la decisión sigue siendo manual.
 - La comparación de perfiles muestra, para el equipo actual, ajustes compatibles, riesgos altos, confirmaciones, reinicios, ajustes omitidos por compatibilidad, limpieza y la ganancia orientativa ya asociada a cada perfil. Comparar no selecciona ni aplica un perfil.
+
+## Validación de cierre
+
+- `npm test`: correcto; 5 pruebas de estabilidad, 11 pruebas de reglas de compatibilidad y 975 textos comprobados para traducción.
+- `npm run test:ui`: correcto en español e inglés; abrió las 18 vistas y comprobó la comparación de perfiles, el diagnóstico de inicio, accesos rápidos, persistencia del modo compacto y ancho de 980 px sin desbordamiento horizontal.
+- `cargo check`, `cargo test` y `cargo clippy --all-targets -- -D warnings`: correctos; Rust reportó 28 pruebas pasadas y 8 ignoradas por requerir reinicios, permisos o una máquina desechable.
+- Build Tauri: el instalador NSIS de 2,91 MiB se generó con la configuración de CI. El build normal también generó el ejecutable e instalador, pero el paso de firma del actualizador requiere `TAURI_SIGNING_PRIVATE_KEY`, que no está configurada en este equipo.
+- Prueba autorizada de PresentMon en escena 3D: 20 s, 180,0 FPS medios, 172,2 FPS en el 1 % bajo; la escena midió 180,0 FPS y PresentMon vio el juego ya abierto. Se comprobó que no quedaron proceso ni sesión de captura.

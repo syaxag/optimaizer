@@ -32,6 +32,27 @@ const server=http.createServer((req,res)=>{
    const views=await page.locator("section[id^=view-]").evaluateAll(nodes=>nodes.map(x=>x.id.slice(5)));
    for(const view of views){await page.evaluate(v=>go(v),view);await page.waitForTimeout(150);}
    console.log(lang,views.length,"views opened");
+   await page.evaluate(()=>go("perfiles"));
+   await page.locator("#compare-profiles").click();
+   await page.locator("#profile-compare-result table").waitFor();
+   await page.selectOption("#profile-compare-a","1");
+   await page.evaluate(()=>go("inicio"));
+   await page.locator("#startup-summary .startup-summary-grid").waitFor();
+   await page.evaluate(()=>go("panel"));
+   await page.selectOption('[data-quick-slot="0"]',"ram");
+   if(await page.locator('[data-quick-open="0"]').getAttribute("data-go")!=="ram")throw Error(lang+": quick access destination did not update");
+   if(await page.evaluate(()=>JSON.parse(localStorage.getItem("optimaizer.quickAccess.v1"))[0])!=="ram")throw Error(lang+": quick access destination was not persisted");
+   await page.locator('[data-quick-open="0"]').click();
+   await page.waitForFunction(()=>document.querySelector("#view-ram").classList.contains("active"));
+   await page.evaluate(()=>go("acerca"));
+   await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=true;input.dispatchEvent(new Event("change",{bubbles:true}));});
+   if(!(await page.locator("html").evaluate(e=>e.classList.contains("compact"))))throw Error(lang+": compact mode did not activate");
+   if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="1")throw Error(lang+": compact preference was not persisted");
+   await page.setViewportSize({width:980,height:640});
+   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth);
+   if(overflow)throw Error(lang+": compact layout overflows at 980px");
+   await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=false;input.dispatchEvent(new Event("change",{bubbles:true}));});
+   if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="0")throw Error(lang+": compact preference did not reset");
    await page.close();
   }
   if(errors.length)throw Error(errors.join("\n"));

@@ -95,7 +95,7 @@ async fn applied_tweaks() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn tweak_history() -> Result<Vec<tweaks::OperationHistoryEntry>, String> {
-    bg(tweaks::operation_history).await
+    bg(tweaks::operation_history).await?
 }
 
 #[tauri::command]

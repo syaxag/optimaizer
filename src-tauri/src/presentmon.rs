@@ -639,7 +639,7 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         .ok_or("no está Edge en la máquina de prueba")?;
     let secs = 20;
     let historial = std::fs::read(results_file()).ok();
-    start("msedge.exe", secs)?; // como en el uso real: primero se escucha, luego se abre la "partida"
+    start("msedge.exe", "prueba 3D Optimaizer", secs)?; // como en el uso real: primero se escucha, luego se abre la "partida"
     // Se espera a que PresentMon esté escuchando (escribe su cabecera), como cuando abres el juego después.
     let t = Instant::now();
     while CAP.lock().unwrap().as_ref().map(|c| c.feed.header.lock().unwrap().is_empty()).unwrap_or(false)
@@ -699,7 +699,7 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
         Ok(txt)
     })();
     // Segundo caso, solo informativo: empezar a escuchar con la "partida" ya abierta.
-    let ya_abierto = if r.is_ok() && start("msedge.exe", 5).is_ok() {
+    let ya_abierto = if r.is_ok() && start("msedge.exe", "Edge ya abierto", 5).is_ok() {
         let t = Instant::now();
         while !status()["seen"].as_bool().unwrap_or(false) && t.elapsed() < Duration::from_secs(15) {
             std::thread::sleep(Duration::from_millis(500));
@@ -743,7 +743,7 @@ pub(crate) fn prueba_arranque_y_parada() -> Result<String, String> {
             .unwrap_or(false)
     };
     let historial = std::fs::read(results_file()).ok();
-    start("optimaizer-juego-que-no-existe.exe", SECONDS)?;
+    start("optimaizer-juego-que-no-existe.exe", "prueba de arranque y parada", SECONDS)?;
     let r = (|| -> Result<(), String> {
         std::thread::sleep(Duration::from_secs(4));
         if status()["state"] != "waiting" {

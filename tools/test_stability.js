@@ -67,6 +67,7 @@ test("import deduplicates, requires risk acceptance and exposes partial failures
  const state={catalog:{tweaks},status:{},busy:false};
  const ctx=vm.createContext({$,T,state,tweakSupported:()=>null,fit:()=>({v:"same"}),
   ask:async(...a)=>(questions.push(a),true),toast(){},loadApplied(){},renderScore(){},refreshStatus(){},
+  taskBegin:()=>"task-1",taskStepStart:()=>0,taskStepFinish(){},taskFinish(){},
   showResult:(...a)=>results.push(a),invoke:async(cmd,a)=>(calls.push(a.id),{ok:a.id==="risky",message:"Denied",reboot:true})
  });
  function $(){return node}
@@ -88,7 +89,7 @@ test("preparing a game shows partial status and refreshes after failure",async()
  const button={dataset:{instOn:"1",instPath:"C:\\Games\\x.exe",instExe:"x.exe"},addEventListener(_,f){handler=f}};
  const app=read("app.js");
  const code=app.slice(app.indexOf("async function loadInstalledGames()"),app.indexOf('$("#inst-refresh")'));
- const ctx=vm.createContext({$:()=>box,$$:()=>[button],installedGames:async()=>[{name:"Game",source:"Steam",exe:"x.exe",path:"C:\\Games\\x.exe"}],
+ const ctx=vm.createContext({$:()=>box,$$:()=>[button],gamePathKey:(g)=>`${(g.source||"").toLowerCase()}|${(g.name||g.exe||"").toLowerCase()}`,installedGames:async()=>[{name:"Game",source:"Steam",exe:"x.exe",path:"C:\\Games\\x.exe",detectedPath:"C:\\Games\\x.exe",detectedExe:"x.exe",managed:false,priority:false,gpu:false}],
   loading:()=>"",T,esc:String,stagger(){},invoke:async()=>({ok:false,rows:[["GPU","OK"],["CPU","Denied"]]}),
   showResult:(_,r)=>result=r,toast(){},loadPersistent:()=>refreshes++,loadGpuPrefs(){},loadAutoGame(){}});
  vm.runInContext(code,ctx);
