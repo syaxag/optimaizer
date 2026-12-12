@@ -94,6 +94,11 @@ async fn applied_tweaks() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+async fn tweak_history() -> Result<Vec<tweaks::OperationHistoryEntry>, String> {
+    bg(tweaks::operation_history).await
+}
+
+#[tauri::command]
 async fn restart_explorer() -> Result<(), String> {
     bg(tweaks::restart_explorer).await
 }
@@ -605,6 +610,7 @@ fn main() {
             apply_tweak,
             revert_tweak,
             applied_tweaks,
+            tweak_history,
             restart_explorer,
             create_restore_point,
             scan_junk,

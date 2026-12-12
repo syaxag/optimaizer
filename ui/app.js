@@ -1858,7 +1858,62 @@ async function loadApplied() {
     loadApplied();
     renderScore();
   }));
+  await loadTweakHistory(ids);
 }
+async function loadTweakHistory(appliedIds = []) {
+  const box = $("#history-list");
+  if (!box) return;
+  let entries;
+  try { entries = await invoke("tweak_history"); }
+  catch (e) { box.innerHTML = `<div class="card muted">${esc(String(e))}</div>`; return; }
+  const applied = new Set(appliedIds), latest = new Set();
+  if (!entries.length) {
+    box.innerHTML = `<div class="card muted">${T("Sin historial todavía. Los próximos cambios aparecerán aquí.")}</div>`;
+    return;
+  }
+  box.innerHTML = entries.map((entry) => {
+    const tweak = state.catalog?.tweaks.find((t) => t.id === entry.id);
+    const name = tweak?.name || entry.id;
+    const isLatest = !latest.has(entry.id);
+    latest.add(entry.id);
+    let action = "";
+    if (isLatest && entry.operation === "apply" && applied.has(entry.id)) action = "restore";
+    else if (isLatest && !entry.ok) action = "retry";
+    const date = new Date(Number(entry.at) * 1000);
+    const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+    const operation = entry.operation === "apply" ? T("Aplicación") : T("Restauración");
+    return `<article class="history-row">
+      <div class="history-main"><b>${esc(name)}</b><div class="history-meta"><span>${operation}</span><span>${esc(when)}</span></div></div>
+      <div class="history-actions"><span class="history-state ${entry.ok ? "" : "failed"}">${T(entry.ok ? "Correcto" : "Error")}</span>
+        ${entry.reboot ? `<span class="history-reboot">${T("Requiere reinicio")}</span>` : ""}
+        ${action ? `<button class="btn sm" data-history-action="${action}" data-history-id="${esc(entry.id)}" data-operation="${esc(entry.operation)}">${T(action === "restore" ? "Restaurar" : "Reintentar")}</button>` : ""}
+      </div></article>`;
+  }).join("");
+  $$("[data-history-action]", box).forEach((button) => button.addEventListener("click", async () => {
+    if (button.disabled) return;
+    const id = button.dataset.historyId, operation = button.dataset.operation, action = button.dataset.historyAction;
+    const tweak = state.catalog?.tweaks.find((t) => t.id === id);
+    let confirmed = false;
+    if (action === "retry" && operation === "apply" && tweak?.confirm) {
+      if (!(await ask(tweak.name, tweak.warning, T("Aplicar"), true))) return;
+      confirmed = true;
+    }
+    button.disabled = true;
+    try {
+      const command = action === "restore" || operation === "revert" ? "revert_tweak" : "apply_tweak";
+      const result = await invoke(command, { id, ...(confirmed ? { confirmed: true } : {}) });
+      if (result.ok && result.restart_explorer) await invoke("restart_explorer");
+      toast(result.message, !result.ok);
+      await refreshStatus();
+      await loadApplied();
+      renderScore();
+    } catch (e) {
+      toast(String(e), true);
+      button.disabled = false;
+    }
+  }));
+}
+$("#history-refresh")?.addEventListener("click", () => loadApplied());
 $("#revert-all").addEventListener("click", async () => {
   const btn = $("#revert-all");
   if (btn.disabled) return;
@@ -2660,6 +2715,17 @@ setTimeout(() => { if ($("#splash-msg") && splashCap < 50) $("#splash-msg").text
 
 // ───────────────────────── datos de ejemplo (solo vista previa en navegador) ─────────────────────────
 const MOCK_BENCH = { consent: undefined, before: null, after: null, after_due: false, waiting_reboot: false };
+function mockTweakOperation(operation, id) {
+  const applied = window.__historyApplied ||= ["telemetry_off"];
+  const history = window.__historyRows ||= [
+    { at: Math.floor(Date.now() / 1000) - 7200, id: "telemetry_off", operation: "apply", ok: true, reboot: false },
+    { at: Math.floor(Date.now() / 1000) - 86400, id: "hvci_off", operation: "apply", ok: false, reboot: true },
+  ];
+  if (operation === "apply" && !applied.includes(id)) applied.push(id);
+  if (operation === "revert") window.__historyApplied = applied.filter((x) => x !== id);
+  history.unshift({ at: Math.floor(Date.now() / 1000), id, operation, ok: true, reboot: false });
+  return { id, ok: true, message: operation === "apply" ? "Aplicado" : "Restaurado al estado original", reboot: false, restart_explorer: false };
+}
 async function mockInvoke(cmd, args) {
   await new Promise((r) => setTimeout(r, 150));
   const mock = {
@@ -2689,6 +2755,13 @@ async function mockInvoke(cmd, args) {
     get_system_info: () => ({ cpu: "AMD Ryzen 5 5600X 6-Core Processor", cores: 6, threads: 12, gpus: ["NVIDIA GeForce RTX 3060"], ram_total: 17179869184, ram_modules: 2, ram_speed: 3600, ram_configured: 2133, os: "Windows 11 Home", build: 26200, ubr: 1000, display_version: "25H2", disk_free: 80e9, disk_total: 500e9, disk_type: "SSD", refresh_hz: 60, refresh_max: 165, resolution: "2560x1440", gpu_drivers: [{ name: "NVIDIA GeForce RTX 3060", version: "32.0.15.6094", date: "2025-03-10" }], hvci_running: true, hags: 1, game_dvr: 1, power_name: "Equilibrado", is_laptop: false, on_ac: true, is_admin: true, model: "Demo PC", user: "Syax",
       mbec: true, wired_nic: true, printers: [], xbox_app: true, vanguard: true, virt: ["WSL"], shares: [], hiberfil: 0, ram_widgets: 0, monitors: 2 }),
     get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),
+    applied_tweaks: () => (window.__historyApplied ||= ["telemetry_off"]),
+    tweak_history: () => (window.__historyRows ||= [
+      { at: Math.floor(Date.now() / 1000) - 7200, id: "telemetry_off", operation: "apply", ok: true, reboot: false },
+      { at: Math.floor(Date.now() / 1000) - 86400, id: "hvci_off", operation: "apply", ok: false, reboot: true },
+    ]),
+    apply_tweak: (a) => mockTweakOperation("apply", a.id),
+    revert_tweak: (a) => mockTweakOperation("revert", a.id),
     scan_junk: () => CLEAN_FALLBACK.map((c, i) => ({ ...c, description: "Ejemplo de vista previa", bytes: (i + 1) * 323456789, files: 1200 * (i + 1), admin: c.id === "win_temp", running: c.id === "browsers" ? ["Chrome"] : [] })),
     clean_junk: (a) => a.ids.map((id) => ({ id, freed: 300e6, remaining: id === "browsers" ? 120e6 : 0, note: id === "browsers" ? "Chrome está abierto y usa estos archivos. Ciérralo y vuelve a limpiar." : "" })),
     list_startup: () => [{ id: "a|Discord", name: "Discord", command: "C:\\Users\\demo\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe", source: "Registro", scope: "Usuario", enabled: true }],

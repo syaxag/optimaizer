@@ -16,6 +16,17 @@ use crate::ps;
 
 static CATALOG_JSON: &str = include_str!("../catalog/tweaks.json");
 static BACKUP_LOCK: Mutex<()> = Mutex::new(());
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
+const HISTORY_LIMIT: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperationHistoryEntry {
+    pub at: u64,
+    pub id: String,
+    pub operation: String,
+    pub ok: bool,
+    pub reboot: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Category {
@@ -380,6 +391,46 @@ fn backup_file() -> PathBuf {
     data_dir().join("backup.json")
 }
 
+fn history_file() -> PathBuf {
+    data_dir().join("history.json")
+}
+
+fn read_history(path: &std::path::Path) -> Result<Vec<OperationHistoryEntry>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("History JSON: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("History: {e}")),
+    }
+}
+
+pub fn operation_history() -> Result<Vec<OperationHistoryEntry>, String> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut entries = read_history(&history_file())?;
+    entries.reverse();
+    Ok(entries)
+}
+
+fn append_history(entry: OperationHistoryEntry) -> Result<(), String> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = history_file();
+    let mut entries = read_history(&path)?;
+    entries.push(entry);
+    if entries.len() > HISTORY_LIMIT {
+        entries.drain(..entries.len() - HISTORY_LIMIT);
+    }
+    let text = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)
+        .and_then(|_| std::fs::rename(&tmp, path))
+        .map_err(|e| format!("History write: {e}"))
+}
+
+fn record_operation(id: &str, operation: &str, result: &ApplyResult) {
+    let _ = append_history(OperationHistoryEntry {
+        at: now(), id: id.to_string(), operation: operation.to_string(), ok: result.ok, reboot: result.reboot,
+    });
+}
+
 fn read_backup(path: &std::path::Path) -> Result<BTreeMap<String, BackupEntry>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Backup JSON: {e}")),
@@ -518,10 +569,12 @@ pub struct ApplyResult {
 }
 
 pub fn apply(id: &str) -> ApplyResult {
-    match find(id) {
+    let result = match find(id) {
         Ok(t) => apply_tweak(&t),
         Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false },
-    }
+    };
+    record_operation(id, "apply", &result);
+    result
 }
 
 /// ¿El ajuste lee o cambia el plan de energía activo?
@@ -534,10 +587,12 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
 }
 
 pub fn apply_confirmed(id: &str) -> ApplyResult {
-    match find(id) {
+    let result = match find(id) {
         Ok(t) => apply_tweak_confirmed(&t, true),
         Err(e) => failed(id, e),
-    }
+    };
+    record_operation(id, "apply", &result);
+    result
 }
 
 fn apply_tweak_confirmed(t: &Tweak, confirmed: bool) -> ApplyResult {
@@ -657,10 +712,12 @@ fn apply_tweak_confirmed(t: &Tweak, confirmed: bool) -> ApplyResult {
 }
 
 pub fn revert(id: &str) -> ApplyResult {
-    match find(id) {
+    let result = match find(id) {
         Ok(t) => revert_tweak(&t),
         Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false },
-    }
+    };
+    record_operation(id, "revert", &result);
+    result
 }
 
 fn revert_tweak(t: &Tweak) -> ApplyResult {

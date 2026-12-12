@@ -357,6 +357,18 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .tw .name { font-weight: 600; font-size: 14px; }
 .tw .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
 .tw .warning { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
+.history-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin: 30px 0 12px; }
+.history-head h2 { margin: 0; }
+.history-head p { margin: 5px 0 0; font-size: 12px; }
+.history-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 14px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); }
+.history-main { min-width: 0; }
+.history-main b { display: block; font-size: 13px; }
+.history-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
+.history-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: end; gap: 7px; }
+.history-state { font: 600 10px var(--display); text-transform: uppercase; letter-spacing: 1px; color: var(--good); }
+.history-state.failed { color: var(--bad); }
+.history-reboot { color: var(--warn); }
+@media (max-width: 700px) { .history-head, .history-row { align-items: flex-start; flex-direction: column; } .history-actions { justify-content: start; } }
 /* Al aplicar un perfil: cada ajuste se marca mientras se aplica y al terminar */
 .tw.doing { border-color: rgba(var(--acc-rgb), .6); }
 .tw.doing::after, .tw.applied::after, .tw.failed::after { position: absolute; top: 10px; right: 12px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 11px var(--display); }
