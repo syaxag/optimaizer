@@ -583,7 +583,7 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .game-sheet-actions { justify-content: flex-start; margin-top: 12px; }
 .game-measurements { overflow-x: auto; margin-top: 14px; }
 .game-measurements > b { display: block; margin-bottom: 6px; color: var(--soft); font-size: 12px; }
-.game-measurements > div { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 12px; min-width: 360px; padding: 5px 0; color: var(--soft); font-size: 11.5px; }
+.game-measurements > div { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr minmax(120px, 1.5fr); gap: 12px; min-width: 520px; padding: 5px 0; color: var(--soft); font-size: 11.5px; }
 .game-measurements .game-measurement-head { color: var(--muted); border-bottom: 1px solid var(--line); }
 .game-measurements + .small { margin: 7px 0 0; }
 .game-comparison { margin: 9px 0 0; color: var(--soft); font-size: 12px; }
@@ -854,8 +854,21 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .input:focus { outline: none; border-color: var(--acc); }
 select.input option { background: var(--s1); }
 #fpsgame .acts select, #fpsgame .acts input { min-width: 170px; }
-#fpsgame .bench-table { grid-template-columns: minmax(0, 1fr) 190px 150px 120px; }
+#fpsgame .bench-table { grid-template-columns: minmax(130px, 1fr) 170px 72px 170px 72px 170px; overflow-x: auto; }
 #fpsgame .bench-table .k .btn { padding: 0 4px; margin-left: 4px; }
+#fpsgame .sample-cell { flex-direction: column; align-items: flex-end; gap: 2px; }
+#fpsgame .sample-cell small { max-width: 170px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; }
+#fpsgame .sample-delta { display: block; line-height: 1.6; }
+#fpsgame .warning-text, .game-comparison .warning-text { display: block; margin-top: 4px; color: var(--warn); font-size: 11px; line-height: 1.35; white-space: normal; }
+#fpsgame .frametime-spark { display: block; width: 120px; height: 32px; margin: 2px 0 5px; }
+#fpsgame .frametime-spark polyline { fill: none; stroke: var(--acc); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#fpsgame .frametime-spark polyline.previous { stroke: var(--muted); stroke-dasharray: 3 2; }
+#fpsgame .frametime-spark polyline.latest { stroke: var(--warn); }
+#fpsgame .frametime-spark + .muted.small { font-size: 10px; }
+#fpsgame .frametime-legend { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9px; }
+#fpsgame .frametime-legend i { width: 11px; border-top: 2px solid var(--muted); }
+#fpsgame .frametime-legend i.latest { border-color: var(--warn); }
+#fpsgame #fpsg-context { min-width: min(220px, 100%); flex: 1; }
 #fpsgame .good { color: var(--good); }
 #fpsgame kbd { font: 600 11px var(--display); border: 1px solid var(--line3); border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; background: var(--s1); }
 .fps-view { position: relative; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: #03050b; aspect-ratio: 16 / 9; }
@@ -909,7 +922,8 @@ select.input option { background: var(--s1); }
 .ram-legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
 @media (max-width: 900px) {
   .ram-stats, .cols2, .cols4 { grid-template-columns: 1fr; }
-  .bench-table, #fpsgame .bench-table { grid-template-columns: minmax(0, 1fr) auto auto auto; font-size: 12px; }
+  .bench-table { grid-template-columns: minmax(0, 1fr) auto auto auto; font-size: 12px; }
+  #fpsgame .bench-table { grid-template-columns: minmax(120px, 1fr) 150px 64px 150px 64px 150px; }
   .bench-table > div { padding: 6px 8px; }
   .table { overflow-x: auto; }
 }

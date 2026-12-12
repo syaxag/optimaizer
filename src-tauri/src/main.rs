@@ -488,8 +488,9 @@ fn auto_game_set(exe: String, on: bool) -> Result<(), String> {
 
 /// FPS en tus juegos (PresentMon): empieza a escuchar antes de abrir el juego.
 #[tauri::command]
-async fn fps_game_start(exe: String) -> Result<(), String> {
-    bg(move || presentmon::start(&exe, presentmon::SECONDS)).await?
+async fn fps_game_start(exe: String, context: Option<String>) -> Result<(), String> {
+    let context = context.unwrap_or_default();
+    bg(move || presentmon::start(&exe, &context, presentmon::SECONDS)).await?
 }
 
 /// Empieza los 60 s ya (lo mismo que Ctrl+Mayús+F10).

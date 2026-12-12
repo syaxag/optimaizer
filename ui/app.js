@@ -1285,14 +1285,16 @@ async function loadInstalledGames() {
     const historyAll = fpsHistory.filter((r) => [g.exe, g.detectedExe].some((exe) => exe && r.exe?.toLowerCase() === exe.toLowerCase())).sort((a, b) => a.at - b.at);
     const history = historyAll.slice(-5).reverse();
     const compare = historyAll.length > 1 ? [historyAll.at(-2), historyAll.at(-1)].map((r) => r) : null;
-    const delta = (before, after) => {
+    const contextChanged = (a, b) => !a.context?.trim() || !b.context?.trim() || a.context.trim().toLocaleLowerCase() !== b.context.trim().toLocaleLowerCase();
+    const delta = (before, after, lowerBetter = false) => {
+      if (!Number.isFinite(before) || !Number.isFinite(after) || before <= 0) return `<span class="muted">—</span>`;
       const pct = (after - before) / Math.max(1, before);
-      const cls = pct > .05 ? "better" : pct < -.05 ? "worse" : "same";
+      const cls = Math.abs(pct) <= .05 ? "same" : (lowerBetter ? pct < 0 : pct > 0) ? "better" : "worse";
       return `<span class="${cls}">${Math.abs(pct) <= .05 ? "≈" : (pct > 0 ? "+" : "−") + fmtNum(Math.abs(pct) * 100, 0) + "%"}</span>`;
     };
     const gameMeasurements = history.length
-      ? `<div class="game-measurements"><b>${T("Últimas mediciones")}</b><div class="game-measurement-head"><span>${T("Fecha")}</span><span>${T("Media")}</span><span>${T("1% bajo")}</span><span>${T("Fotogramas")}</span></div>${history.map((r) => `<div><span>${new Date(r.at * 1000).toLocaleDateString(LOCALE)}</span><span>${fmtNum(r.avg_fps, 0)} FPS</span><span>${fmtNum(r.low1_fps, 0)} FPS</span><span>${(r.frames || 0).toLocaleString(LOCALE)}</span></div>`).join("")}</div>
-        ${compare ? `<p class="game-comparison"><b>${T("Cambio frente a la medición anterior")}</b> · ${T("Media")}: ${delta(compare[0].avg_fps, compare[1].avg_fps)} · ${T("1% bajo")}: ${delta(compare[0].low1_fps, compare[1].low1_fps)}</p>` : ""}
+      ? `<div class="game-measurements"><b>${T("Últimas mediciones")}</b><div class="game-measurement-head"><span>${T("Fecha")}</span><span>${T("Media")}</span><span>${T("1% bajo")}</span><span>${T("Frametime P95")}</span><span>${T("Contexto")}</span></div>${history.map((r) => `<div><span>${new Date(r.at * 1000).toLocaleDateString(LOCALE)}</span><span>${fmtNum(r.avg_fps, 0)} FPS</span><span>${fmtNum(r.low1_fps, 0)} FPS</span><span>${r.frametime_p95_ms > 0 ? `${fmtNum(r.frametime_p95_ms, 1)} ms` : "—"}</span><span title="${esc(r.context || T("Contexto no registrado"))}">${esc(r.context || T("Contexto no registrado"))}</span></div>`).join("")}</div>
+        ${compare ? `<p class="game-comparison"><b>${T("Cambio frente a la medición anterior")}</b> · ${T("Media")}: ${delta(compare[0].avg_fps, compare[1].avg_fps)} · ${T("1% bajo")}: ${delta(compare[0].low1_fps, compare[1].low1_fps)} · ${T("Frametime P95")}: ${delta(compare[0].frametime_p95_ms, compare[1].frametime_p95_ms, true)}${contextChanged(compare[0], compare[1]) ? `<br><span class="warning-text">${T("Los contextos son distintos; esta comparación no es directa.")}</span>` : ""}</p>` : ""}
         <p class="muted small">${T("Para comparar, mide la misma escena con la misma calidad gráfica. La ruta editable no cambia mediciones ya guardadas.")}</p><button class="btn sm" data-game-measure="${esc(g.exe)}">${T("Medir de nuevo")}</button>`
       : `<p class="muted small">${T("Aún no hay mediciones para este ejecutable.")} <button class="btn link sm" data-game-measure="${esc(g.exe)}">${T("Medir este juego")}</button></p>`;
     return `<div class="proc">
@@ -1331,7 +1333,15 @@ async function loadInstalledGames() {
     loadInstalledGames();
   }));
   $$('[data-game-measure]', box).forEach((b) => b.addEventListener("click", async () => {
-    try { await invoke("fps_game_start", { exe: b.dataset.gameMeasure }); await go("mediciones"); }
+    try {
+      await go("mediciones");
+      await loadFpsGame();
+      const exe = b.dataset.gameMeasure, select = $("#fpsg-exe"), other = $("#fpsg-other");
+      if (!select) { toast(T("Ya hay una medición en curso; termínala antes de preparar otra."), true); return; }
+      if ([...select.options].some((o) => o.value.toLowerCase() === exe.toLowerCase())) select.value = exe;
+      else { select.value = "__otro"; other.hidden = false; other.value = exe; }
+      $("#fpsg-context")?.focus();
+    }
     catch (e) { toast(String(e), true); }
   }));
   $$('[data-game-gpu]', box).forEach((b) => b.addEventListener("click", async () => {
@@ -2376,6 +2386,14 @@ function fpsSparkline(series) {
   }).join(" ");
   return `<svg class="spark" viewBox="0 0 120 24" aria-hidden="true"><polyline points="${pts}" /></svg>`;
 }
+function frametimeSparkline(series, previous = []) {
+  if (!Array.isArray(series) || series.length < 3) return `<span class="muted small">${T("Sin curva de frametime")}</span>`;
+  const values = [...series, ...(previous.length >= 3 ? previous : [])];
+  const min = Math.min(...values), max = Math.max(...values), span = Math.max(.2, max - min);
+  const points = (data) => data.map((v, i) => `${((i / (data.length - 1)) * 116 + 2).toFixed(1)},${(28 - ((v - min) / span) * 22).toFixed(1)}`).join(" ");
+  const oldLine = previous.length >= 3 ? `<polyline class="previous" points="${points(previous)}" />` : "";
+  return `<svg class="frametime-spark" viewBox="0 0 120 32" role="img" aria-label="${T("Frametime P95 por segundo, en milisegundos")}"><title>${T("Frametime P95 por segundo, en milisegundos")}</title>${oldLine}<polyline class="latest" points="${points(series)}" /></svg>`;
+}
 
 function boundBadge(bound) {
   if (bound === "cpu") return `<span class="badge care" title="${T("El procesador estuvo ocupado casi todo el tiempo de dibujo: optimizar Windows y cerrar procesos de fondo es lo que más ayuda aquí.")}">${T("Límite: CPU")}</span>`;
@@ -2392,7 +2410,7 @@ async function renderFpsGame() {
     el.innerHTML = `<div class="bench-top"><div class="txt">${rec
       ? T("<b>Midiendo {exe}…</b> quedan {s} s. Sigue jugando normal; oirás dos pitidos al terminar.", { exe: esc(st.exe), s: st.seconds_left })
       : T("<b>Listo para medir {exe}.</b> Ábrelo y entra en partida. Cuando estés jugando, pulsa <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>F10</kbd>: se miden 60 s (un pitido al empezar, dos al acabar).", { exe: esc(st.exe) })
-        + `<br><span class="${st.seen ? "good" : "muted"}">${st.seen ? T("✔ Ya veo los fotogramas del juego.") : T("Esperando a que el juego dibuje algo…")}</span>`}</div>
+        + `<br><span class="${st.seen ? "good" : "muted"}">${st.seen ? T("✔ Ya veo los fotogramas del juego.") : T("Esperando a que el juego dibuje algo…")}</span>`}${st.context ? `<br><span class="muted small">${T("Contexto")}: ${esc(st.context)}</span>` : ""}</div>
       <div class="acts">${rec ? "" : `<button class="btn" id="fpsg-mark"${st.seen ? "" : " disabled"}>${T("Empezar ya")}</button>`}<button class="btn link" id="fpsg-cancel">${T("Cancelar")}</button></div></div>`;
     $("#fpsg-mark")?.addEventListener("click", () => invoke("fps_game_mark").then(loadFpsGame).catch((e) => toast(String(e), true)));
     $("#fpsg-cancel").addEventListener("click", () => invoke("fps_game_cancel").then(() => { state.fpsg.state = "idle"; loadFpsGame(); }));
@@ -2408,21 +2426,30 @@ async function renderFpsGame() {
     const cls = d > FPSG_NOISE ? "better" : d < -FPSG_NOISE ? "worse" : "same";
     return `<span class="${cls}">${Math.abs(d) <= FPSG_NOISE ? "≈" : (d > 0 ? "+" : "−") + fmtNum(Math.abs(d) * 100, 0) + "%"}</span>`;
   };
+  const chgFrame = (a, b) => {
+    if (!(a > 0) || !(b > 0)) return `<span class="muted">—</span>`;
+    const d = (b - a) / a, cls = d < -FPSG_NOISE ? "better" : d > FPSG_NOISE ? "worse" : "same";
+    return `<span class="${cls}">${Math.abs(d) <= FPSG_NOISE ? "≈" : (d > 0 ? "+" : "−") + fmtNum(Math.abs(d) * 100, 0) + "%"}</span>`;
+  };
+  const resultCell = (r) => `<div class="n sample-cell"><span>${fmtNum(r.avg_fps, 0)} · ${fmtNum(r.low1_fps, 0)} FPS</span><small>${T("Frametime P95")}: ${r.frametime_p95_ms > 0 ? `${fmtNum(r.frametime_p95_ms, 1)} ms` : "—"}</small><small title="${esc(r.context || T("Contexto no registrado"))}">${esc(r.context || T("Contexto no registrado"))}</small></div>`;
   const rows = Object.entries(byGame).map(([exe, rs]) => {
     const f = rs[0], l = rs[rs.length - 1], two = rs.length > 1;
+    const contextChanged = two && (!f.context?.trim() || !l.context?.trim() || f.context.trim().toLocaleLowerCase() !== l.context.trim().toLocaleLowerCase());
     const spark = fpsSparkline(l.series?.length ? l.series : f.series);
+    const frameSpark = frametimeSparkline(l.frametime_series_p95_ms, two ? f.frametime_series_p95_ms : []);
     const bnd = boundBadge(l.bound || "") || '<span class="badge">' + T("Sin datos suficientes") + "</span>";
-    return `<div class="k" title="${esc(exe)}"><div class="row gap" style="flex-wrap:wrap"><span>${esc(exe)}</span>${bnd}<button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="${T("Borrar las mediciones de este juego")}">×</button></div>${spark}</div>
-      <div class="n">${fmtNum(f.avg_fps, 0)} · ${fmtNum(f.low1_fps, 0)}<small class="muted">&nbsp;${day(f)}</small></div>
-      <div class="n">${two ? `${fmtNum(l.avg_fps, 0)} · ${fmtNum(l.low1_fps, 0)}<small class="muted">&nbsp;${day(l)}</small>` : "—"}</div>
-      <div class="n">${two ? `${chg(f.avg_fps, l.avg_fps)}&nbsp;·&nbsp;${chg(f.low1_fps, l.low1_fps)}` : "—"}</div>`;
+    return `<div class="k" title="${esc(exe)}"><div class="row gap" style="flex-wrap:wrap"><span>${esc(exe)}</span>${bnd}<button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="${T("Borrar las mediciones de este juego")}">×</button></div><small class="muted">${T("FPS por segundo")}</small>${spark}<small class="muted">${T("Frametime P95 por segundo")}</small>${frameSpark}${two && l.frametime_series_p95_ms?.length ? `<small class="frametime-legend"><i class="previous"></i>${T("Primera")} <i class="latest"></i>${T("Última")}</small>` : ""}</div>
+      ${resultCell(f)}<div class="muted small">${day(f)}</div>
+      ${two ? resultCell(l) : `<div class="n muted">—</div>`}<div class="muted small">${two ? day(l) : ""}</div>
+      <div class="n sample-delta">${two ? `${T("Media")} ${chg(f.avg_fps, l.avg_fps)}<br>${T("1% bajo")} ${chg(f.low1_fps, l.low1_fps)}<br>${T("Frametime P95")} ${chgFrame(f.frametime_p95_ms, l.frametime_p95_ms)}${contextChanged ? `<small class="warning-text">${T("Los contextos son distintos; esta comparación no es directa.")}</small>` : ""}` : "—"}</div>`;
   }).join("");
   el.innerHTML = `<div class="bench-top"><div class="txt">${T("Mide los FPS de tu juego de verdad, antes y después de optimizar. Usa <b>PresentMon</b> de Intel, que lee los fotogramas desde Windows sin inyectar nada en el juego.")}</div>
       <div class="acts"><select id="fpsg-exe" class="input">${opts}<option value="__otro">${T("Otro juego…")}</option></select>
       <input id="fpsg-other" class="input" placeholder="${T("nombre.exe")}" hidden />
+      <input id="fpsg-context" class="input" maxlength="120" placeholder="${T("Contexto: mapa/modo y calidad gráfica")}" aria-label="${T("Contexto: mapa/modo y calidad gráfica")}" />
       <button class="btn primary" id="fpsg-start">${icon("gauge")} ${T("Medir en mi juego")}</button></div></div>
-    ${rows ? `<div class="bench-table"><div class="h">${T("Juego")}</div><div class="h n">${T("Primera · media · 1% bajo")}</div><div class="h n">${T("Última")}</div><div class="h n">${T("Cambio")}</div>${rows}</div>` : ""}
-    <div class="bench-note">${T("Para comparar bien, mide siempre la misma escena (mismo mapa o modo) con la misma calidad gráfica. En verde los cambios de más de un 5%: menos que eso es la variación normal entre partidas. El \"1% bajo\" son los FPS de los fotogramas más lentos: si sube, hay menos tirones.")}</div>`;
+    ${rows ? `<div class="bench-table"><div class="h">${T("Juego")}</div><div class="h n">${T("Primera")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Última")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Cambio")}</div>${rows}</div>` : ""}
+    <div class="bench-note">${T("Para comparar bien, indica el mapa/modo y la calidad gráfica y repite esa escena. La gráfica superpone el P95 de frametime por segundo de la primera y la última medición; cuanto más bajo y estable, menos tirones. En FPS, los cambios menores al 5% suelen ser variación normal entre pasadas; una caída del frametime es una mejora.")}</div>`;
   const sel = $("#fpsg-exe"), other = $("#fpsg-other");
   sel.addEventListener("change", () => { other.hidden = sel.value !== "__otro"; if (!other.hidden) other.focus(); });
   if (!games.length) { sel.value = "__otro"; other.hidden = false; }
@@ -2430,7 +2457,7 @@ async function renderFpsGame() {
     let exe = sel.value === "__otro" ? other.value.trim() : sel.value;
     if (exe && !/\.exe$/i.test(exe)) exe += ".exe";
     if (!exe) { toast(T("Escribe el nombre del .exe del juego (lo ves en el Administrador de tareas → Detalles)."), true); return; }
-    try { await invoke("fps_game_start", { exe }); } catch (e) { toast(String(e), true); return; }
+    try { await invoke("fps_game_start", { exe, context: $("#fpsg-context").value.trim() }); } catch (e) { toast(String(e), true); return; }
     state.fpsg.state = "waiting";
     loadFpsGame();
   });
@@ -3059,11 +3086,11 @@ async function mockInvoke(cmd, args) {
     auto_game_status: () => (window.__autoMock ||= { enabled: false, games: [{ exe: "cs2.exe", on: true }, { exe: "valorant.exe", on: false }] }),
     auto_game_enable: (a) => { window.__autoMock.enabled = a.on; return { autostart: true }; },
     started_in_tray: () => false,
-    fps_game_status: () => (window.__fpsMock ||= { state: "idle", exe: "", seen: false, seconds_left: 0, last: null, history: [
-      { exe: "cs2.exe", at: 1765300000, avg_fps: 212.4, low1_fps: 131.0, frames: 12744, seconds: 60, applied: 0 },
-      { exe: "cs2.exe", at: 1765390000, avg_fps: 226.9, low1_fps: 152.3, frames: 13614, seconds: 60, applied: 14 },
-      { exe: "valorant.exe", at: 1765390000, avg_fps: 318.0, low1_fps: 190.5, frames: 19080, seconds: 60, applied: 14 }] }),
-    fps_game_start: (a) => { Object.assign(window.__fpsMock, { state: "waiting", exe: a.exe, seen: true }); },
+    fps_game_status: () => (window.__fpsMock ||= { state: "idle", exe: "", context: "", seen: false, seconds_left: 0, last: null, history: [
+      { exe: "cs2.exe", at: 1765300000, avg_fps: 212.4, low1_fps: 131.0, frametime_p95_ms: 12.8, frametime_series_p95_ms: [11, 12, 14, 18, 13, 12, 11, 19, 16, 12], context: "Dust II · Bajo", series: [200, 211, 230, 186, 201, 218, 225, 192, 204, 220], frames: 12744, seconds: 60, applied: 0 },
+      { exe: "cs2.exe", at: 1765390000, avg_fps: 226.9, low1_fps: 152.3, frametime_p95_ms: 10.4, frametime_series_p95_ms: [10, 9, 12, 11, 9, 10, 12, 10, 11, 9], context: "Dust II · Bajo", series: [220, 231, 240, 207, 221, 238, 235, 212, 224, 240], frames: 13614, seconds: 60, applied: 14 },
+      { exe: "valorant.exe", at: 1765390000, avg_fps: 318.0, low1_fps: 190.5, frametime_p95_ms: 7.3, frametime_series_p95_ms: [8, 7, 9, 6, 7, 8, 7, 6, 8, 7], context: "Ascent · Competitiva · Medio", series: [310, 321, 330, 287, 301, 318, 325, 292, 304, 320], frames: 19080, seconds: 60, applied: 14 }] }),
+    fps_game_start: (a) => { Object.assign(window.__fpsMock, { state: "waiting", exe: a.exe, context: a.context || "", seen: true }); },
     fps_game_mark: () => { Object.assign(window.__fpsMock, { state: "recording", seconds_left: 60 }); },
     fps_game_cancel: () => { window.__fpsMock.state = "idle"; },
     fps_game_forget: (a) => { window.__fpsMock.history = window.__fpsMock.history.filter((r) => r.exe !== a.exe); },

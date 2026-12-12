@@ -8,7 +8,7 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 | 2 | Centro de tareas con progreso, resultado por paso y aviso de reinicio | Ver que esta trabajando y que falta | Implementado |
 | 3 | Resumen antes de optimizar con cambios, advertencias y programas afectados | Decidir con informacion antes de confirmar | Implementado |
 | 4 | Ficha por juego con ruta editable, GPU, prioridad y mediciones comparables | Resolver detecciones incorrectas y mantener cada juego | Implementado |
-| 5 | Comparador de mediciones con graficas de frametime y contexto de la prueba | Entender tirones y evitar comparar escenas diferentes | 3–5 dias |
+| 5 | Comparador de mediciones con graficas de frametime y contexto de la prueba | Entender tirones y evitar comparar escenas diferentes | Implementado |
 | 6 | Informe de soporte exportable con vista previa y control de los datos | Compartir informacion suficiente para diagnosticar un problema | 1–2 dias |
 | 7 | Accesibilidad con foco visible, dialogos navegables y contraste comprobado | Usar toda la interfaz con teclado o necesidades visuales diferentes | 2–3 dias |
 | 8 | Modo compacto y buscador global de ajustes y herramientas | Llegar rapido a una accion sin recorrer secciones | 2–3 dias |
@@ -21,4 +21,6 @@ La vista previa del perfil resume los ajustes marcados, los elementos de limpiez
 
 La ficha de cada juego permite corregir y guardar localmente la ruta del ejecutable, configurar por separado la preferencia de GPU y prioridad permanente, y consultar hasta cinco mediciones recientes de FPS para ese ejecutable. Compara el último resultado con el anterior y recuerda repetir la misma escena y calidad gráfica. Corregir una ruta no altera las preferencias del sistema ni las mediciones guardadas.
 
-La siguiente propuesta recomendada es el comparador de mediciones con gráficas de frametime y contexto de la prueba. Los tiempos son estimaciones para una persona e incluyen pruebas.
+El comparador de FPS ahora guarda el contexto escrito para cada pasada y calcula el P95 de frametime total y segundo a segundo. La vista superpone la curva por segundo de la primera y última medición, compara FPS medio, 1% bajo y P95 de frametime, y avisa si los contextos no coinciden o faltan. El historial antiguo sigue visible; sus campos nuevos aparecen como no registrados.
+
+La siguiente propuesta recomendada es el informe de soporte exportable con vista previa y control de los datos. Los tiempos son estimaciones para una persona e incluyen pruebas.

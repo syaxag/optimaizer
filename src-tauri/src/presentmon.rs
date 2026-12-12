@@ -71,6 +71,15 @@ pub struct FpsResult {
     /// Serie de FPS segundo a segundo (hasta 60 puntos) para dibujar la curva de estabilidad.
     #[serde(default)]
     pub series: Vec<u16>,
+    /// Percentil 95 del tiempo entre fotogramas, en ms.
+    #[serde(default)]
+    pub frametime_p95_ms: f64,
+    /// Percentil 95 del frametime por segundo, en ms.
+    #[serde(default)]
+    pub frametime_series_p95_ms: Vec<f32>,
+    /// Escena y calidad gráfica indicadas por la persona.
+    #[serde(default)]
+    pub context: String,
     /// Cuello de botella estimado: "cpu" | "gpu" | "cap" | "".
     #[serde(default)]
     pub bound: String,
@@ -141,6 +150,7 @@ fn time_column(header: &[&str]) -> Option<usize> {
 
 struct Capture {
     exe: String,
+    context: String,
     child: Child,
     feed: Arc<Feed>,
     reader: Option<std::thread::JoinHandle<()>>,
@@ -229,8 +239,9 @@ fn valid_exe(exe: &str) -> Result<String, String> {
 }
 
 /// Empieza a escuchar los fotogramas de `exe`. `seconds` es lo que dura la medición tras la tecla.
-pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
+pub fn start(exe: &str, context: &str, seconds: u64) -> Result<(), String> {
     let exe = valid_exe(exe)?;
+    let context: String = context.chars().filter(|c| !c.is_control()).take(120).collect();
     cancel();
     *LAST.lock().unwrap() = None;
     let (pm, lock) = extract()?;
@@ -262,6 +273,7 @@ pub fn start(exe: &str, seconds: u64) -> Result<(), String> {
     let hotkey_thread = spawn_hotkey(&mut hotkey_handle);
     *CAP.lock().unwrap_or_else(|e| e.into_inner()) = Some(Capture {
         exe,
+        context,
         child,
         feed,
         reader,
@@ -405,7 +417,7 @@ fn finish(c: Capture) {
         Phase::Recording { from_ms, .. } => from_ms,
         Phase::Waiting => 0.0,
     };
-    let (exe, secs, feed) = (c.exe.clone(), c.seconds, c.feed.clone());
+    let (exe, context, secs, feed) = (c.exe.clone(), c.context.clone(), c.seconds, c.feed.clone());
     close(c, true);
     let header = feed.header.lock().unwrap().clone();
     let rows = std::mem::take(&mut *feed.rows.lock().unwrap());
@@ -419,6 +431,7 @@ fn finish(c: Capture) {
     }
     .map(|mut r| {
             r.applied = crate::tweaks::applied_ids().len();
+            r.context = context;
             r
         });
     if let Ok(r) = &r {
@@ -461,7 +474,7 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
             groups.entry((get(pid).to_string(), get(sc).to_string())).or_default().push((at, ms, cb, cw, sy));
         }
     }
-    let frames = groups.into_values().max_by_key(|v| v.len()).unwrap_or_default();
+    let mut frames = groups.into_values().max_by_key(|v| v.len()).unwrap_or_default();
     if frames.len() < 60 {
         return Err(tr!(
             "Solo se vieron {} fotogramas de {exe} en la medición. ¿Estaba el juego abierto y en partida?",
@@ -469,11 +482,13 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
             frames.len()
         ));
     }
+    frames.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let total: f64 = frames.iter().map(|f| f.1).sum();
     let mut ms: Vec<f64> = frames.iter().map(|f| f.1).collect();
     ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     // Percentil 99: con 100 fotogramas, el más lento.
     let p99 = ms[((ms.len() as f64 * 0.99) as usize).min(ms.len() - 1)];
+    let p95 = ms[((ms.len() as f64 * 0.95).ceil() as usize).saturating_sub(1).min(ms.len() - 1)];
 
     // Curva segundo a segundo (hasta 60 tramos).
     let t_min = frames.first().map(|f| f.0).unwrap_or(0.0);
@@ -483,10 +498,12 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
     let step = span / buckets_n as f64;
     let mut b_cnt = vec![0usize; buckets_n];
     let mut b_ms = vec![0.0f64; buckets_n];
+    let mut b_frames = vec![Vec::<f64>::new(); buckets_n];
     for &(at_t, frame_ms, _, _, _) in &frames {
         let idx = (((at_t - t_min) / step) as usize).min(buckets_n - 1);
         b_cnt[idx] += 1;
         b_ms[idx] += frame_ms;
+        b_frames[idx].push(frame_ms);
     }
     let series: Vec<u16> = b_cnt
         .into_iter()
@@ -494,6 +511,12 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
         .filter(|(c, m)| *c > 0 && *m > 0.0)
         .map(|(c, m)| (1000.0 * c as f64 / m).round().clamp(1.0, 9999.0) as u16)
         .collect();
+    let frametime_series_p95_ms: Vec<f32> = b_frames.into_iter().filter_map(|mut bucket| {
+        if bucket.is_empty() { return None; }
+        bucket.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let index = ((bucket.len() as f64 * 0.95).ceil() as usize).saturating_sub(1).min(bucket.len() - 1);
+        Some((bucket[index] * 10.0).round() as f32 / 10.0)
+    }).collect();
 
     // Diagnóstico orientativo de cuello de botella con MsCPUBusy / MsCPUWait / SyncInterval.
     let sum_cb: f64 = frames.iter().map(|f| f.2).sum();
@@ -522,6 +545,9 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
         seconds: (total / 100.0).round() / 10.0,
         applied: 0,
         series,
+        frametime_p95_ms: (p95 * 10.0).round() / 10.0,
+        frametime_series_p95_ms,
+        context: String::new(),
         bound,
     })
 }
@@ -537,20 +563,20 @@ pub fn cancel() {
 pub fn status() -> Value {
     let g = CAP.lock().unwrap();
     let last = LAST.lock().unwrap().clone();
-    let (state, exe, seen, left) = match g.as_ref() {
-        None => ("idle", String::new(), false, 0),
+    let (state, exe, context, seen, left) = match g.as_ref() {
+        None => ("idle", String::new(), String::new(), false, 0),
         Some(c) => {
             let seen = c.feed.seen.load(Ordering::SeqCst);
             match c.phase {
-                Phase::Waiting => ("waiting", c.exe.clone(), seen, 0),
+                Phase::Waiting => ("waiting", c.exe.clone(), c.context.clone(), seen, 0),
                 Phase::Recording { since, .. } => {
-                    ("recording", c.exe.clone(), seen, c.seconds.saturating_sub(since.elapsed().as_secs()))
+                    ("recording", c.exe.clone(), c.context.clone(), seen, c.seconds.saturating_sub(since.elapsed().as_secs()))
                 }
             }
         }
     };
     serde_json::json!({
-        "state": state, "exe": exe, "seen": seen, "seconds_left": left,
+        "state": state, "exe": exe, "context": context, "seen": seen, "seconds_left": left,
         "last": match last { Some(Ok(r)) => serde_json::json!({ "ok": r }), Some(Err(e)) => serde_json::json!({ "error": e }), None => Value::Null },
         "history": history(),
     })
