@@ -9,7 +9,8 @@ El objetivo es que una persona pueda decidir qué cambiar, medir el resultado en
 - La fase 0 está publicada como 1.0.2. El PR #3 pasó CI y las pruebas aisladas en Windows 2022 y 2025. Se generaron instalador, portable y actualización firmada.
 - El candidato 1.1 implementa explicaciones, inventario de 71 ajustes en AJUSTES-ALCANCE.md, recuperación por operación, referencias fijas, perfiles de juego y diagnósticos de tareas. Se revisa en el PR #4.
 - Las pruebas locales de lógica, traducciones, interfaz y Clippy pasan. La matriz incluye ocho tamaños y los recorridos de guardado/edición de perfiles y diagnóstico sin títulos privados.
-- Está pendiente el cierre de la validación del candidato, incluida la recuperación por operación en Windows aislado y la actualización desde 1.0.2. La fase 6 y la publicación de 1.1 continúan abiertas.
+- La versión 1.1.0 se publicó en GitHub y se instaló correctamente en el equipo. El PR #4 pasó CI y recuperación/paquetes en Windows 2022 y 2025, incluida la actualización desde 1.0.2.
+- La comprobación adicional de GPU detectó una carrera en la consulta del resultado y capturas parciales. El candidato 1.1.1 corrige la finalización y la validación de datos. Pasaron 29 pruebas Rust, Clippy, Node, idiomas, matriz visual y la captura real de GPU de 20 segundos. La validación del parche y su publicación continúan en curso.
 - La recuperación de una operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Los pasos cuyo resultado quedó sin registrar tras una interrupción requieren revisión individual en Respaldo.
 - WinGet conserva la dependencia del CLA personal y de la revisión de Microsoft. La publicación de GitHub ya está disponible.
 

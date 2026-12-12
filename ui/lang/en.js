@@ -1206,6 +1206,7 @@ Object.assign(I18N.en, {
   "Con avisos": "With warnings",
   "Hecho": "Done",
   "Omitido": "Skipped",
+  "Procesando los fotogramas y cerrando la captura…": "Processing frames and closing the capture…",
   "Restaura los ajustes con los valores originales guardados y revisa el resultado de cada paso. Los archivos eliminados por la limpieza no se recuperan aquí.": "Restore tweaks using the saved original values and review the result of each step. Files deleted by cleanup cannot be recovered here.",
   "El valor cambió después de aplicar. Se omitió para conservar ese cambio.": "The value changed after applying. It was skipped to preserve that change.",
   "Ajustes omitidos por compatibilidad o por su efecto en este equipo": "Tweaks skipped due to compatibility or their effect on this PC",

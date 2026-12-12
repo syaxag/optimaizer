@@ -1,6 +1,13 @@
 # Historial de cambios
 
-## 1.1.0 · Candidato
+## 1.1.1 · Candidato
+
+- PresentMon solo indica que está listo cuando recibe un fotograma con un instante válido.
+- La interfaz conserva el estado de procesamiento hasta publicar el resultado de la captura y evita iniciar otra durante el cierre.
+- Las capturas con menos del 80 % del intervalo previsto en datos de fotogramas se rechazan como incompletas.
+- La prueba de GPU espera a que termine la publicación del resultado antes de comprobarlo.
+
+## 1.1.0 · 12 de diciembre de 2026
 
 - Los ajustes explican su alcance y recuperación. El impacto se presenta como estimado y la limpieza advierte que elimina archivos.
 - Cada aplicación de perfil guarda una operación local con sus valores previos. Respaldo permite deshacer sus ajustes globales sin sobrescribir cambios externos. Los pasos interrumpidos quedan para revisión individual.

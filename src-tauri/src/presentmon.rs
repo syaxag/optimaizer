@@ -129,13 +129,13 @@ fn read_feed(out: impl std::io::Read, feed: Arc<Feed>) {
         if line.is_empty() {
             continue;
         }
-        feed.seen.store(true, Ordering::SeqCst);
+        let timestamp = tc.and_then(|i| line.split(',').nth(i)).and_then(|v| v.trim().parse::<f64>().ok());
+        if timestamp.is_some_and(|value| value.is_finite() && value > 0.0) {
+            feed.seen.store(true, Ordering::SeqCst);
+        }
         let from = f64::from_bits(feed.from_bits.load(Ordering::SeqCst));
-        if from > 0.0 {
-            let t = tc.and_then(|i| line.split(',').nth(i)).and_then(|v| v.trim().parse::<f64>().ok());
-            if t.map(|t| t >= from).unwrap_or(false) {
-                feed.rows.lock().unwrap().push(line);
-            }
+        if from > 0.0 && timestamp.map(|t| t >= from).unwrap_or(false) {
+            feed.rows.lock().unwrap().push(line);
         }
     }
 }
@@ -168,6 +168,7 @@ struct Capture {
 static CAP: Mutex<Option<Capture>> = Mutex::new(None);
 /// Resultado o error de la última medición, para que la interfaz lo recoja.
 static LAST: Mutex<Option<Result<FpsResult, String>>> = Mutex::new(None);
+static FINALIZING: AtomicBool = AtomicBool::new(false);
 
 fn dir() -> PathBuf {
     crate::tweaks::data_dir().join("presentmon")
@@ -240,6 +241,9 @@ fn valid_exe(exe: &str) -> Result<String, String> {
 
 /// Empieza a escuchar los fotogramas de `exe`. `seconds` es lo que dura la medición tras la tecla.
 pub fn start(exe: &str, context: &str, seconds: u64) -> Result<(), String> {
+    if FINALIZING.load(Ordering::SeqCst) {
+        return Err(tr!("Espera a que termine de procesarse la captura anterior.", "Wait for the previous capture to finish processing.").into());
+    }
     let exe = valid_exe(exe)?;
     let context: String = context.chars().filter(|c| !c.is_control()).take(120).collect();
     cancel();
@@ -347,20 +351,25 @@ fn supervise() {
                 )
                 .into()
             };
+            FINALIZING.store(true, Ordering::SeqCst);
             let c = g.take().unwrap();
             drop(g);
             close(c, false);
             *LAST.lock().unwrap() = Some(Err(msg));
+            FINALIZING.store(false, Ordering::SeqCst);
             return;
         }
         match c.phase {
             Phase::Recording { since, .. } if since.elapsed() >= Duration::from_secs(c.seconds) => {
+                FINALIZING.store(true, Ordering::SeqCst);
                 let c = g.take().unwrap();
                 drop(g);
                 finish(c);
+                FINALIZING.store(false, Ordering::SeqCst);
                 return;
             }
             Phase::Waiting if c.started.elapsed() > MAX_WAIT => {
+                FINALIZING.store(true, Ordering::SeqCst);
                 let c = g.take().unwrap();
                 drop(g);
                 close(c, false);
@@ -370,6 +379,7 @@ fn supervise() {
                     "The measurement was canceled: 30 minutes passed without pressing Ctrl+Shift+F10."
                 )
                 .into()));
+                FINALIZING.store(false, Ordering::SeqCst);
                 return;
             }
             _ => {}
@@ -427,7 +437,7 @@ fn finish(c: Capture) {
             "PresentMon didn't see any frames from {exe}. Was the game open?"
         ))
     } else {
-        analyze(&format!("{header}\n{}", rows.join("\n")), &exe, from, from + secs as f64 * 1000.0)
+        analyze(&format!("{header}\n{}", rows.join("\n")), &exe, from, from + secs as f64 * 1000.0).and_then(|result| validate_coverage(result, secs))
     }
     .map(|mut r| {
             r.applied = crate::tweaks::applied_ids().len();
@@ -438,6 +448,12 @@ fn finish(c: Capture) {
         save(r.clone());
     }
     *LAST.lock().unwrap() = Some(r);
+}
+
+fn validate_coverage(result: FpsResult, seconds: u64) -> Result<FpsResult, String> {
+    if result.seconds < seconds as f64 * 0.8 {
+        Err(tr!("La captura quedó incompleta. Repite la medición con el juego dibujando durante todo el intervalo.", "The capture was incomplete. Repeat the measurement while the game is rendering throughout the interval.").into())
+    } else { Ok(result) }
 }
 
 /// Calcula los FPS de la medición a partir del CSV de PresentMon. Toma la cadena de dibujo (swap chain)
@@ -473,6 +489,16 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
         if at >= from_ms && at < to_ms && ms > 0.0 && ms < 5000.0 {
             groups.entry((get(pid).to_string(), get(sc).to_string())).or_default().push((at, ms, cb, cw, sy));
         }
+    }
+    #[cfg(test)]
+    if std::env::var("OPTIMAIZER_PRUEBA_FPS").as_deref() == Ok("este-pc") {
+        let mut stats: Vec<_> = groups.values().map(|rows| {
+            let first = rows.iter().map(|r| r.0).fold(f64::INFINITY, f64::min);
+            let last = rows.iter().map(|r| r.0).fold(f64::NEG_INFINITY, f64::max);
+            (rows.len(), (last - first) / 1000.0, rows.iter().map(|r| r.1).sum::<f64>() / 1000.0)
+        }).collect();
+        stats.sort_by_key(|row| std::cmp::Reverse(row.0));
+        eprintln!("Capture window {:.1}s, groups {}: {:?}", (to_ms - from_ms) / 1000.0, stats.len(), stats.iter().take(10).collect::<Vec<_>>());
     }
     let mut frames = groups.into_values().max_by_key(|v| v.len()).unwrap_or_default();
     if frames.len() < 60 {
@@ -564,6 +590,7 @@ pub fn status() -> Value {
     let g = CAP.lock().unwrap();
     let last = LAST.lock().unwrap().clone();
     let (state, exe, context, seen, left) = match g.as_ref() {
+        None if FINALIZING.load(Ordering::SeqCst) => ("processing", String::new(), String::new(), false, 0),
         None => ("idle", String::new(), String::new(), false, 0),
         Some(c) => {
             let seen = c.feed.seen.load(Ordering::SeqCst);
@@ -678,6 +705,10 @@ if(t-t0>=1000){document.title='FPS '+(n*1000/(t-t0)).toFixed(1);n=0;t0=t;}reques
                     propios.push(v);
                 }
             }
+        }
+        let finalized = Instant::now();
+        while LAST.lock().unwrap().is_none() && finalized.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(100));
         }
         let r = match LAST.lock().unwrap().clone() {
             Some(Ok(r)) => r,
@@ -908,6 +939,18 @@ mod tests {
         let nada = Arc::new(Feed::default());
         read_feed("Started recording.\n".as_bytes(), nada.clone());
         assert!(!nada.seen.load(Ordering::SeqCst), "sin cabecera ni fotogramas no hay nada visto");
+        let messages = Arc::new(Feed::default());
+        read_feed("Application,CPUStartQPCTimeInMs,MsBetweenPresents\nWaiting for process\nmsedge.exe,NA,NA\n".as_bytes(), messages.clone());
+        assert!(!messages.seen.load(Ordering::SeqCst), "status messages must not make a capture ready");
+    }
+
+    #[test]
+    fn incomplete_capture_is_not_accepted_as_a_full_measurement() {
+        let rows: Vec<_> = (0..200).map(|i| ("juego.exe", 7, "0xA", i as f64 * 10.0, 10.0)).collect();
+        let partial = analyze(&csv(&rows), "juego.exe", 0.0, 20_000.0).unwrap();
+        assert!(validate_coverage(partial, 20).is_err(), "two seconds of frames cannot represent a twenty-second capture");
+        let complete = analyze(&csv(&rows), "juego.exe", 0.0, 2000.0).unwrap();
+        assert!(validate_coverage(complete, 2).is_ok());
     }
 
     #[test]
