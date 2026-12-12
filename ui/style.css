@@ -194,6 +194,10 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .view-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin-bottom: 18px; }
 .view-head > :first-child { flex: 1 1 auto; min-width: 0; }
 .view-head > :not(:first-child) { flex-shrink: 0; }
+.view-head.backup-head { flex-direction: column; align-items: stretch; }
+.backup-head .lead { overflow-wrap: anywhere; }
+.view-head.backup-head > .backup-actions { flex-wrap: wrap; margin-left: 0; min-width: 0; }
+.backup-actions .btn { max-width: 100%; white-space: normal; }
 @media (max-width: 1100px) { .view-head { flex-wrap: wrap; } .view-head > :not(:first-child) { margin-left: auto; } }
 h1 { font: 700 30px/1.05 var(--display); letter-spacing: .5px; text-transform: uppercase; margin: 0 0 8px; }
 h1 em { font-style: normal; color: var(--acc); }

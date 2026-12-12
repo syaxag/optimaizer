@@ -1,5 +1,8 @@
 # Instala el release anterior, actualiza sobre él y también prueba una instalación limpia.
 # Se limita a GitHub-hosted Windows desechable; nunca ejecutarlo en el PC de uso diario.
+param(
+    [ValidateSet('1.0.0', '1.0.1')][string]$PreviousVersion = '1.0.1'
+)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:OPTIMAIZER_PRUEBA_AJUSTES -ne 'maquina-desechable') {
     throw 'Esta prueba requiere el Windows desechable de GitHub Actions.'
@@ -28,12 +31,15 @@ $legacyFile = Join-Path $dataRoot 'Optimaizer\backup.json'
 $packageLocalAppData = $env:LOCALAPPDATA
 $packageApp = $null
 $currentVersion = (Get-Content -LiteralPath (Join-Path $packageRoot 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
-if ([version]$currentVersion -le [version]'1.0.0') { throw "The package test must exercise an update newer than the public baseline (got $currentVersion)." }
+if ([version]$currentVersion -le [version]$PreviousVersion) { throw "The target ($currentVersion) must be newer than $PreviousVersion." }
 $currentSetup = Join-Path $packageRoot "src-tauri\target\release\bundle\nsis\Optimaizer_${currentVersion}_x64-setup.exe"
 $portable = Join-Path $packageRoot 'src-tauri\target\release\optimaizer.exe'
-$previousSetup = Join-Path $packageTestRoot 'Optimaizer-Setup-1.0.0.exe'
-$previousUrl = 'https://github.com/syaxag/optimaizer/releases/download/v1.0.0/Optimaizer-Setup.exe'
-$previousHash = '9F46571842710E7EBA9958B8E82D705B8482FCE2F5E1A5F024C89964EEB6BDCA'
+$previousSetup = Join-Path $packageTestRoot "Optimaizer-Setup-$PreviousVersion.exe"
+$previousUrl = "https://github.com/syaxag/optimaizer/releases/download/v$PreviousVersion/Optimaizer-Setup.exe"
+$previousHash = @{
+    '1.0.0' = '9F46571842710E7EBA9958B8E82D705B8482FCE2F5E1A5F024C89964EEB6BDCA'
+    '1.0.1' = '21AA5243D115B088A99D850214626AC618A7C5D757D3EE4A9B796BE2FFD08F47'
+}[$PreviousVersion]
 $legacyBackup = '{"show_ext":{"applied_at":1,"prev":[{"t":"reg","existed":true,"vtype":4,"hex":"01000000","key_from":null}]}}'
 
 function Test-ApplicationProcess([string]$Executable) {
@@ -84,18 +90,18 @@ try {
     Test-ApplicationProcess $portable
     Assert-BackupUnchanged 'El arranque portable'
 
-    Write-Host 'Descargando y verificando el instalador público anterior (v1.0.0).' -ForegroundColor Cyan
+    Write-Host "Descargando y verificando el instalador público anterior (v$PreviousVersion)." -ForegroundColor Cyan
     Invoke-WebRequest -Uri $previousUrl -OutFile $previousSetup
     $downloadHash = Get-Sha256 $previousSetup
     if ($downloadHash -ne $previousHash) { throw "El instalador anterior no coincide con la huella publicada ($downloadHash)." }
 
     $oldExe = Install-Package $previousSetup $upgradeInstallRoot
-    Assert-ProductVersion $oldExe '1.0.0' 'La instalación anterior'
+    Assert-ProductVersion $oldExe $PreviousVersion 'La instalación anterior'
     Test-ApplicationProcess $oldExe
     Assert-BackupUnchanged 'La instalación anterior'
 
-    if (-not (Test-Path -LiteralPath $currentSetup)) { throw 'Falta el instalador v1.0.1 recién compilado.' }
-    Write-Host "Actualizando v1.0.0 a v$currentVersion sobre la misma instalación." -ForegroundColor Cyan
+    if (-not (Test-Path -LiteralPath $currentSetup)) { throw "Falta el instalador v$currentVersion recién compilado." }
+    Write-Host "Actualizando v$PreviousVersion a v$currentVersion sobre la misma instalación." -ForegroundColor Cyan
     $upgradedExe = Install-Package $currentSetup $upgradeInstallRoot
     Assert-ProductVersion $upgradedExe $currentVersion 'La actualización'
     Test-ApplicationProcess $upgradedExe
@@ -122,7 +128,7 @@ try {
     if (Get-ScheduledTask -TaskPath '\Optimaizer\' -TaskName 'Inicio con Windows' -ErrorAction SilentlyContinue) { throw 'Quedó la tarea de Modo Partida.' }
     if (Get-ScheduledTask -TaskName 'Optimaizer - medir el despues' -ErrorAction SilentlyContinue) { throw 'Quedó la tarea de medición.' }
     Assert-BackupUnchanged 'La desinstalación'
-    Write-Host 'Correcto: portable, instalación limpia, actualización sobre v1.0.0, datos y tareas al desinstalar.' -ForegroundColor Green
+    Write-Host "Correcto: portable, instalación limpia, actualización sobre v$PreviousVersion, datos y tareas al desinstalar." -ForegroundColor Green
 } finally {
     if ($packageApp -and -not $packageApp.HasExited) {
         Stop-Process -Id $packageApp.Id -Force
