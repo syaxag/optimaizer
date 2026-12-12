@@ -363,9 +363,11 @@ struct BackupEntry {
 }
 
 pub fn data_dir() -> PathBuf {
-    // Las pruebas usan su propia carpeta: nunca tocan los valores originales guardados del usuario.
+    // Las pruebas usan su carpeta aislada salvo ensayos manuales que apuntan explícitamente a los datos reales.
     #[cfg(test)]
-    let dir = std::env::temp_dir().join("optimaizer-pruebas");
+    let dir = std::env::var_os("OPTIMAIZER_TEST_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("optimaizer-pruebas"));
     #[cfg(not(test))]
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
     #[cfg(not(test))]

@@ -15,6 +15,7 @@ Revisión del 12 de diciembre de 2026 sobre la rama `codex/estabilidad-recuperac
 | Paquetes de la última revisión | Aprobados en c73d693. [Ejecución aislada](https://github.com/syaxag/optimaizer/actions/runs/48943772953) con compilación, 34 recorridos de vistas, arranque, instalación, respaldo anterior y desinstalación |
 | Captura de FPS en una GPU real | Aprobada en el equipo de desarrollo con elevación autorizada. PresentMon y el contador independiente de la escena mostraron 180,0 FPS, con diferencia mostrada de 0,0 % |
 | Ajustes reales de red | Aprobados en Ethernet Realtek con elevación. Los dos ajustes se aplicaron y revirtieron; el test verificó que cada valor volvió exactamente al original y que la conexión regresó a 1 Gbps |
+| Recuperación tras reinicio real | Aprobada en este equipo. Modo Partida dejó su diario, Windows se reinició, el portable lo abrió y recuperó Equilibrado; después se restituyó el plan Optimaizer que estaba activo antes del ensayo |
 
 ## Qué se comprobó en los paquetes
 
@@ -55,8 +56,8 @@ El ensayo duró 41,46 segundos contando su preparación y limpieza. Se cerró el
 ## Límites que permanecen
 
 - `nic_power_off` y `nic_irq_mod_off` se omiten en GitHub Actions porque reinician la interfaz que mantiene conectado al runner. Ambos se probaron por separado en el equipo de desarrollo con elevación y reversión comprobada.
-- El cierre forzado se prueba matando un proceso. No se ha reiniciado físicamente el sistema operativo durante una operación ni provocado un corte eléctrico.
+- El cierre forzado se prueba matando un proceso. En una comprobación separada, se reinició Windows con el diario real de Modo Partida pendiente y se verificó su recuperación al arrancar Optimaizer. No se simuló una pérdida eléctrica.
 - GitHub usa una GPU virtual. La captura sobre una GPU real se comprobó por separado en el equipo de desarrollo, con elevación autorizada.
 - Los paquetes de prueba conservan la versión 1.0.0 y se generan con la configuración CI. No se publicaron como una nueva versión ni se generó una actualización firmada.
 
-La validación automática, la captura real de FPS y los dos ajustes de red quedaron aprobados. Sigue pendiente reiniciar Windows durante una operación real. El cierre forzado de un proceso no equivale a un reinicio del sistema operativo.
+La validación automática, la captura real de FPS, los dos ajustes de red y la recuperación tras reiniciar Windows quedaron aprobados. No se simuló una pérdida eléctrica durante una operación.
