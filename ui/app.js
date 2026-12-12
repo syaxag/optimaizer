@@ -140,10 +140,16 @@ function taskStepStart(id, label) {
   persistTasks();
   return task.steps.length - 1;
 }
-function taskStepFinish(id, index, status = "done", reboot = false) {
+function taskStepFinish(id, index, status = "done", reboot = false, error = "") {
   const task = taskStore.items.find((x) => x.id === id), step = task?.steps[index];
   if (!step) return;
   step.status = status;
+  if (status === "error") {
+    const message = String(error);
+    step.code = /EXTERNAL_CHANGE/.test(message) ? "EXTERNAL_CHANGE"
+      : /access.*denied|acceso.*denegado|permission|0x80070005/i.test(message) ? "ACCESS_DENIED"
+      : /backup|respaldo|copia de seguridad/i.test(message) ? "BACKUP_ERROR" : "UNKNOWN";
+  }
   step.finishedAt = Date.now();
   task.rebootPending ||= reboot;
   task.updatedAt = Date.now();
@@ -186,9 +192,22 @@ function renderTaskCenter() {
       <div class="task-progress" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></div>
       <div class="task-progress-label">${T("{done} de {total} pasos", { done: finished, total: task.total })}${task.status === "running" ? ` · ${T("En curso")}` : ""}</div>
       ${steps ? `<ol class="task-steps">${steps}</ol>` : ""}
+      ${["error", "partial", "interrupted"].includes(task.status) ? `<button class="btn sm" data-task-diagnostic="${esc(task.id)}">${T("Preparar diagnóstico")}</button>` : ""}
       ${task.rebootPending ? `<div class="task-reboot"><span>${T("Reinicio pendiente")}</span><button class="btn sm" data-task-reboot="${esc(task.id)}">${T("Ya reinicié")}</button></div>` : ""}
     </article>`;
   }).join("");
+  $$("[data-task-diagnostic]", box).forEach((button) => button.addEventListener("click", async () => {
+    const task = taskStore.items.find((item) => item.id === button.dataset.taskDiagnostic);
+    if (!task) return;
+    await go("respaldo");
+    // Only allow-listed status codes enter the report. Titles and step labels may contain paths.
+    supportDiagnostic = {
+      status: ["error", "partial", "interrupted"].includes(task.status) ? task.status : "unknown",
+      reboot: !!task.rebootPending,
+      steps: task.steps.map((step, index) => ({ index: index + 1, status: ["done", "warning", "error", "interrupted", "skipped"].includes(step.status) ? step.status : "unknown", code: ["EXTERNAL_CHANGE", "ACCESS_DENIED", "BACKUP_ERROR"].includes(step.code) ? step.code : "UNKNOWN" })),
+    };
+    await prepareSupportReport(supportDiagnostic);
+  }));
   $$("[data-task-reboot]", box).forEach((button) => button.addEventListener("click", () => {
     const task = taskStore.items.find((x) => x.id === button.dataset.taskReboot);
     if (task) { task.rebootPending = false; task.updatedAt = Date.now(); persistTasks(); }
@@ -478,8 +497,11 @@ const RISK = { bajo: ["safe", T("Seguro")], medio: ["care", T("Con cuidado")], a
 const LEVEL = [T("Manual"), T("Estándar"), T("Moderado"), T("Extremo")];
 
 function impactMeter(t) {
-  const [n, label] = IMPACT[t.evidence] || [0, "—"];
-  return `<div class="impact"><span class="lbl">${T("Impacto FPS")}</span><div class="bars">${[1, 2, 3].map((i) => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div><span class="txt">${label}</span></div>`;
+  const [n, label] = IMPACT[t.evidence] || [0, T("Impacto sin medir")];
+  return `<div class="impact"><span class="lbl">${T("Impacto estimado")}</span><div class="bars">${[1, 2, 3].map((i) => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div><span class="txt">${label}</span><span class="muted small">${T("Comprueba el resultado en Mediciones.")}</span></div>`;
+}
+function tweakDetails(t) {
+  return `<details class="tweak-details"><summary>${T("Alcance y recuperación")}</summary><p>${T("Afecta a Windows y puede influir en otros juegos y aplicaciones.")}</p><p>${t.reboot ? T("Necesita reiniciar Windows para completar el cambio.") : t.restart_explorer ? T("Puede reiniciar el Explorador de Windows.") : T("No se prevé reiniciar Windows.")}</p><p>${T("El valor original se guarda antes de aplicar. Puedes intentar recuperarlo desde Respaldo y revisar allí el resultado.")}</p>${t.warning ? `<p class="warning">${esc(t.warning)}</p>` : ""}</details>`;
 }
 /** «En tu PC»: veredicto y motivo del ajuste para este equipo (reglas en fit.js). */
 const fit = (t) => tweakFit(t, state.sys);
@@ -519,7 +541,7 @@ function profileTweaks(lvl) {
 }
 /** Ajustes del perfil que se quedan fuera porque en este PC rompen algo que usas. */
 function profileSkipped(lvl) {
-  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && !tweakSupported(t) && fit(t).v === "bad");
+  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && (tweakSupported(t) || fit(t).v === "bad"));
 }
 /** Por qué un perfil es (o no es) el indicado para este PC, en una o dos frases. */
 function profileWhy(p) {
@@ -571,14 +593,15 @@ function selectProfile(lvl, keep = false) {
         ${t.confirm ? `<div class="warning">${T("No se marca solo: márcalo tú si aceptas el riesgo.")}</div>` : ""}
         ${fitLine(t)}
         <div class="meta">${badges(t)}</div>
+        ${tweakDetails(t)}
       </div>
       ${impactMeter(t)}
     </label>`;
   }).join("");
   const skipped = profileSkipped(lvl);
   if (skipped.length)
-    $("#pp-list").insertAdjacentHTML("beforeend", `<p class="muted small">${T(skipped.length > 1 ? "Se omiten porque en tu PC no te convienen (puedes activarlos a mano en Ajustes):" : "Se omite porque en tu PC no te conviene (puedes activarlo a mano en Ajustes):")}</p>` +
-      skipped.map((t) => `<div class="tw"><span></span><div><div class="name">${esc(t.name)}</div>${fitLine(t)}</div></div>`).join(""));
+    $("#pp-list").insertAdjacentHTML("beforeend", `<p class="muted small">${T("Ajustes omitidos por compatibilidad o por su efecto en este equipo")}</p>` +
+      skipped.map((t) => `<div class="tw"><span></span><div><div class="name">${esc(t.name)}</div>${tweakSupported(t) ? `<p class="muted">${esc(tweakSupported(t))}</p>` : fitLine(t)}</div></div>`).join(""));
   $("#pp-clean").innerHTML = cleanTargetsFor(lvl).map((c) => `<span class="chip">${icon("broom")} ${esc(c.name)}</span>`).join("") || '<span class="muted">—</span>';
   $$("#pp-list .pp-item").forEach((input) => input.addEventListener("change", () => renderProfileSummary(lvl)));
   renderProfileSummary(lvl);
@@ -602,6 +625,7 @@ function renderProfileSummary(lvl) {
   const cleanIds = new Set(cleanTargets.map((c) => c.id));
   const openApps = [...new Set(state.scan.filter((c) => cleanIds.has(c.id)).flatMap((c) => c.running || []))];
   const noteItems = warnings.map((t) => `<li><b>${esc(t.name)}:</b> ${esc(t.warning || T("Este ajuste requiere confirmación manual."))}</li>`);
+  if (cleanTargets.length) noteItems.push(`<li>${T("La limpieza elimina archivos. Los archivos eliminados no se recuperan al deshacer los ajustes.")}</li>`);
   if (reboots.length) noteItems.push(`<li>${T("{n} ajustes marcados pedirán reiniciar Windows.", { n: reboots.length })}</li>`);
   if (explorer.length) noteItems.push(`<li>${T("{n} ajustes pueden reiniciar el Explorador de Windows.", { n: explorer.length })}</li>`);
   if (!noteItems.length) noteItems.push(`<li>${T("No hay advertencias ni reinicios previstos para los ajustes marcados.")}</li>`);
@@ -706,6 +730,7 @@ $("#pp-apply").addEventListener("click", async () => {
       try { log("[ OK ] " + esc(await invoke("create_restore_point")), "ok"); taskStepFinish(taskId, step, "done"); }
       catch (e) { log("[FAIL] " + T("Punto de restauración: {e} (continuamos: igualmente guardamos tus valores originales)", { e: esc(e) }), "err"); taskStepFinish(taskId, step, "warning"); }
     }
+    const operation = await invoke("profile_operation_begin", { name: profileName });
     for (const id of ids) {
       const t = state.catalog.tweaks.find((x) => x.id === id);
       const step = taskStepStart(taskId, t?.name || id);
@@ -713,10 +738,10 @@ $("#pp-apply").addEventListener("click", async () => {
       row?.classList.add("doing");
       if (row && motionOK()) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
       let r;
-      try { r = await invoke("apply_tweak", { id }); }
+      try { r = await invoke("apply_tweak", { id, operation, confirmed: risky.some((t) => t.id === id) }); }
       catch (e) { taskStepFinish(taskId, step, "error"); throw e; }
       row?.classList.replace("doing", r.ok ? "applied" : "failed");
-      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot), r.message);
       if (r.ok) { done.push(t); log(`[ OK ] ${esc(t.name)}`, "ok"); } else { fails++; failed.push(t); log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
       reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
     }
@@ -807,6 +832,7 @@ function renderTweaks() {
         ${unsupported ? `<div class="warning">${esc(unsupported)}</div>` : fitLine(t)}
         ${t.warning ? `<div class="warning">${warnIcon}${esc(t.warning)}</div>` : ""}
         <div class="meta">${badges(t)}${(t.sources || []).map((s, i) => `<button class="btn link" data-url="${esc(s)}">${T("fuente {n}", { n: i + 1 })}</button>`).join("")}</div>
+        ${tweakDetails(t)}
       </div>
       ${impactMeter(t)}
     </div>`;
@@ -1439,6 +1465,8 @@ async function loadInstalledGames() {
     const card = box.querySelector(`[data-game-card="${CSS.escape(b.dataset.gameSheet)}"]`);
     card?.classList.toggle("hidden");
     b.textContent = card?.classList.contains("hidden") ? T("Ficha") : T("Cerrar ficha");
+    const game = games.find((g) => gamePathKey(g) === b.dataset.gameSheet);
+    if (card && game && !card.querySelector(".saved-game-profiles")) renderSavedGameProfiles(card, game);
   }));
   $$('[data-game-path-save]', box).forEach((b) => b.addEventListener("click", () => {
     const path = (b.closest(".game-sheet")?.querySelector("[data-game-path]")?.value.trim() || "").replace(/\//g, "\\");
@@ -2223,6 +2251,7 @@ function renderReady() {
 
 // ───────────────────────── respaldo ─────────────────────────
 async function loadApplied() {
+  await loadProfileOperations();
   let ids;
   try { ids = await invoke("applied_tweaks"); }
   catch (e) { $("#applied-list").innerHTML = `<div class="card muted">${esc(String(e))}</div>`; return; }
@@ -2247,6 +2276,44 @@ async function loadApplied() {
     renderScore();
   }));
   await loadTweakHistory(ids);
+}
+async function loadProfileOperations() {
+  let box = $("#profile-operations");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "profile-operations";
+    box.className = "stack";
+    $("#applied-list").before(box);
+  }
+  try {
+    const operations = await invoke("profile_operations");
+    box.innerHTML = operations.map((op) => {
+      const pending = op.steps.filter((step) => !step.restored);
+      if (!pending.length) return "";
+      return `<article class="card"><h2>${esc(op.name)}</h2><p class="muted small">${esc(new Date(op.at * 1000).toLocaleString())}</p><ul>${op.steps.map((step) => `<li>${esc(state.catalog.tweaks.find((t) => t.id === step.id)?.name || step.id)} · ${step.restored ? T("Restaurado") : step.interrupted ? T("Requiere revisión individual") : T("Pendiente de restaurar")}</li>`).join("")}</ul><button class="btn" data-undo-operation="${esc(op.id)}">${T("Deshacer esta optimización")}</button></article>`;
+    }).join("");
+    box.querySelectorAll("[data-undo-operation]").forEach((button) => button.addEventListener("click", async () => {
+      if (state.busy || !(await ask(T("Deshacer esta optimización"), T("Se restaurarán los valores previos de esta operación. Se omitirán los conflictos y los pasos interrumpidos. Los archivos eliminados no se recuperan."), T("Restaurar"), true))) return;
+      state.busy = true;
+      button.disabled = true;
+      const task = taskBegin(T("Deshacer esta optimización"), operations.find((op) => op.id === button.dataset.undoOperation)?.steps.filter((step) => !step.restored).length || 1);
+      try {
+        const results = await invoke("profile_operation_undo", { operation: button.dataset.undoOperation });
+        results.forEach((r) => {
+          const step = taskStepStart(task, state.catalog.tweaks.find((t) => t.id === r.id)?.name || r.id);
+          taskStepFinish(task, step, r.ok ? "done" : "error", r.ok && r.reboot);
+        });
+        taskFinish(task, results.some((r) => !r.ok) ? "partial" : "done", results.some((r) => r.ok && r.reboot));
+        if (results.some((r) => r.ok && r.restart_explorer)) await invoke("restart_explorer");
+        const failed = results.filter((r) => !r.ok);
+        if (failed.length) await ask(T("Requiere revisión individual"), failed.map((r) => r.id + " · " + (r.message === "EXTERNAL_CHANGE" ? T("El valor cambió después de aplicar. Se omitió para conservar ese cambio.") : r.message)).join("\n"), T("Aceptar"));
+        await refreshStatus();
+        await loadApplied();
+        renderScore();
+      } catch (e) { taskFinish(task, "error"); toast(String(e), true); }
+      finally { state.busy = false; button.disabled = false; }
+    }));
+  } catch (e) { box.innerHTML = `<p class="muted">${esc(String(e))}</p>`; }
 }
 async function loadTweakHistory(appliedIds = []) {
   const box = $("#history-list");
@@ -2359,12 +2426,18 @@ $("#export-cfg")?.addEventListener("click", async () => {
   toast(T("Exportados {n} ajustes.", { n: ids.length }));
 });
 let supportReportData = null;
+let supportDiagnostic = null;
 function renderSupportReport() {
   if (!supportReportData) return;
   const selected = new Set($$("[data-report-section]:checked").map((input) => input.dataset.reportSection));
   const { sys: s, applied, history } = supportReportData;
   const lines = [`Optimaizer v${state.version || "?"} · ${T("Informe técnico")}`, `${T("Fecha")}: ${new Date().toLocaleDateString(LOCALE)}`, ""];
   const section = (title, rows) => { lines.push(title, ...rows.map(([label, value]) => `  ${label}: ${value}`), ""); };
+  if (selected.has("diagnostic") && supportDiagnostic) section(T("Diagnóstico de la tarea"), [
+    [T("Estado"), supportDiagnostic.status],
+    [T("Reinicio pendiente"), supportDiagnostic.reboot ? T("Sí") : T("No")],
+    ...supportDiagnostic.steps.map((step) => [String(step.index), step.status + (step.status === "error" ? " · " + step.code : "")]),
+  ]);
   if (selected.has("hardware")) {
     const displays = (s.displays || []).map((d) => `${d.width}x${d.height}@${d.hz || "?"}/${d.max_hz || "?"}Hz`).join(", ") || (s.resolution ? `${s.resolution}@${s.refresh_hz || "?"}Hz` : "?");
     section(T("Hardware"), [
@@ -2396,7 +2469,9 @@ function renderSupportReport() {
   if (!selected.size) lines.push(T("No seleccionaste datos adicionales."));
   $("#support-report-preview").textContent = lines.join("\n").trim();
 }
-$("#copy-report")?.addEventListener("click", async () => {
+async function prepareSupportReport(diagnostic = null) {
+  supportDiagnostic = diagnostic;
+  $('[data-report-section="diagnostic"]').checked = !!diagnostic;
   const card = $("#support-report");
   card.classList.remove("hidden");
   try {
@@ -2405,7 +2480,8 @@ $("#copy-report")?.addEventListener("click", async () => {
     renderSupportReport();
     card.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
   } catch (e) { card.classList.add("hidden"); toast(String(e), true); }
-});
+}
+$("#copy-report")?.addEventListener("click", () => prepareSupportReport());
 $("#support-report-close")?.addEventListener("click", () => $("#support-report").classList.add("hidden"));
 $$('[data-report-section]').forEach((input) => input.addEventListener("change", renderSupportReport));
 $("#support-report-copy")?.addEventListener("click", async () => {
@@ -2613,17 +2689,33 @@ async function renderFpsGame() {
       <div class="acts"><select id="fpsg-exe" class="input">${opts}<option value="__otro">${T("Otro juego…")}</option></select>
       <input id="fpsg-other" class="input" placeholder="${T("nombre.exe")}" hidden />
       <input id="fpsg-context" class="input" maxlength="120" placeholder="${T("Contexto: mapa/modo y calidad gráfica")}" aria-label="${T("Contexto: mapa/modo y calidad gráfica")}" />
+      <input id="fpsg-resolution" class="input" maxlength="20" placeholder="${T("Resolución del juego, por ejemplo 1920x1080")}" aria-label="${T("Resolución del juego, por ejemplo 1920x1080")}" />
+      <input id="fpsg-quality" class="input" maxlength="40" placeholder="${T("Calidad gráfica y límite de FPS")}" aria-label="${T("Calidad gráfica y límite de FPS")}" />
       <button class="btn primary" id="fpsg-start">${icon("gauge")} ${T("Medir en mi juego")}</button></div></div>
     ${rows ? `<div class="bench-table"><div class="h">${T("Juego")}</div><div class="h n">${T("Primera")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Última")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Cambio")}</div>${rows}</div>` : ""}
     <div class="bench-note">${T("Para comparar bien, indica el mapa/modo y la calidad gráfica y repite esa escena. La gráfica superpone el P95 de frametime por segundo de la primera y la última medición; cuanto más bajo y estable, menos tirones. En FPS, los cambios menores al 5% suelen ser variación normal entre pasadas; una caída del frametime es una mejora.")} ${T("La mediana de FPS en tus juegos usa hasta las tres pasadas recientes con el mismo contexto.")}</div>`;
   const sel = $("#fpsg-exe"), other = $("#fpsg-other");
+  try {
+    const context = JSON.parse(localStorage.getItem("optimaizer.lastFpsContext.v1") || "{}");
+    $("#fpsg-context").value = typeof context.scene === "string" ? context.scene : "";
+    $("#fpsg-resolution").value = typeof context.resolution === "string" ? context.resolution : "";
+    $("#fpsg-quality").value = typeof context.quality === "string" ? context.quality : "";
+  } catch {}
+  renderFpsReferences(el, byGame, st.history || []);
   sel.addEventListener("change", () => { other.hidden = sel.value !== "__otro"; if (!other.hidden) other.focus(); });
   if (!games.length) { sel.value = "__otro"; other.hidden = false; }
   $("#fpsg-start").addEventListener("click", async () => {
     let exe = sel.value === "__otro" ? other.value.trim() : sel.value;
     if (exe && !/\.exe$/i.test(exe)) exe += ".exe";
     if (!exe) { toast(T("Escribe el nombre del .exe del juego (lo ves en el Administrador de tareas → Detalles)."), true); return; }
-    try { await invoke("fps_game_start", { exe, context: $("#fpsg-context").value.trim() }); } catch (e) { toast(String(e), true); return; }
+    const scene = $("#fpsg-context").value.trim(), resolution = $("#fpsg-resolution").value.trim(), quality = $("#fpsg-quality").value.trim();
+    if (!scene || !/^\d{3,5}\s*[x×]\s*\d{3,5}$/i.test(resolution) || !quality) return toast(T("Indica la escena, la resolución y la calidad para comparar las pasadas."), true);
+    const context = [scene, resolution.replace(/\s/g, "").replace("×", "x").toLowerCase(), quality].join(" · ");
+    if (context.length > 120) return toast(T("El contexto completo debe tener como máximo 120 caracteres."), true);
+    try {
+      await invoke("fps_game_start", { exe, context });
+      localStorage.setItem("optimaizer.lastFpsContext.v1", JSON.stringify({ scene, resolution, quality }));
+    } catch (e) { toast(String(e), true); return; }
     state.fpsg.state = "waiting";
     loadFpsGame();
   });
@@ -2631,6 +2723,40 @@ async function renderFpsGame() {
     if (!(await ask(T("Borrar mediciones"), T("Se borran las mediciones guardadas de {exe}.", { exe: b.dataset.fpsgForget }), T("Borrar"), true))) return;
     await invoke("fps_game_forget", { exe: b.dataset.fpsgForget });
     loadFpsGame();
+  }));
+}
+
+function renderFpsReferences(el, byGame, history) {
+  const storageKey = "optimaizer.fpsReferences.v1";
+  let references;
+  try { references = JSON.parse(localStorage.getItem(storageKey) || "{}"); }
+  catch { references = {}; }
+  if (!references || typeof references !== "object" || Array.isArray(references)) references = {};
+  const box = document.createElement("div");
+  box.className = "stack";
+  box.innerHTML = Object.entries(byGame).map(([exe, runs]) => {
+    const reference = references[exe];
+    const result = fpsReferenceComparison(reference, history);
+    const metrics = result && !result.pending ? result.metrics.map((m) =>
+      `<li>${T(m.field === "avg_fps" ? "Media" : m.field === "low1_fps" ? "1% bajo" : "Frametime P95")}: ${fmtNum(m.before, 1)} → ${fmtNum(m.after, 1)} · ${fmtNum(m.delta * 100, 1)} % · ${m.inconclusive ? T("Resultado inconcluso") : m.improved ? T("Mejora") : T("Empeora")} · ${T("Variación entre pasadas")}: ${fmtNum(m.variation * 100, 1)} %</li>`
+    ).join("") : "";
+    return `<article class="card"><h2>${esc(exe)} · ${T("Referencia fija")}</h2><p class="muted">${result ? esc(reference[0].context) : T("Guarda dos o tres pasadas del mismo juego y contexto como referencia.")}</p>${metrics ? `<ul>${metrics}</ul>` : `<p>${T("Repite al menos dos pasadas después de la referencia con el mismo contexto.")}</p>`}<button class="btn sm" data-fps-reference="${esc(exe)}">${T("Guardar referencia")}</button> ${reference ? `<button class="btn link sm" data-fps-reference-clear="${esc(exe)}">${T("Quitar referencia")}</button>` : ""}</article>`;
+  }).join("");
+  el.append(box);
+  box.querySelectorAll("[data-fps-reference]").forEach((button) => button.addEventListener("click", async () => {
+    const exe = button.dataset.fpsReference;
+    const runs = byGame[exe];
+    const key = (r) => (r.context || "").trim().normalize("NFKC").toLowerCase();
+    const latest = runs[runs.length - 1];
+    const selected = runs.filter((r) => key(r) && key(r) === key(latest)).slice(-3);
+    if (!fpsReferenceComparison(selected, history)) return toast(T("Guarda dos o tres pasadas del mismo juego y contexto como referencia."), true);
+    if (references[exe] && !(await ask(T("Guardar referencia"), T("Se sustituirá la referencia anterior. Las mediciones se conservan."), T("Guardar")))) return;
+    try { references[exe] = selected; localStorage.setItem(storageKey, JSON.stringify(references)); await renderFpsGame(); }
+    catch (e) { toast(String(e), true); }
+  }));
+  box.querySelectorAll("[data-fps-reference-clear]").forEach((button) => button.addEventListener("click", () => {
+    try { delete references[button.dataset.fpsReferenceClear]; localStorage.setItem(storageKey, JSON.stringify(references)); renderFpsGame(); }
+    catch (e) { toast(String(e), true); }
   }));
 }
 
@@ -3250,6 +3376,9 @@ async function mockInvoke(cmd, args) {
       mbec: true, wired_nic: true, printers: [], xbox_app: true, vanguard: true, virt: ["WSL"], shares: [], hiberfil: 0, ram_widgets: 0, monitors: 2 }),
     get_tweak_status: () => ({ game_mode_on: { state: "on" }, dark_mode: { state: "on" }, telemetry_off: { state: "on" }, ads_off: { state: "on" } }),
     applied_tweaks: () => (window.__historyApplied ||= ["telemetry_off"]),
+    profile_operation_begin: () => String(Date.now()),
+    profile_operations: () => [],
+    profile_operation_undo: () => [],
     tweak_history: () => (window.__historyRows ||= [
       { at: Math.floor(Date.now() / 1000) - 7200, id: "telemetry_off", operation: "apply", ok: true, reboot: false },
       { at: Math.floor(Date.now() / 1000) - 86400, id: "hvci_off", operation: "apply", ok: false, reboot: true },

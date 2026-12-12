@@ -4,6 +4,17 @@ Propuesta del 12 de diciembre de 2026. Las versiones y los tiempos son orientati
 
 El objetivo es que una persona pueda decidir qué cambiar, medir el resultado en su juego y volver al estado anterior si la experiencia empeora. Primero conviene distribuir el arreglo de Respaldo, porque esa pantalla es la vía de recuperación cuando algo sale mal.
 
+## Seguimiento de ejecución
+
+- La fase 0 está publicada como 1.0.2. El PR #3 pasó CI y las pruebas aisladas en Windows 2022 y 2025. Se generaron instalador, portable y actualización firmada.
+- El candidato 1.1 implementa explicaciones, inventario de 71 ajustes en AJUSTES-ALCANCE.md, recuperación por operación, referencias fijas, perfiles de juego y diagnósticos de tareas. Se revisa en el PR #4.
+- Las pruebas locales de lógica, traducciones, interfaz y Clippy pasan. La matriz incluye ocho tamaños y los recorridos de guardado/edición de perfiles y diagnóstico sin títulos privados.
+- Está pendiente el cierre de la validación del candidato, incluida la recuperación por operación en Windows aislado y la actualización desde 1.0.2. La fase 6 y la publicación de 1.1 continúan abiertas.
+- La recuperación de una operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Los pasos cuyo resultado quedó sin registrar tras una interrupción requieren revisión individual en Respaldo.
+- WinGet conserva la dependencia del CLA personal y de la revisión de Microsoft. La publicación de GitHub ya está disponible.
+
+Las casillas de las fases conservan el detalle del alcance previsto. Este seguimiento distingue lo implementado de lo validado y publicado.
+
 ## Orden de entrega
 
 | Prioridad | Entrega propuesta | Resultado visible | Días de trabajo |

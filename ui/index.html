@@ -152,7 +152,7 @@
           </div>
           <div>
             <h1 id="hero-title">Analizando tu <em>PC</em>…</h1>
-            <p class="lead" id="hero-lead">Optimaizer revisa tu hardware y tu Windows para decirte qué te está quitando FPS. Nada cambia sin tu permiso y todo se puede deshacer.</p>
+            <p class="lead" id="hero-lead">Optimaizer revisa tu hardware y tu Windows para ayudarte a elegir ajustes. Revisa los cambios antes de aplicar y comprueba el resultado en Mediciones. La limpieza elimina archivos.</p>
             <div class="hero-actions">
               <button class="btn primary big" id="hero-optimize"><svg class="i"><use href="#i-bolt" /></svg>Optimizar ahora</button>
             </div>
@@ -485,6 +485,7 @@
         <section id="support-report" class="card support-report hidden" aria-live="polite">
           <div class="support-report-head"><div><h2>Informe de soporte</h2><p class="muted small">Elige qué datos incluir. Revisa la vista previa antes de compartirla.</p></div><button class="btn link sm" id="support-report-close">Cerrar</button></div>
           <div class="report-options">
+            <label class="check"><input type="checkbox" data-report-section="diagnostic" /> Diagnóstico de la tarea</label>
             <label class="check"><input type="checkbox" data-report-section="hardware" checked /> Hardware</label>
             <label class="check"><input type="checkbox" data-report-section="system" checked /> Windows y Optimaizer</label>
             <label class="check"><input type="checkbox" data-report-section="tweaks" /> Ajustes aplicados</label>
@@ -606,6 +607,7 @@ PresentMon incluye interfaces de AMD (ADL, © 2016-2022 Advanced Micro Devices, 
   <script src="app.js"></script>
   <script src="bench-metrics.js"></script>
   <script src="game-library.js"></script>
+  <script src="game-profiles.js"></script>
   <script src="import.js"></script>
   <script src="updater.js"></script>
   <script src="tour.js"></script>

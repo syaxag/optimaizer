@@ -64,8 +64,8 @@ async fn get_tweak_status() -> Result<std::collections::BTreeMap<String, Value>,
 }
 
 #[tauri::command]
-async fn apply_tweak(id: String, confirmed: Option<bool>) -> Result<tweaks::ApplyResult, String> {
-    let r = bg(move || if confirmed == Some(true) { tweaks::apply_confirmed(&id) } else { tweaks::apply(&id) }).await?;
+async fn apply_tweak(id: String, confirmed: Option<bool>, operation: Option<String>) -> Result<tweaks::ApplyResult, String> {
+    let r = bg(move || if let Some(operation) = operation { tweaks::operations::apply(&operation, &id, confirmed == Some(true)) } else if confirmed == Some(true) { tweaks::apply_confirmed(&id) } else { tweaks::apply(&id) }).await?;
     if r.ok {
         let _ = bench::mark_applied(""); // el "después" se medirá tras el próximo reinicio
     }
@@ -96,6 +96,19 @@ async fn applied_tweaks() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn tweak_history() -> Result<Vec<tweaks::OperationHistoryEntry>, String> {
     bg(tweaks::operation_history).await?
+}
+
+#[tauri::command]
+async fn profile_operation_begin(name: String) -> Result<String, String> {
+    bg(move || tweaks::operations::begin(name)).await?
+}
+#[tauri::command]
+async fn profile_operations() -> Result<serde_json::Value, String> {
+    bg(tweaks::operations::list).await?
+}
+#[tauri::command]
+async fn profile_operation_undo(operation: String) -> Result<Vec<tweaks::ApplyResult>, String> {
+    bg(move || tweaks::operations::undo(&operation)).await?
 }
 
 #[tauri::command]
@@ -616,6 +629,9 @@ fn main() {
             revert_tweak,
             applied_tweaks,
             tweak_history,
+            profile_operation_begin,
+            profile_operations,
+            profile_operation_undo,
             restart_explorer,
             create_restore_point,
             scan_junk,
