@@ -620,6 +620,47 @@ function renderProfileSummary(lvl) {
     <div class="profile-summary-details"><div><b>${T("Advertencias y reinicios")}</b><ul>${noteItems.join("")}</ul></div>
       <div><b>${T("Aplicaciones relacionadas con la limpieza")}</b><p>${appsText}</p></div></div>`;
 }
+function renderProfileComparison() {
+  const a = PROFILES[Number($("#profile-compare-a").value) - 1];
+  const b = PROFILES[Number($("#profile-compare-b").value) - 1];
+  if (!a || !b) return;
+  const stats = (profile) => {
+    const tweaks = profileTweaks(profile.lvl);
+    const skipped = state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= profile.lvl && (tweakSupported(t) || fit(t).v === "bad")).length;
+    return {
+      tweaks: tweaks.length,
+      risk: tweaks.filter((t) => t.risk === "alto").length,
+      confirm: tweaks.filter((t) => t.confirm).length,
+      reboot: tweaks.filter((t) => t.reboot).length,
+      skipped,
+      clean: cleanTargetsFor(profile.lvl).length,
+    };
+  };
+  const x = stats(a), y = stats(b);
+  const rows = [
+    [T("Ajustes compatibles"), x.tweaks, y.tweaks], [T("Ajustes de riesgo alto"), x.risk, y.risk],
+    [T("Confirmaciones manuales"), x.confirm, y.confirm], [T("Reinicios requeridos"), x.reboot, y.reboot],
+    [T("Ajustes omitidos por compatibilidad"), x.skipped, y.skipped], [T("Elementos de limpieza"), x.clean, y.clean],
+    [T("Ganancia esperada"), a.gain, b.gain],
+  ];
+  $("#profile-compare-result").innerHTML = `<table><thead><tr><th>${T("Qué comparar")}</th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr></thead><tbody>${rows.map(([label, left, right]) => `<tr><th scope="row">${esc(label)}</th><td>${esc(left)}</td><td>${esc(right)}</td></tr>`).join("")}</tbody></table><p class="muted small">${T("Los recuentos usan los ajustes compatibles con este PC. La ganancia es orientativa, no una promesa de FPS.")}</p>`;
+}
+$("#compare-profiles").addEventListener("click", (e) => {
+  const panel = $("#profile-compare"), open = panel.hidden;
+  panel.hidden = !open;
+  e.currentTarget.setAttribute("aria-expanded", String(open));
+  if (open) {
+    if (!panel.dataset.initialized) {
+      const rec = recommendedLevel();
+      $("#profile-compare-a").value = String(rec);
+      $("#profile-compare-b").value = String(rec === 3 ? 2 : rec + 1);
+      panel.dataset.initialized = "1";
+    }
+    renderProfileComparison();
+  }
+});
+$("#profile-compare-a").addEventListener("change", renderProfileComparison);
+$("#profile-compare-b").addEventListener("change", renderProfileComparison);
 const CLEAN_FALLBACK = [
   { id: "user_temp", name: T("Archivos temporales del usuario"), level: 1 }, { id: "win_temp", name: T("Temporales de Windows"), level: 1 },
   { id: "crash", name: T("Reportes de error y volcados"), level: 1 }, { id: "thumbs", name: T("Caché de miniaturas"), level: 1 },
@@ -1270,13 +1311,23 @@ async function loadStartup(quiet = false) {
 function startupKind(i) {
   const s = `${i.name || ""} ${i.command || ""}`;
   if (/vgtray|vanguard|faceit|securityhealth|rtkaud|ravbg64|waves|nahimic|syntpenh|igfx/i.test(s))
-    return { bad: true, tag: T("No desactivar"), why: T("Es parte de un antitrampas (Vanguard/FACEIT), del audio/panel táctil o de Seguridad de Windows. Si lo quitas del inicio, tus juegos o el sonido pueden fallar hasta reiniciar.") };
+    return { type: "protected", bad: true, tag: T("No desactivar"), why: T("Parece relacionado con un antitrampas, un controlador o Seguridad de Windows. Si no reconoces la entrada, no la desactives: podría afectar juegos, sonido o protecciones.") };
   if (/lghub|razer|synapse|icue|steelseries|rawaccel|wooting/i.test(s))
-    return { bad: false, tag: T("Periféricos"), why: T("Controla DPI, macros o sonido de tus periféricos.") };
-  return null;
+    return { type: "peripheral", bad: false, tag: T("Periféricos"), why: T("Puede controlar DPI, macros, iluminación o sonido. Si lo desactivas, quizá debas abrir la utilidad para recuperar esas funciones.") };
+  if (/discord|spotify|steam|epicgameslauncher|epic games|battle\.net|battlenet|ea app|ubisoft connect|obs studio/i.test(s))
+    return { type: "optional", bad: false, tag: T("Inicio opcional"), why: T("Solo se iniciará cuando abras esta aplicación. Desactivarlo del inicio no la desinstala ni impide abrirla manualmente.") };
+  return { type: "review", bad: false, tag: T("Revisar"), why: T("Optimaizer no identifica esta entrada con suficiente certeza. Comprueba qué programa es antes de cambiar su inicio.") };
 }
 function renderStartup() {
   const all = startupItems || [], on = all.filter((i) => i.enabled).length;
+  const types = all.map(startupKind);
+  const count = (type) => types.filter((k) => k.type === type).length;
+  $("#startup-summary").innerHTML = `<div class="startup-summary-grid">
+    <div><b>${count("protected")}</b><span>${T("Antitrampas, drivers y seguridad")}</span></div>
+    <div><b>${count("peripheral")}</b><span>${T("Utilidades de periféricos")}</span></div>
+    <div><b>${count("optional")}</b><span>${T("Apps opcionales")}</span></div>
+    <div><b>${count("review")}</b><span>${T("Por identificar")}</span></div>
+  </div><p class="muted small">${T("La categoría se estima por nombre y comando; no mide el tiempo de arranque ni predice FPS. Revisa cada entrada antes de cambiarla.")}</p>`;
   filterBar($("#st-filter"), "st", [["all", T("Todos"), all.length], ["on", T("Arrancan con Windows"), on], ["off", T("Desactivados"), all.length - on]], renderStartup);
   const items = all.filter((i) => filters.st === "all" || (filters.st === "on") === !!i.enabled);
   $("#startup-list").innerHTML = items.length ? items.map((i) => {
@@ -1284,8 +1335,8 @@ function renderStartup() {
     return `
     <div class="tw ${i.enabled ? "on" : ""} ${pendingSt.has(i.id) ? "pending" : ""}">
       <label class="switch"><input type="checkbox" data-st="${esc(i.id)}" ${(pendingSt.has(i.id) ? pendingSt.get(i.id) : i.enabled) ? "checked" : ""} /><span></span></label>
-      <div><div class="name">${esc(i.name)} ${k ? `<span class="badge ${k.bad ? "care" : ""}">${k.tag}</span>` : ""}</div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
-        ${k ? `<div class="warning">${k.bad ? warnIcon : ""}${esc(k.why)}</div>` : ""}
+      <div><div class="name">${esc(i.name)} <span class="badge ${k.bad ? "care" : ""}">${k.tag}</span></div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
+        <div class="${k.bad || k.type === "review" ? "warning" : "desc"}">${k.bad ? warnIcon : ""}${esc(k.why)}</div>
         <div class="meta"><span class="badge">${esc(i.source)}</span><span class="badge">${esc(i.scope)}</span></div></div>
       <div class="muted small">${i.enabled ? T("Arranca con Windows") : T("Desactivado")}</div>
     </div>`;
@@ -1639,6 +1690,10 @@ window.__TAURI__?.event?.listen("window-shown", () => {
   state.hidden = false; sleep.tray = false; sleep.min = false; syncSleep();
   if (state.deferred) { const f = state.deferred; state.deferred = null; f(); }
   else if (state.updPending) { state.updPending = false; setTimeout(() => checkForUpdate(false), 3000); }
+});
+window.__TAURI__?.event?.listen("tray-navigate", (e) => {
+  const views = new Set(["mediciones", "herramientas", "inicio", "limpieza"]);
+  if (views.has(e.payload)) go(e.payload);
 });
 window.__TAURI__?.event?.listen("game-mode-auto", (e) => {
   state.selectedPid = null;

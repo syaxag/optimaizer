@@ -213,6 +213,14 @@
           <div><span class="n">2</span><span><b>Revisa la lista</b>Desmarca lo que no quieras. Lo que ya tienes activo se salta.</span></div>
           <div><span class="n">3</span><span><b>Aplica y reinicia</b>Se crea un punto de restauración y guardamos tus valores originales.</span></div>
         </div>
+        <div class="profile-compare-tools"><button class="btn" id="compare-profiles" type="button" aria-expanded="false">Comparar perfiles</button><span class="muted small">Compara alcance, riesgos y reinicios antes de elegir.</span></div>
+        <div id="profile-compare" class="profile-compare card" hidden>
+          <div class="profile-compare-selects">
+            <label>Primer perfil<select id="profile-compare-a" class="input"><option value="1">Estándar</option><option value="2">Moderado</option><option value="3">Extremo</option></select></label>
+            <label>Segundo perfil<select id="profile-compare-b" class="input"><option value="1">Estándar</option><option value="2">Moderado</option><option value="3">Extremo</option></select></label>
+          </div>
+          <div id="profile-compare-result" class="profile-compare-result" aria-live="polite"></div>
+        </div>
         <div class="grid cols3" id="profiles"></div>
         <div id="profile-preview" class="hidden">
           <div class="preview-head">
@@ -347,10 +355,11 @@
         <div class="view-head">
           <div>
             <h1>Inicio de <em>Windows</em></h1>
-            <p class="lead">Cada programa que arranca con Windows gasta RAM y CPU mientras juegas. Desactivar no desinstala nada: puedes abrirlo cuando quieras.</p>
+            <p class="lead">Revisa qué programas se inician con Windows. Desactivarlos no los desinstala: puedes abrirlos cuando quieras.</p>
           </div>
           <button class="btn" id="startup-refresh">Actualizar</button>
         </div>
+        <div id="startup-summary" class="startup-summary card" aria-live="polite"></div>
         <div id="st-filter" class="filters" role="radiogroup" aria-label="Filtrar por estado"></div>
         <div id="startup-list" class="stack"></div>
         <div id="st-pending" class="pending-bar" hidden></div>

@@ -31,4 +31,9 @@ El modo compacto reduce el espaciado de contenido, tarjetas, instrucciones y aju
 
 Con este punto quedan implementadas las ocho propuestas de la tabla. Para una siguiente etapa conviene priorizar pruebas de recuperación ante interrupciones y una revisión visual en distintos tamaños de ventana; son líneas futuras, no forman parte de este plan completado.
 
-Mejora añadida después del plan: el Panel ofrece cuatro accesos rápidos configurables a secciones de la app. La selección se guarda localmente y cada tarjeta permite cambiar su destino sin abrir ajustes.
+## Mejoras adicionales implementadas
+
+- El Panel ofrece cuatro accesos rápidos configurables a secciones de la app. La selección se guarda localmente y cada tarjeta permite cambiar su destino sin abrir ajustes.
+- La bandeja del sistema ya permitía abrir Optimaizer, alternar Modo Partida, liberar RAM en espera y salir. Se añadieron accesos directos a Mediciones, Herramientas, Inicio de Windows y Limpieza; el evento de navegación se limita a esas cuatro vistas.
+- El diagnóstico de Inicio de Windows agrupa las entradas por nombre y comando: antitrampas/drivers/seguridad, periféricos, aplicaciones conocidas opcionales y entradas por identificar. Mantiene la confirmación al desactivar elementos delicados y no estima tiempos de arranque ni ganancias de FPS; la decisión sigue siendo manual.
+- La comparación de perfiles muestra, para el equipo actual, ajustes compatibles, riesgos altos, confirmaciones, reinicios, ajustes omitidos por compatibilidad, limpieza y la ganancia orientativa ya asociada a cada perfil. Comparar no selecciona ni aplica un perfil.

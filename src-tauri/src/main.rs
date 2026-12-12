@@ -257,11 +257,15 @@ fn refresh_tray(app: &tauri::AppHandle) {
 fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let open = MenuItem::with_id(app, "open", tr!("Abrir Optimaizer", "Open Optimaizer"), true, None::<&str>)?;
+    let measurements = MenuItem::with_id(app, "measurements", tr!("Abrir mediciones", "Open measurements"), true, None::<&str>)?;
+    let tools = MenuItem::with_id(app, "tools", tr!("Abrir herramientas", "Open tools"), true, None::<&str>)?;
+    let startup = MenuItem::with_id(app, "startup", tr!("Abrir inicio de Windows", "Open Windows startup"), true, None::<&str>)?;
+    let cleanup = MenuItem::with_id(app, "cleanup", tr!("Abrir limpieza", "Open cleanup"), true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", tr!("Activar / Desactivar Modo Partida", "Toggle Match Mode"), true, None::<&str>)?;
     let purge = MenuItem::with_id(app, "purge", tr!("Liberar RAM en espera", "Free standby RAM"), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", tr!("Salir (restaura todo)", "Quit (restores everything)"), true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &toggle, &purge, &sep, &quit])
+    Menu::with_items(app, &[&open, &measurements, &tools, &startup, &cleanup, &toggle, &purge, &sep, &quit])
 }
 
 /// Aviso discreto de Windows. Mientras juegas a pantalla completa, Windows no lo muestra encima del juego:
@@ -712,6 +716,17 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show_main(app),
+                    "measurements" | "tools" | "startup" | "cleanup" => {
+                        use tauri::Emitter;
+                        let view = match e.id.as_ref() {
+                            "measurements" => "mediciones",
+                            "tools" => "herramientas",
+                            "startup" => "inicio",
+                            _ => "limpieza",
+                        };
+                        show_main(app);
+                        let _ = app.emit("tray-navigate", view);
+                    }
                     "toggle" => {
                         if game::is_active() {
                             end_game_mode(app, "tray");
