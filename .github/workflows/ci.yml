@@ -15,8 +15,6 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
-    env:
-      OPTIMAIZER_UI_SCREENSHOT_DIR: ${{ runner.temp }}\optimaizer-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +31,8 @@ jobs:
           workspaces: src-tauri
 
       - name: Comprobar UI, i18n, reglas y catálogo
+        env:
+          OPTIMAIZER_UI_SCREENSHOT_DIR: ${{ runner.temp }}\optimaizer-ui
         shell: pwsh
         run: |
           npm ci
