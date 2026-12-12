@@ -10,7 +10,7 @@ async function checkForUpdate(manual = false) {
   if (!u) { if (manual) toast(T("Ya tienes la última versión de Optimaizer.")); return; }
   if (state.gameActive && !manual) return; // nunca interrumpir una partida
   // Nunca cerrar la app en mitad de una medición, un perfil, un driver o una herramienta: se reintenta en 2 minutos.
-  if (!manual && (state.busy || state.benchRunning || document.querySelector(".modal-bg") || document.querySelector(".loader"))) {
+  if (!manual && (state.busy || state.benchRunning || ["waiting", "recording", "processing"].includes(state.fpsg?.state) || document.querySelector(".modal-bg") || document.querySelector(".loader"))) {
     if (!state.updRetry) state.updRetry = setTimeout(() => { state.updRetry = null; checkForUpdate(false); }, 120000);
     return;
   }
@@ -37,7 +37,7 @@ function showUpdate(u, manual) {
   document.body.appendChild(bg);
   let timer = null;
   const close = () => { clearInterval(timer); bg.remove(); };
-  const allowed = () => !state.gameActive && !state.hidden && !state.busy && !state.benchRunning && document.hasFocus();
+  const allowed = () => !state.gameActive && !state.hidden && !state.busy && !state.benchRunning && !["waiting", "recording", "processing"].includes(state.fpsg?.state) && document.hasFocus();
   const start = async () => {
     if (!allowed()) { close(); state.updPending = true; return; }
     clearInterval(timer);

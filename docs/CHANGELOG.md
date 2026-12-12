@@ -6,6 +6,7 @@
 - La interfaz conserva el estado de procesamiento hasta publicar el resultado de la captura y evita iniciar otra durante el cierre.
 - Las capturas con menos del 80 % del intervalo previsto en datos de fotogramas se rechazan como incompletas.
 - La prueba de GPU espera a que termine la publicación del resultado antes de comprobarlo.
+- La actualización automática se aplaza durante la espera, la grabación y el procesamiento de FPS, con una comprobación adicional en el motor.
 
 ## 1.1.0 · 12 de diciembre de 2026
 

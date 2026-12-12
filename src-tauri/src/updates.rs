@@ -82,7 +82,7 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>, on_even
 
 fn ensure_idle(app: &AppHandle) -> Result<(), String> {
     let focused = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
-    if !focused || crate::game::is_active() || crate::bench::is_busy() || crate::tools::is_busy() {
+    if !focused || crate::game::is_active() || crate::bench::is_busy() || crate::tools::is_busy() || crate::presentmon::is_busy() {
         return Err(tr!("Actualizacion aplazada. Hay otra actividad en curso.", "Update postponed. Another activity is in progress.").into());
     }
     Ok(())

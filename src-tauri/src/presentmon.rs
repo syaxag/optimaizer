@@ -170,6 +170,10 @@ static CAP: Mutex<Option<Capture>> = Mutex::new(None);
 static LAST: Mutex<Option<Result<FpsResult, String>>> = Mutex::new(None);
 static FINALIZING: AtomicBool = AtomicBool::new(false);
 
+pub fn is_busy() -> bool {
+    CAP.lock().unwrap_or_else(|e| e.into_inner()).is_some() || FINALIZING.load(Ordering::SeqCst)
+}
+
 fn dir() -> PathBuf {
     crate::tweaks::data_dir().join("presentmon")
 }
