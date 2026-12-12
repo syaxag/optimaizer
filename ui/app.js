@@ -140,10 +140,16 @@ function taskStepStart(id, label) {
   persistTasks();
   return task.steps.length - 1;
 }
-function taskStepFinish(id, index, status = "done", reboot = false) {
+function taskStepFinish(id, index, status = "done", reboot = false, error = "") {
   const task = taskStore.items.find((x) => x.id === id), step = task?.steps[index];
   if (!step) return;
   step.status = status;
+  if (status === "error") {
+    const message = String(error);
+    step.code = /EXTERNAL_CHANGE/.test(message) ? "EXTERNAL_CHANGE"
+      : /access.*denied|acceso.*denegado|permission|0x80070005/i.test(message) ? "ACCESS_DENIED"
+      : /backup|respaldo|copia de seguridad/i.test(message) ? "BACKUP_ERROR" : "UNKNOWN";
+  }
   step.finishedAt = Date.now();
   task.rebootPending ||= reboot;
   task.updatedAt = Date.now();
@@ -198,7 +204,7 @@ function renderTaskCenter() {
     supportDiagnostic = {
       status: ["error", "partial", "interrupted"].includes(task.status) ? task.status : "unknown",
       reboot: !!task.rebootPending,
-      steps: task.steps.map((step, index) => ({ index: index + 1, status: ["done", "warning", "error", "interrupted", "skipped"].includes(step.status) ? step.status : "unknown" })),
+      steps: task.steps.map((step, index) => ({ index: index + 1, status: ["done", "warning", "error", "interrupted", "skipped"].includes(step.status) ? step.status : "unknown", code: ["EXTERNAL_CHANGE", "ACCESS_DENIED", "BACKUP_ERROR"].includes(step.code) ? step.code : "UNKNOWN" })),
     };
     await prepareSupportReport(supportDiagnostic);
   }));
@@ -735,7 +741,7 @@ $("#pp-apply").addEventListener("click", async () => {
       try { r = await invoke("apply_tweak", { id, operation, confirmed: risky.some((t) => t.id === id) }); }
       catch (e) { taskStepFinish(taskId, step, "error"); throw e; }
       row?.classList.replace("doing", r.ok ? "applied" : "failed");
-      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot), r.message);
       if (r.ok) { done.push(t); log(`[ OK ] ${esc(t.name)}`, "ok"); } else { fails++; failed.push(t); log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
       reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
     }
@@ -2430,7 +2436,7 @@ function renderSupportReport() {
   if (selected.has("diagnostic") && supportDiagnostic) section(T("Diagnóstico de la tarea"), [
     [T("Estado"), supportDiagnostic.status],
     [T("Reinicio pendiente"), supportDiagnostic.reboot ? T("Sí") : T("No")],
-    ...supportDiagnostic.steps.map((step) => [String(step.index), step.status]),
+    ...supportDiagnostic.steps.map((step) => [String(step.index), step.status + (step.status === "error" ? " · " + step.code : "")]),
   ]);
   if (selected.has("hardware")) {
     const displays = (s.displays || []).map((d) => `${d.width}x${d.height}@${d.hz || "?"}/${d.max_hz || "?"}Hz`).join(", ") || (s.resolution ? `${s.resolution}@${s.refresh_hz || "?"}Hz` : "?");
