@@ -1275,21 +1275,73 @@ async function loadInstalledGames() {
   const box = $("#inst-list");
   if (!box) return;
   if (!box.querySelector(".proc")) box.innerHTML = loading(T("Buscando tus juegos instalados…"));
-  let games = [];
+  let games = [], fpsHistory = [];
   try { games = await installedGames(); }
   catch (e) { box.innerHTML = `<p class="muted">${esc(String(e))}</p>`; return; }
+  try { fpsHistory = (await invoke("fps_game_status")).history || []; } catch {}
   box.innerHTML = games.length ? games.map((g) => {
     const ready = !!g.managed;
+    const key = gamePathKey(g);
+    const historyAll = fpsHistory.filter((r) => [g.exe, g.detectedExe].some((exe) => exe && r.exe?.toLowerCase() === exe.toLowerCase())).sort((a, b) => a.at - b.at);
+    const history = historyAll.slice(-5).reverse();
+    const compare = historyAll.length > 1 ? [historyAll.at(-2), historyAll.at(-1)].map((r) => r) : null;
+    const delta = (before, after) => {
+      const pct = (after - before) / Math.max(1, before);
+      const cls = pct > .05 ? "better" : pct < -.05 ? "worse" : "same";
+      return `<span class="${cls}">${Math.abs(pct) <= .05 ? "≈" : (pct > 0 ? "+" : "−") + fmtNum(Math.abs(pct) * 100, 0) + "%"}</span>`;
+    };
+    const gameMeasurements = history.length
+      ? `<div class="game-measurements"><b>${T("Últimas mediciones")}</b><div class="game-measurement-head"><span>${T("Fecha")}</span><span>${T("Media")}</span><span>${T("1% bajo")}</span><span>${T("Fotogramas")}</span></div>${history.map((r) => `<div><span>${new Date(r.at * 1000).toLocaleDateString(LOCALE)}</span><span>${fmtNum(r.avg_fps, 0)} FPS</span><span>${fmtNum(r.low1_fps, 0)} FPS</span><span>${(r.frames || 0).toLocaleString(LOCALE)}</span></div>`).join("")}</div>
+        ${compare ? `<p class="game-comparison"><b>${T("Cambio frente a la medición anterior")}</b> · ${T("Media")}: ${delta(compare[0].avg_fps, compare[1].avg_fps)} · ${T("1% bajo")}: ${delta(compare[0].low1_fps, compare[1].low1_fps)}</p>` : ""}
+        <p class="muted small">${T("Para comparar, mide la misma escena con la misma calidad gráfica. La ruta editable no cambia mediciones ya guardadas.")}</p><button class="btn sm" data-game-measure="${esc(g.exe)}">${T("Medir de nuevo")}</button>`
+      : `<p class="muted small">${T("Aún no hay mediciones para este ejecutable.")} <button class="btn link sm" data-game-measure="${esc(g.exe)}">${T("Medir este juego")}</button></p>`;
     return `<div class="proc">
       <div class="pic">${esc((g.name || "?")[0])}</div>
       <div style="min-width:0"><div class="pn">${esc(g.name)} <span class="badge">${esc(g.source)}</span></div><div class="pt">${esc(g.exe)}</div></div>
       <span class="badge ${ready ? "safe" : ""}">${ready ? T("Preparado") : g.gpu ? T("GPU dedicada") : g.priority ? T("Prioridad activa") : T("Sin configurar")}</span>
       <div class="row gap">
+        <button class="btn sm" data-game-sheet="${esc(key)}">${T("Ficha")}</button>
         <button class="btn sm ${ready ? "ghost" : "primary"}" data-inst-exe="${esc(g.exe)}" data-inst-path="${esc(g.path)}" data-inst-on="${ready ? "0" : "1"}">${ready ? T("Quitar") : T("Preparar juego")}</button>
+      </div>
+      <div class="game-sheet hidden" data-game-card="${esc(key)}">
+        <div class="game-sheet-head"><b>${T("Ficha de {name}", { name: esc(g.name) })}</b><span class="muted small">${T("Preferencias para el próximo inicio")}</span></div>
+        <div class="game-path-label"><span>${T("Ruta del ejecutable (.exe)")}</span><div class="game-path-edit"><input class="input" data-game-path aria-label="${T("Ruta del ejecutable (.exe)")}" value="${esc(g.path)}" spellcheck="false" /><button class="btn sm primary" data-game-path-save="${esc(key)}">${T("Guardar ruta")}</button></div></div>
+        ${g.path.toLowerCase() !== g.detectedPath.toLowerCase() ? `<p class="muted small">${T("La ruta detectada era {path}. Las preferencias que hayas aplicado allí siguen vinculadas al ejecutable anterior.", { path: esc(g.detectedPath) })}</p>` : ""}
+        <div class="game-sheet-actions"><button class="btn sm" data-game-gpu="${esc(g.path)}" data-game-on="${g.gpu ? "1" : "0"}">${g.gpu ? T("Quitar GPU dedicada") : T("Usar GPU dedicada")}</button><button class="btn sm" data-game-priority="${esc(g.exe)}" data-game-on="${g.priority ? "1" : "0"}">${g.priority ? T("Quitar prioridad alta") : T("Prioridad alta permanente")}</button><span class="muted small">${T("GPU: {gpu} · Prioridad: {priority}", { gpu: g.gpu ? T("dedicada") : T("predeterminada"), priority: g.priority ? T("alta") : T("normal") })}</span></div>
+        ${gameMeasurements}
       </div>
     </div>`;
   }).join("") : `<p class="muted">${T("No encontramos juegos instalados en las carpetas habituales de Steam, Epic, Riot, Xbox o Battle.net. Si tu juego está en otra ruta, ábrelo y aparecerá abajo en «Programas abiertos».")}</p>`;
   stagger(box);
+  $$('[data-game-sheet]', box).forEach((b) => b.addEventListener("click", () => {
+    const card = box.querySelector(`[data-game-card="${CSS.escape(b.dataset.gameSheet)}"]`);
+    card?.classList.toggle("hidden");
+    b.textContent = card?.classList.contains("hidden") ? T("Ficha") : T("Cerrar ficha");
+  }));
+  $$('[data-game-path-save]', box).forEach((b) => b.addEventListener("click", () => {
+    const path = (b.closest(".game-sheet")?.querySelector("[data-game-path]")?.value.trim() || "").replace(/\//g, "\\");
+    const absolute = /^[a-z]:[\\/]/i.test(path) || /^\\\\[^\\]/.test(path);
+    if (!absolute || !/\.exe$/i.test(path)) { toast(T("Escribe una ruta completa de Windows que termine en .exe."), true); return; }
+    const overrides = gamePathOverrides();
+    overrides[b.dataset.gamePathSave] = path;
+    try { localStorage.setItem(GAME_PATH_OVERRIDES_KEY, JSON.stringify(overrides)); }
+    catch { toast(T("No se pudo guardar la ruta en este equipo."), true); return; }
+    installedGamesPromise = null;
+    toast(T("Ruta guardada. Las preferencias del sistema no se han cambiado."));
+    loadInstalledGames();
+  }));
+  $$('[data-game-measure]', box).forEach((b) => b.addEventListener("click", async () => {
+    try { await invoke("fps_game_start", { exe: b.dataset.gameMeasure }); await go("mediciones"); }
+    catch (e) { toast(String(e), true); }
+  }));
+  $$('[data-game-gpu]', box).forEach((b) => b.addEventListener("click", async () => {
+    try { await invoke("set_gpu_preference", { path: b.dataset.gameGpu, high: b.dataset.gameOn !== "1" }); installedGamesPromise = null; loadInstalledGames(); loadGpuPrefs(); loadAutoGame(); }
+    catch (e) { toast(String(e), true); }
+  }));
+  $$('[data-game-priority]', box).forEach((b) => b.addEventListener("click", async () => {
+    try { await invoke("set_persistent_priority", { exe: b.dataset.gamePriority, enabled: b.dataset.gameOn !== "1" }); installedGamesPromise = null; loadInstalledGames(); loadPersistent(); loadAutoGame(); }
+    catch (e) { toast(String(e), true); }
+  }));
   $$("[data-inst-exe]", box).forEach((b) => b.addEventListener("click", async () => {
     const on = b.dataset.instOn === "1";
     b.disabled = true;
@@ -3000,8 +3052,10 @@ async function mockInvoke(cmd, args) {
     prepare_game: () => ({ ok: true, rows: [["GPU", "OK"], ["CPU", "OK"]] }),
     list_game_originals: () => [],
     list_installed_games: () => [{ name: "Counter-Strike 2", source: "Steam", exe: "cs2.exe", path: "C:\\Games\\cs2.exe", priority: false, gpu: false }],
-    list_persistent_priorities: () => [],
-    list_gpu_preferences: () => [],
+    list_persistent_priorities: () => window.__priorityMock || [],
+    list_gpu_preferences: () => window.__gpuMock || [],
+    set_persistent_priority: (a) => { const list = window.__priorityMock ||= []; window.__priorityMock = a.enabled ? [...new Set([...list, a.exe])] : list.filter((x) => x.toLowerCase() !== a.exe.toLowerCase()); },
+    set_gpu_preference: (a) => { const list = window.__gpuMock ||= []; window.__gpuMock = a.high ? [...new Set([...list, a.path])] : list.filter((x) => x.toLowerCase() !== a.path.toLowerCase()); },
     auto_game_status: () => (window.__autoMock ||= { enabled: false, games: [{ exe: "cs2.exe", on: true }, { exe: "valorant.exe", on: false }] }),
     auto_game_enable: (a) => { window.__autoMock.enabled = a.on; return { autostart: true }; },
     started_in_tray: () => false,

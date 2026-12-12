@@ -574,6 +574,19 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .proc .pic { width: 38px; height: 38px; border-radius: var(--r); display: grid; place-items: center; background: var(--s0); border: 1px solid var(--line2); font: 700 17px var(--display); color: var(--acc); text-transform: uppercase; }
 .proc .pn { font-weight: 600; }
 .proc .pt { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.game-sheet { grid-column: 1 / -1; min-width: 0; padding: 14px; background: var(--s0); border: 1px solid var(--line); border-radius: var(--r); cursor: default; }
+.game-sheet-head, .game-path-edit, .game-sheet-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.game-path-label { display: block; margin-top: 12px; color: var(--muted); font-size: 12px; }
+.game-path-label > span { display: block; }
+.game-path-edit { justify-content: flex-start; margin-top: 5px; }
+.game-path-edit .input { flex: 1; min-width: min(260px, 100%); font: 12px var(--mono); }
+.game-sheet-actions { justify-content: flex-start; margin-top: 12px; }
+.game-measurements { overflow-x: auto; margin-top: 14px; }
+.game-measurements > b { display: block; margin-bottom: 6px; color: var(--soft); font-size: 12px; }
+.game-measurements > div { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 12px; min-width: 360px; padding: 5px 0; color: var(--soft); font-size: 11.5px; }
+.game-measurements .game-measurement-head { color: var(--muted); border-bottom: 1px solid var(--line); }
+.game-measurements + .small { margin: 7px 0 0; }
+.game-comparison { margin: 9px 0 0; color: var(--soft); font-size: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r); padding: 5px 10px; font-size: 12.5px; }
 .chip svg.i { width: 14px; height: 14px; color: var(--acc); }
