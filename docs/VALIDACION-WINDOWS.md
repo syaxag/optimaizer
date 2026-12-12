@@ -14,6 +14,7 @@ Revisión del 12 de diciembre de 2026 sobre la rama `codex/estabilidad-recuperac
 | Inicio con Windows y PresentMon de la última revisión | Aprobados por separado en c73d693. [Ejecución aislada](https://github.com/syaxag/optimaizer/actions/runs/48943928939) |
 | Paquetes de la última revisión | Aprobados en c73d693. [Ejecución aislada](https://github.com/syaxag/optimaizer/actions/runs/48943772953) con compilación, 34 recorridos de vistas, arranque, instalación, respaldo anterior y desinstalación |
 | Captura de FPS en una GPU real | Aprobada en el equipo de desarrollo con elevación autorizada. PresentMon y el contador independiente de la escena mostraron 180,0 FPS, con diferencia mostrada de 0,0 % |
+| Ajustes reales de red | Aprobados en Ethernet Realtek con elevación. Los dos ajustes se aplicaron y revirtieron; el test verificó que cada valor volvió exactamente al original y que la conexión regresó a 1 Gbps |
 
 ## Qué se comprobó en los paquetes
 
@@ -53,9 +54,9 @@ El ensayo duró 41,46 segundos contando su preparación y limpieza. Se cerró el
 
 ## Límites que permanecen
 
-- Se omiten `nic_power_off` y `nic_irq_mod_off` porque reinician la interfaz de red que mantiene conectado al runner.
+- `nic_power_off` y `nic_irq_mod_off` se omiten en GitHub Actions porque reinician la interfaz que mantiene conectado al runner. Ambos se probaron por separado en el equipo de desarrollo con elevación y reversión comprobada.
 - El cierre forzado se prueba matando un proceso. No se ha reiniciado físicamente el sistema operativo durante una operación ni provocado un corte eléctrico.
 - GitHub usa una GPU virtual. La captura sobre una GPU real se comprobó por separado en el equipo de desarrollo, con elevación autorizada.
 - Los paquetes de prueba conservan la versión 1.0.0 y se generan con la configuración CI. No se publicaron como una nueva versión ni se generó una actualización firmada.
 
-La validación automática y la captura real de FPS quedaron aprobadas. Un reinicio real durante una operación y los dos ajustes de red siguen pendientes. Los resultados anteriores documentan qué pasos sí se ejecutaron, sin equiparar el cierre de un proceso con un reinicio del sistema operativo.
+La validación automática, la captura real de FPS y los dos ajustes de red quedaron aprobados. Sigue pendiente reiniciar Windows durante una operación real. El cierre forzado de un proceso no equivale a un reinicio del sistema operativo.

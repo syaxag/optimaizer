@@ -157,5 +157,6 @@ Las reproducciones adicionales se hicieron con datos ficticios, comandos de Taur
 - [x] Probar en Windows desechable la aplicación y reversión de 69 ajustes, registrar los dos omitidos y comprobar la restauración de un respaldo del formato anterior.
 - [x] Validar instalador y portable, cierre forzado, conservación de datos anteriores y desinstalación en Windows desechable.
 - [x] Validar FPS sobre una GPU real con elevación autorizada. PresentMon y el contador independiente de la escena mostraron 180,0 FPS.
+- [x] Aplicar y revertir `nic_power_off` y `nic_irq_mod_off` en Ethernet Realtek; comprobar cada valor original, reconexión y velocidad de enlace.
 - [ ] Validar el comportamiento tras un reinicio real durante una operación. El ensayo de cierre forzado no reinicia el sistema operativo.
 - [x] Sincronizar package-lock.json con la versión del proyecto y excluir __pycache__/ de Git.

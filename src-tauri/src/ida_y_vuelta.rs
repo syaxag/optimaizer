@@ -167,6 +167,29 @@ fn todos_los_ajustes_ida_y_vuelta() {
     assert!(fallos.is_empty(), "{} ajustes no hacen bien la ida y vuelta:\n{}", fallos.len(), fallos.join("\n"));
 }
 
+/// Prueba local y optativa de los dos ajustes que reinician la interfaz de red.
+/// Solo se activa de forma explícita y exige elevación; nunca ejecuta el catálogo completo.
+#[test]
+#[ignore = "reinicia adaptadores físicos: solo con autorización explícita en un equipo local"]
+fn ajustes_red_local_ida_y_vuelta() {
+    if std::env::var("OPTIMAIZER_PRUEBA_RED_LOCAL").as_deref() != Ok("acepto-corte") {
+        eprintln!("Prueba local de red desactivada; no se cambia ningún adaptador.");
+        return;
+    }
+    assert!(crate::win::is_admin(), "La prueba de red necesita una sesión elevada.");
+
+    let ids = ["nic_power_off", "nic_irq_mod_off"];
+    let catalogo = catalog();
+    for id in ids {
+        let tweak = catalogo
+            .tweaks
+            .iter()
+            .find(|t| t.id == id)
+            .unwrap_or_else(|| panic!("Falta el ajuste {id} en el catálogo"));
+        assert_eq!(ida_y_vuelta(tweak, false), Veredicto::Bien, "Falló {id}");
+    }
+}
+
 /// La prueba distingue un ajuste que revierte bien de uno que no (sobre una clave de prueba en HKCU).
 #[test]
 fn detecta_un_revertir_defectuoso() {
