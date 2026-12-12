@@ -37,7 +37,7 @@ Built with the community in collaboration with **[Rycerz eSports](https://www.in
    - `Optimaizer-Setup.exe` → **Installer** (recommended, ~3 MB, supports signed automatic updates and clean uninstall).
    - `Optimaizer-Portable.exe` → **Portable**, single executable with no installation.
 2. Launch it and accept the Administrator prompt (required to apply Windows system tweaks).
-3. If Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**. This appears because we don't yet pay for a commercial EV certificate; every Release includes **`SHA256SUMS.txt`**, direct **VirusTotal** verification links, and 100% auditable source code in this repository.
+3. If Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**. This appears because we don't yet pay for a commercial EV certificate; every Release includes **`SHA256SUMS.txt`** and, when a scan is uploaded, a direct **VirusTotal** link, plus the auditable source code in this repository.
 
 > Requirements: 64-bit Windows 10 or Windows 11 (~3–4 MB download using Windows' built-in WebView2). Languages: **English** and **Spanish** (auto-detected or switchable in *About*).
 
@@ -92,7 +92,7 @@ Undo tweaks individually or all at once, **export/import your settings as `.json
 
 ## Integrity Verification (SHA-256 & VirusTotal)
 
-Every [GitHub Release](https://github.com/syaxag/optimaizer/releases/latest) publishes `SHA256SUMS.txt` alongside direct **VirusTotal** scan links. Verify your download in PowerShell with:
+Every [GitHub Release](https://github.com/syaxag/optimaizer/releases/latest) publishes `SHA256SUMS.txt`; when a scan is uploaded, it also includes a direct **VirusTotal** link. Verify your download in PowerShell with:
 
 ```powershell
 Get-FileHash .\Optimaizer-Setup.exe -Algorithm SHA256

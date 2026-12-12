@@ -50,7 +50,8 @@ function index(before, after) {
     const f = floor[k] || 0, x = before[k], y = after[k];
     if (x == null || y == null || x + f <= 0 || y + f <= 0) return null;
     const r = dir === "low" ? (x + f) / (y + f) : (y + f) / (x + f);
-    return Math.min(2, Math.max(0.5, r));
+    const noise = { fps_avg: 0.04, fps_low: 0.08 }[k] ?? 0.02;
+    return Math.min(2, Math.max(0.5, Math.abs(r - 1) > noise ? r : 1));
   }).filter((r) => r != null);
   return rs.length ? 100 * Math.exp(rs.reduce((s, r) => s + Math.log(r), 0) / rs.length) : null;
 }

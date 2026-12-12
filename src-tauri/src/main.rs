@@ -64,8 +64,8 @@ async fn get_tweak_status() -> Result<std::collections::BTreeMap<String, Value>,
 }
 
 #[tauri::command]
-async fn apply_tweak(id: String) -> Result<tweaks::ApplyResult, String> {
-    let r = bg(move || tweaks::apply(&id)).await?;
+async fn apply_tweak(id: String, confirmed: Option<bool>) -> Result<tweaks::ApplyResult, String> {
+    let r = bg(move || if confirmed == Some(true) { tweaks::apply_confirmed(&id) } else { tweaks::apply(&id) }).await?;
     if r.ok {
         let _ = bench::mark_applied(""); // el "después" se medirá tras el próximo reinicio
     }
@@ -91,6 +91,11 @@ fn failure_report(r: &tweaks::ApplyResult, op: &'static str) {
 #[tauri::command]
 async fn applied_tweaks() -> Result<Vec<String>, String> {
     bg(tweaks::applied_ids).await
+}
+
+#[tauri::command]
+async fn tweak_history() -> Result<Vec<tweaks::OperationHistoryEntry>, String> {
+    bg(tweaks::operation_history).await?
 }
 
 #[tauri::command]
@@ -252,11 +257,15 @@ fn refresh_tray(app: &tauri::AppHandle) {
 fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let open = MenuItem::with_id(app, "open", tr!("Abrir Optimaizer", "Open Optimaizer"), true, None::<&str>)?;
+    let measurements = MenuItem::with_id(app, "measurements", tr!("Abrir mediciones", "Open measurements"), true, None::<&str>)?;
+    let tools = MenuItem::with_id(app, "tools", tr!("Abrir herramientas", "Open tools"), true, None::<&str>)?;
+    let startup = MenuItem::with_id(app, "startup", tr!("Abrir inicio de Windows", "Open Windows startup"), true, None::<&str>)?;
+    let cleanup = MenuItem::with_id(app, "cleanup", tr!("Abrir limpieza", "Open cleanup"), true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", tr!("Activar / Desactivar Modo Partida", "Toggle Match Mode"), true, None::<&str>)?;
     let purge = MenuItem::with_id(app, "purge", tr!("Liberar RAM en espera", "Free standby RAM"), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", tr!("Salir (restaura todo)", "Quit (restores everything)"), true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &toggle, &purge, &sep, &quit])
+    Menu::with_items(app, &[&open, &measurements, &tools, &startup, &cleanup, &toggle, &purge, &sep, &quit])
 }
 
 /// Aviso discreto de Windows. Mientras juegas a pantalla completa, Windows no lo muestra encima del juego:
@@ -275,6 +284,7 @@ fn start_auto_watcher(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
             if let Some((pid, exe, mut r)) = auto::tick(&mut games, &mut last) {
+                if !game::is_active() { continue; }
                 notify(
                     &app,
                     tr!("Modo Partida activado", "Match Mode turned on"),
@@ -433,6 +443,28 @@ async fn remove_bloat(patterns: Vec<String>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn list_game_originals() -> Result<Vec<String>, String> {
+    bg(game::owned_preferences).await?
+}
+
+#[tauri::command]
+async fn prepare_game(path: String, exe: String, enabled: bool) -> Result<Value, String> {
+    bg(move || {
+        let gpu = game::set_gpu_preference(&path, enabled);
+        let priority = if win::is_admin() { game::set_persistent_priority(&exe, enabled) }
+            else { Err(tr!("Necesita permisos de administrador", "Administrator rights needed").into()) };
+        auto::mark_dirty();
+        serde_json::json!({
+            "ok": gpu.is_ok() && priority.is_ok(),
+            "rows": [
+                ["GPU", gpu.map(|_| "OK".to_string()).unwrap_or_else(|e| e)],
+                ["CPU", priority.map(|_| "OK".to_string()).unwrap_or_else(|e| e)]
+            ]
+        })
+    }).await
+}
+
+#[tauri::command]
 async fn set_gpu_preference(path: String, high: bool) -> Result<(), String> {
     let r = bg(move || game::set_gpu_preference(&path, high)).await?;
     auto::mark_dirty();
@@ -460,8 +492,9 @@ fn auto_game_set(exe: String, on: bool) -> Result<(), String> {
 
 /// FPS en tus juegos (PresentMon): empieza a escuchar antes de abrir el juego.
 #[tauri::command]
-async fn fps_game_start(exe: String) -> Result<(), String> {
-    bg(move || presentmon::start(&exe, presentmon::SECONDS)).await?
+async fn fps_game_start(exe: String, context: Option<String>) -> Result<(), String> {
+    let context = context.unwrap_or_default();
+    bg(move || presentmon::start(&exe, &context, presentmon::SECONDS)).await?
 }
 
 /// Empieza los 60 s ya (lo mismo que Ctrl+Mayús+F10).
@@ -582,6 +615,7 @@ fn main() {
             apply_tweak,
             revert_tweak,
             applied_tweaks,
+            tweak_history,
             restart_explorer,
             create_restore_point,
             scan_junk,
@@ -624,6 +658,8 @@ fn main() {
             list_bloat,
             remove_bloat,
             set_gpu_preference,
+            prepare_game,
+            list_game_originals,
             list_gpu_preferences,
             list_drivers,
             scan_driver_updates,
@@ -680,6 +716,17 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show_main(app),
+                    "measurements" | "tools" | "startup" | "cleanup" => {
+                        use tauri::Emitter;
+                        let view = match e.id.as_ref() {
+                            "measurements" => "mediciones",
+                            "tools" => "herramientas",
+                            "startup" => "inicio",
+                            _ => "limpieza",
+                        };
+                        show_main(app);
+                        let _ = app.emit("tray-navigate", view);
+                    }
                     "toggle" => {
                         if game::is_active() {
                             end_game_mode(app, "tray");
@@ -690,7 +737,7 @@ fn main() {
                                 let r = game::start(None);
                                 auto::set_auto_session(false);
                                 refresh_tray(&app2);
-                                let _ = app2.emit("game-mode-auto", serde_json::json!({ "steps": r["steps"], "exe": "bandeja" }));
+                                let _ = app2.emit("game-mode-auto", serde_json::json!({ "steps": r["steps"], "active": r["active"], "exe": "bandeja" }));
                                 notify(&app2, tr!("Modo Partida activado", "Match Mode active"), tr!("Activado desde la bandeja del sistema.", "Turned on from the system tray."));
                             });
                         }

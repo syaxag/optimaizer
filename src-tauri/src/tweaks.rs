@@ -16,6 +16,17 @@ use crate::ps;
 
 static CATALOG_JSON: &str = include_str!("../catalog/tweaks.json");
 static BACKUP_LOCK: Mutex<()> = Mutex::new(());
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
+const HISTORY_LIMIT: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperationHistoryEntry {
+    pub at: u64,
+    pub id: String,
+    pub operation: String,
+    pub ok: bool,
+    pub reboot: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Category {
@@ -152,6 +163,20 @@ fn read_raw(path: &str, name: &str) -> Option<RegValue> {
     root.open_subkey_with_flags(&sub, KEY_READ).ok()?.get_raw_value(name).ok()
 }
 
+fn read_raw_checked(path: &str, name: &str) -> Result<Option<RegValue>, String> {
+    let (root, sub) = split_path(path)?;
+    let key = match root.open_subkey_with_flags(&sub, KEY_READ) {
+        Ok(k) => k,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    match key.get_raw_value(name) {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 fn key_exists(path: &str) -> bool {
     split_path(path).map(|(r, s)| r.open_subkey_with_flags(&s, KEY_READ).is_ok()).unwrap_or(false)
 }
@@ -232,12 +257,14 @@ fn decode_sz(b: &[u8]) -> String {
 fn reg_set(path: &str, name: &str, kind: &str, value: &Value) -> Result<(), String> {
     let (root, sub) = split_path(path)?;
     if value.is_null() {
-        if let Ok(k) = root.open_subkey_with_flags(&sub, KEY_SET_VALUE) {
-            match k.delete_value(name) {
+        match root.open_subkey_with_flags(&sub, KEY_SET_VALUE) {
+            Ok(k) => match k.delete_value(name) {
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("{path}\\{name}: {e}")),
-            }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e.to_string()),
         }
         return Ok(());
     }
@@ -329,7 +356,7 @@ fn svc_start(name: &str) -> Option<u32> {
 
 // ───────────────────────────── Copia de seguridad ─────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 enum Prev {
     Reg { existed: bool, vtype: u32, hex: String, key_from: Option<String> },
@@ -342,12 +369,16 @@ enum Prev {
 struct BackupEntry {
     applied_at: u64,
     prev: Vec<Prev>,
+    #[serde(default)]
+    attempted: Option<Vec<usize>>,
 }
 
 pub fn data_dir() -> PathBuf {
-    // Las pruebas usan su propia carpeta: nunca tocan los valores originales guardados del usuario.
+    // Las pruebas usan su carpeta aislada salvo ensayos manuales que apuntan explícitamente a los datos reales.
     #[cfg(test)]
-    let dir = std::env::temp_dir().join("optimaizer-pruebas");
+    let dir = std::env::var_os("OPTIMAIZER_TEST_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("optimaizer-pruebas"));
     #[cfg(not(test))]
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
     #[cfg(not(test))]
@@ -360,32 +391,64 @@ fn backup_file() -> PathBuf {
     data_dir().join("backup.json")
 }
 
+fn history_file() -> PathBuf {
+    data_dir().join("history.json")
+}
+
+fn read_history(path: &std::path::Path) -> Result<Vec<OperationHistoryEntry>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("History JSON: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("History: {e}")),
+    }
+}
+
+pub fn operation_history() -> Result<Vec<OperationHistoryEntry>, String> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut entries = read_history(&history_file())?;
+    entries.reverse();
+    Ok(entries)
+}
+
+fn append_history(entry: OperationHistoryEntry) -> Result<(), String> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = history_file();
+    let mut entries = read_history(&path)?;
+    entries.push(entry);
+    if entries.len() > HISTORY_LIMIT {
+        entries.drain(..entries.len() - HISTORY_LIMIT);
+    }
+    let text = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)
+        .and_then(|_| std::fs::rename(&tmp, path))
+        .map_err(|e| format!("History write: {e}"))
+}
+
+fn record_operation(id: &str, operation: &str, result: &ApplyResult) {
+    let _ = append_history(OperationHistoryEntry {
+        at: now(), id: id.to_string(), operation: operation.to_string(), ok: result.ok, reboot: result.reboot,
+    });
+}
+
+fn read_backup(path: &std::path::Path) -> Result<BTreeMap<String, BackupEntry>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Backup JSON: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(e) => Err(format!("Backup: {e}")),
+    }
+}
+
+fn load_backup_checked() -> Result<BTreeMap<String, BackupEntry>, String> {
+    read_backup(&backup_file())
+}
+
 fn load_backup() -> BTreeMap<String, BackupEntry> {
-    // Solo «no existe» significa copia vacía. Si existe pero no se deja leer (antivirus, otra lectura a la vez)
-    // se reintenta; si sigue sin poderse, se aparta: guardar encima borraría los valores originales.
-    let mut text = None;
-    for _ in 0..8 {
-        match std::fs::read_to_string(backup_file()) {
-            Ok(s) => {
-                text = Some(s);
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BTreeMap::new(),
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(120)),
-        }
-    }
-    let Some(s) = text else {
-        let _ = std::fs::rename(backup_file(), data_dir().join(format!("backup.ilegible-{}.json", now())));
-        return BTreeMap::new();
-    };
-    match serde_json::from_str(&s) {
-        Ok(b) => b,
-        Err(_) => {
-            // Archivo dañado (apagón a mitad de guardar…): se aparta en vez de sobrescribirlo, para no perder los originales.
-            let _ = std::fs::rename(backup_file(), data_dir().join(format!("backup.danado-{}.json", now())));
-            BTreeMap::new()
-        }
-    }
+    load_backup_checked().unwrap_or_default()
+}
+
+fn failed(id: &str, message: String) -> ApplyResult {
+    ApplyResult { id: id.into(), ok: false, message, reboot: false, restart_explorer: false, unchanged: false }
 }
 
 fn save_backup(b: &BTreeMap<String, BackupEntry>) -> Result<(), String> {
@@ -397,9 +460,9 @@ fn save_backup(b: &BTreeMap<String, BackupEntry>) -> Result<(), String> {
         .map_err(|e| trf!("No se pudo guardar la copia de seguridad: {e}", "Couldn't save the backup: {e}"))
 }
 
-fn snapshot(action: &Action) -> Prev {
-    match action {
-        Action::Reg { path, name, .. } => match read_raw(path, name) {
+fn snapshot(action: &Action) -> Result<Prev, String> {
+    Ok(match action {
+        Action::Reg { path, name, .. } => match read_raw_checked(path, name)? {
             Some(v) => Prev::Reg { existed: true, vtype: v.vtype as u32, hex: hex_encode(&v.bytes), key_from: None },
             None => Prev::Reg {
                 existed: false,
@@ -408,10 +471,10 @@ fn snapshot(action: &Action) -> Prev {
                 key_from: if key_exists(path) { None } else { Some(deepest_existing(path)) },
             },
         },
-        Action::Svc { name, .. } => Prev::Svc { start: svc_start(name) },
-        Action::Ps { read, .. } if !read.is_empty() => Prev::Ps { value: ps::run(read).unwrap_or_default() },
+        Action::Svc { name, .. } => Prev::Svc { start: read_raw_checked(&svc_path(name), "Start")?.and_then(|v| v.bytes.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))) },
+        Action::Ps { read, .. } if !read.is_empty() => Prev::Ps { value: ps::run(read)? },
         Action::Ps { .. } => Prev::None,
-    }
+    })
 }
 
 // ───────────────────────────── Aplicar / revertir ─────────────────────────────
@@ -479,6 +542,21 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
     }
 }
 
+fn restore_verified(action: &Action, previous: Option<&Prev>) -> Result<(), String> {
+    revert_action(action, previous)?;
+    if let Some(prev) = previous {
+        if !matches!(prev, Prev::None) {
+            let actual = snapshot(action)?;
+            let equal = match (prev, &actual) {
+                (Prev::Reg { existed: a, vtype: at, hex: ah, .. }, Prev::Reg { existed: b, vtype: bt, hex: bh, .. }) => a == b && (!a || (at == bt && ah == bh)),
+                _ => prev == &actual,
+            };
+            if !equal { return Err("Original value verification failed".into()); }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct ApplyResult {
     pub id: String,
@@ -491,10 +569,12 @@ pub struct ApplyResult {
 }
 
 pub fn apply(id: &str) -> ApplyResult {
-    match find(id) {
+    let result = match find(id) {
         Ok(t) => apply_tweak(&t),
         Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false },
-    }
+    };
+    record_operation(id, "apply", &result);
+    result
 }
 
 /// ¿El ajuste lee o cambia el plan de energía activo?
@@ -502,13 +582,20 @@ fn uses_active_plan(t: &Tweak) -> bool {
     t.actions.iter().any(|a| matches!(a, Action::Ps { apply, read, .. } if apply.contains("getactivescheme") || read.contains("getactivescheme")))
 }
 
-/// GUID del plan al principio de una copia "plan|valor".
-fn plan_of(v: &str) -> Option<&str> {
-    let (p, _) = v.split_once('|')?;
-    (p.len() == 36 && p.matches('-').count() == 4).then_some(p)
+fn apply_tweak(t: &Tweak) -> ApplyResult {
+    apply_tweak_confirmed(t, false)
 }
 
-fn apply_tweak(t: &Tweak) -> ApplyResult {
+pub fn apply_confirmed(id: &str) -> ApplyResult {
+    let result = match find(id) {
+        Ok(t) => apply_tweak_confirmed(&t, true),
+        Err(e) => failed(id, e),
+    };
+    record_operation(id, "apply", &result);
+    result
+}
+
+fn apply_tweak_confirmed(t: &Tweak, confirmed: bool) -> ApplyResult {
     let id = t.id.as_str();
     // Durante el Modo Partida está puesto el plan temporal de alto rendimiento: lo que se guardara como
     // «original» sería ese plan, y al salir del Modo Partida se desharía el ajuste sin avisar.
@@ -516,29 +603,27 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
         return ApplyResult { id: id.into(), ok: false, message: tr!("Desactiva el Modo Partida antes de cambiar ajustes de energía", "Turn off Match Mode before changing power settings").into(), reboot: false, restart_explorer: false, unchanged: false };
     }
     let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut backup = load_backup();
+    let mut backup = match load_backup_checked() { Ok(b) => b, Err(e) => return failed(id, e) };
     let missing = backup.get(id).map(|e| e.prev.len() < t.actions.len()).unwrap_or(true);
     let created = !backup.contains_key(id);
-    // Ajustes de energía guardados en otro plan (p. ej. se cambió de plan desde entonces): el original que
-    // hay que guardar es el del plan activo ahora; si no, al revertir se tocaría el plan equivocado.
-    if !missing {
-        if let Some(e) = backup.get_mut(id) {
-            let mut changed = false;
-            for (i, a) in t.actions.iter().enumerate() {
-                let Some(Prev::Ps { value }) = e.prev.get(i) else { continue };
-                let Some(old) = plan_of(value).map(str::to_string) else { continue };
-                let fresh = snapshot(a);
-                if let Prev::Ps { value: nv } = &fresh {
-                    if plan_of(nv).is_some_and(|p| !p.eq_ignore_ascii_case(&old)) {
-                        e.prev[i] = fresh;
-                        changed = true;
-                    }
+    if let Some(entry) = backup.get(id) {
+        let checks = ps_checks(&[t]);
+        for (i, action) in t.actions.iter().enumerate() {
+            let Some(original) = entry.prev.get(i) else { continue };
+            let current = match snapshot(action) { Ok(value) => value, Err(e) => return failed(id, e) };
+            if let (Prev::Ps { value: old }, Prev::Ps { value: fresh }) = (original, &current) {
+                let plan = |value: &str| value.split_once('|').map(|(guid, _)| guid.to_ascii_lowercase()).filter(|guid| guid.len() == 36);
+                if plan(old).is_some() && plan(old) != plan(fresh) {
+                    return failed(id, tr!("Restaura primero el ajuste del plan anterior.", "Restore the previous power plan setting first.").into());
                 }
             }
-            if changed {
-                if let Err(e) = save_backup(&backup) {
-                    return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false };
-                }
+            let wanted = match action {
+                Action::Reg { path, name, kind, value } => reg_matches(path, name, kind, value),
+                Action::Svc { name, start } => svc_start(name) == Some(start_code(start)),
+                Action::Ps { .. } => checks.get(&format!("{}#{}", t.id, i)).copied().flatten() == Some(true),
+            };
+            if !wanted && current != *original && !confirmed {
+                return failed(id, "EXTERNAL_CHANGE".into());
             }
         }
     }
@@ -547,44 +632,58 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
             // Una versión nueva añadió acciones a un ajuste ya aplicado: guarda el original solo de las nuevas.
             Some(e) => {
                 let from = e.prev.len();
-                e.prev.extend(t.actions[from..].iter().map(snapshot));
+                match t.actions[from..].iter().map(snapshot).collect::<Result<Vec<_>, _>>() {
+                    Ok(prev) => e.prev.extend(prev), Err(e) => return failed(id, e),
+                }
             }
             None => {
-                let prev = t.actions.iter().map(snapshot).collect();
-                backup.insert(id.to_string(), BackupEntry { applied_at: now(), prev });
+                let prev = match t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>() { Ok(p) => p, Err(e) => return failed(id, e) };
+                backup.insert(id.to_string(), BackupEntry { applied_at: now(), prev, attempted: Some(Vec::new()) });
             }
         }
         if let Err(e) = save_backup(&backup) {
             return ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false };
         }
     }
-    let errors: Vec<String> = t.actions.iter().filter_map(|a| apply_action(a).err()).collect();
-    // Con caminos alternativos basta con que uno funcione.
-    let ok = errors.is_empty() || (t.any && errors.len() < t.actions.len());
-    // No cambió nada o falló parcialmente sin ser `t.any`: deshacer lo aplicado y quitar la copia recién hecha.
+    let mut errors = Vec::new();
+    let mut attempted = Vec::new();
+    for (i, action) in t.actions.iter().enumerate() {
+        attempted.push(i);
+        if let Some(entry) = backup.get_mut(id) {
+            if let Some(indices) = entry.attempted.as_mut() {
+                if !indices.contains(&i) { indices.push(i); }
+            }
+        }
+        if let Err(e) = save_backup(&backup) { return failed(id, e); }
+        if let Err(e) = apply_action(action) {
+            errors.push(e);
+            if !t.any { break; }
+        }
+    }
+    let ok = errors.is_empty() || (t.any && errors.len() < attempted.len());
     if created && !ok {
-        if errors.len() < t.actions.len() {
-            if let Some(entry) = backup.get(id) {
-                for (i, a) in t.actions.iter().enumerate() {
-                    let _ = revert_action(a, entry.prev.get(i));
+        let mut restored = true;
+        if let Some(entry) = backup.get(id) {
+            for &i in attempted.iter().rev() {
+                if let Err(e) = restore_verified(&t.actions[i], entry.prev.get(i)) {
+                    errors.push(format!("Recovery: {e}"));
+                    restored = false;
                 }
             }
         }
-        backup.remove(id);
-        let _ = save_backup(&backup);
+        if restored {
+            backup.remove(id);
+            if let Err(e) = save_backup(&backup) { errors.push(e); }
+        }
     }
-    // Comprobación real: tras aplicar se vuelve a leer Windows. Si no hay nada puesto, no se dice «Aplicado»
-    // (los ajustes que piden reiniciar se comprueban al volver a abrir).
     let mut not_set = false;
     if ok && !t.reboot {
-        let (hits, total) = real_hits(t, &ps_checks(&[t]));
-        if total > 0 && hits == 0 {
-            not_set = true;
-            if created {
-                backup.remove(id);
-                let _ = save_backup(&backup);
-            }
+        let checks = ps_checks(&[t]);
+        if t.actions.iter().enumerate().any(|(i, a)| matches!(a, Action::Ps { .. }) && checks.get(&format!("{}#{}", t.id, i)).copied().flatten().is_none()) {
+            return failed(id, tr!("No se pudo verificar el cambio. Se conserva el respaldo para restaurar o reintentar.", "The change could not be verified. The backup is preserved for restoring or retrying.").into());
         }
+        let (hits, total) = real_hits(t, &checks);
+        not_set = total > 0 && hits == 0;
     }
     let ok = ok && !not_set;
     if ok && !t.live.is_empty() {
@@ -613,16 +712,18 @@ fn apply_tweak(t: &Tweak) -> ApplyResult {
 }
 
 pub fn revert(id: &str) -> ApplyResult {
-    match find(id) {
+    let result = match find(id) {
         Ok(t) => revert_tweak(&t),
         Err(e) => ApplyResult { id: id.into(), ok: false, message: e, reboot: false, restart_explorer: false, unchanged: false },
-    }
+    };
+    record_operation(id, "revert", &result);
+    result
 }
 
 fn revert_tweak(t: &Tweak) -> ApplyResult {
     let id = t.id.as_str();
     let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut backup = load_backup();
+    let mut backup = match load_backup_checked() { Ok(b) => b, Err(e) => return failed(id, e) };
     let entry = backup.get(id).cloned();
     if entry.is_none() {
         // Optimaizer no aplicó este ajuste: el PC ya venía así. No se toca nada de lo que puso el usuario u otro programa.
@@ -640,22 +741,19 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
         };
     }
     let mut errors = vec![];
-    for (i, a) in t.actions.iter().enumerate() {
+    for (i, a) in t.actions.iter().enumerate().rev() {
+        if entry.as_ref().and_then(|e| e.attempted.as_ref()).is_some_and(|indices| !indices.contains(&i)) { continue; }
         let p = entry.as_ref().and_then(|e| e.prev.get(i));
         if entry.is_some() && p.is_none() {
             continue; // acción añadida en una versión posterior y nunca aplicada: no hay nada que deshacer
         }
-        if let Err(e) = revert_action(a, p) {
+        if let Err(e) = restore_verified(a, p) {
             errors.push(e);
         }
     }
-    // Un valor bloqueado tampoco se pudo cambiar al aplicar: no hay nada que deshacer en él.
-    if t.any && errors.len() < t.actions.len() {
-        errors.clear();
-    }
     if errors.is_empty() {
         backup.remove(id);
-        let _ = save_backup(&backup);
+        if let Err(e) = save_backup(&backup) { errors.push(e); }
         if !t.live.is_empty() {
             crate::live::refresh(&t.live);
         }
@@ -676,7 +774,7 @@ fn revert_tweak(t: &Tweak) -> ApplyResult {
 
 /// Estado de todos los ajustes: "on" | "off" | "partial", más si tenemos copia de seguridad.
 /// Ejecuta de una vez las comprobaciones PowerShell de los ajustes dados (mucho más rápido que una a una).
-fn ps_checks(tweaks: &[&Tweak]) -> BTreeMap<String, bool> {
+fn ps_checks(tweaks: &[&Tweak]) -> BTreeMap<String, Option<bool>> {
     let mut script = String::from("$r=@{}\n");
     let mut any = false;
     for t in tweaks {
@@ -684,7 +782,7 @@ fn ps_checks(tweaks: &[&Tweak]) -> BTreeMap<String, bool> {
             if let Action::Ps { check, .. } = a {
                 any = true;
                 script.push_str(&format!(
-                    "try {{ $r['{}#{}'] = [bool](& {{ {} }}) }} catch {{ $r['{}#{}'] = $false }}\n",
+                    "try {{ $r['{}#{}'] = [bool](& {{ {} }}) }} catch {{ $r['{}#{}'] = $null }}\n",
                     t.id, i, check, t.id, i
                 ));
             }
@@ -698,13 +796,13 @@ fn ps_checks(tweaks: &[&Tweak]) -> BTreeMap<String, bool> {
 }
 
 /// Cuántas acciones del ajuste están puestas de verdad en Windows ahora mismo: (puestas, comprobables).
-fn real_hits(t: &Tweak, ps_results: &BTreeMap<String, bool>) -> (usize, usize) {
+fn real_hits(t: &Tweak, ps_results: &BTreeMap<String, Option<bool>>) -> (usize, usize) {
     let (mut hits, mut total) = (0, 0);
     for (i, a) in t.actions.iter().enumerate() {
         let m = match a {
             Action::Reg { path, name, kind, value } => Some(reg_matches(path, name, kind, value)),
             Action::Svc { name, start } => svc_start(name).map(|c| c == start_code(start) || (c == 4 && start == "manual")),
-            Action::Ps { .. } => ps_results.get(&format!("{}#{}", t.id, i)).copied(),
+            Action::Ps { .. } => ps_results.get(&format!("{}#{}", t.id, i)).copied().flatten(),
         };
         if let Some(m) = m {
             total += 1;
@@ -716,23 +814,27 @@ fn real_hits(t: &Tweak, ps_results: &BTreeMap<String, bool>) -> (usize, usize) {
     (hits, total)
 }
 
-/// Estado real de cada ajuste, leído de Windows (no de lo que Optimaizer cree haber aplicado).
-/// De paso limpia los «falsos aplicados»: ajustes con copia guardada de los que Windows no tiene nada puesto
-/// (una versión anterior dijo «Aplicado» sin que el cambio llegara a hacerse). Así salen desmarcados, no cuentan
-/// como aplicados y, si se vuelven a activar, se guarda el valor original de ese momento.
+/// Lee el estado sin eliminar originales. Una lectura fallida es desconocida.
 pub fn status_all() -> BTreeMap<String, Value> {
     let cat = catalog();
     let all: Vec<&Tweak> = cat.tweaks.iter().collect();
     let ps_results = ps_checks(&all);
-    let ps_ok = !ps_results.is_empty();
+
 
     let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut backup = load_backup();
-    let mut dropped = false;
+    let backup_result = load_backup_checked();
+    let unreadable = backup_result.is_err();
+    let backup = backup_result.unwrap_or_default();
     let mut out = BTreeMap::new();
     for t in &cat.tweaks {
         let (hits, total) = real_hits(t, &ps_results);
-        let state = if total == 0 || hits == 0 {
+        let registry_error = t.actions.iter().any(|a| match a {
+            Action::Reg { path, name, .. } => read_raw_checked(path, name).is_err(),
+            Action::Svc { name, .. } => read_raw_checked(&svc_path(name), "Start").is_err(),
+            _ => false,
+        });
+        let unknown = unreadable || registry_error || t.actions.iter().enumerate().any(|(i, a)| matches!(a, Action::Ps { .. }) && ps_results.get(&format!("{}#{}", t.id, i)).copied().flatten().is_none());
+        let state = if unknown { "unknown" } else if total == 0 || hits == 0 {
             "off"
         } else if hits == total || (t.any && backup.contains_key(&t.id)) {
             "on"
@@ -743,19 +845,10 @@ pub fn status_all() -> BTreeMap<String, Value> {
             // (p. ej. servicios que ya vienen en manual): no es «aplicado parcialmente».
             "off"
         };
-        // Falso aplicado: se pudo comprobar, no hay nada puesto y no está esperando un reinicio.
-        let has_ps = t.actions.iter().any(|a| matches!(a, Action::Ps { .. }));
-        if backup.contains_key(&t.id) && total > 0 && hits == 0 && !t.reboot && (!has_ps || ps_ok) {
-            backup.remove(&t.id);
-            dropped = true;
-        }
         out.insert(
             t.id.clone(),
             serde_json::json!({ "state": state, "backup": backup.contains_key(&t.id) }),
         );
-    }
-    if dropped {
-        let _ = save_backup(&backup);
     }
     out
 }
@@ -822,6 +915,86 @@ fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_original_restores_after_new_version_load() {
+        const BASE: &str = r"Software\OptimaizerLegacyMigrationTest";
+        let root = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = root.create_subkey(BASE).unwrap();
+        key.set_value("Value", &1u32).unwrap();
+        let tweak: Tweak = serde_json::from_value(serde_json::json!({
+            "id":"selftest_legacy_restore", "category":"juegos", "name":"test", "description":"",
+            "level":0, "risk":"bajo", "actions":[
+                {"t":"reg","path":format!(r"HKCU\{BASE}"),"name":"Value","kind":"dword","value":1}
+            ]
+        })).unwrap();
+        {
+            let _guard = BACKUP_LOCK.lock().unwrap();
+            let mut backup = load_backup_checked().unwrap();
+            let legacy = serde_json::json!({"applied_at":1,"prev":[{"t":"reg","existed":true,"vtype":4,"hex":"07000000","key_from":null}]});
+            backup.insert(tweak.id.clone(), serde_json::from_value(legacy).unwrap());
+            save_backup(&backup).unwrap();
+        }
+        let result = revert_tweak(&tweak);
+        assert!(result.ok, "{}", result.message);
+        assert_eq!(key.get_value::<u32, _>("Value").unwrap(), 7);
+        assert!(!load_backup_checked().unwrap().contains_key(&tweak.id));
+        root.delete_subkey_all(BASE).unwrap();
+    }
+
+    #[test]
+    fn legacy_backup_and_read_errors_remain_recoverable() {
+        let file = std::env::temp_dir().join(format!("optimaizer-legacy-{}.json", std::process::id()));
+        let legacy = r#"{"old":{"applied_at":1,"prev":[{"t":"ps","value":"original"}]}}"#;
+        std::fs::write(&file, legacy).unwrap();
+        let backup = read_backup(&file).unwrap();
+        assert!(backup["old"].attempted.is_none());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
+        assert!(read_backup(file.parent().unwrap()).is_err());
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn malformed_backup_is_preserved() {
+        let file = std::env::temp_dir().join(format!("optimaizer-invalid-{}.json", std::process::id()));
+        std::fs::write(&file, "{broken").unwrap();
+        assert!(read_backup(&file).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{broken");
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn failed_recovery_keeps_original() {
+        let t: Tweak = serde_json::from_value(serde_json::json!({
+            "id":"selftest_recovery", "category":"juegos", "name":"test", "description":"",
+            "level":0, "risk":"bajo", "actions":[
+                {"t":"ps","read":"'original'","apply":"throw 'apply failure'",
+                 "revert":"throw 'restore failure'","check":"throw 'read failure'"}
+            ]
+        })).unwrap();
+        let r = apply_tweak(&t);
+        assert!(!r.ok && r.message.contains("Recovery:"));
+        assert!(load_backup_checked().unwrap().contains_key(&t.id));
+        assert_eq!(ps_checks(&[&t]).get("selftest_recovery#0"), Some(&None));
+        let _g = BACKUP_LOCK.lock().unwrap();
+        let mut backup = load_backup_checked().unwrap();
+        backup.remove(&t.id);
+        save_backup(&backup).unwrap();
+    }
+
+    #[test]
+    fn snapshot_failure_prevents_apply() {
+        let t: Tweak = serde_json::from_value(serde_json::json!({
+            "id":"selftest_snapshot", "category":"juegos", "name":"test", "description":"",
+            "level":0, "risk":"bajo", "actions":[
+                {"t":"ps","read":"throw 'snapshot unavailable'","apply":"throw 'must not run'",
+                 "revert":"","check":"$false"}
+            ]
+        })).unwrap();
+        let r = apply_tweak(&t);
+        assert!(!r.ok && !r.message.contains("must not run"));
+        assert!(!load_backup_checked().unwrap().contains_key(&t.id));
+    }
+
     use super::*;
 
     /// Desmarcar un ajuste que Optimaizer nunca aplicó no debe tocar nada (antes borraba los valores del usuario).

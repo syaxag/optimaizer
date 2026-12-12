@@ -322,6 +322,8 @@ impl ToolResult {
 }
 
 static BUSY: Mutex<()> = Mutex::new(());
+pub fn is_busy() -> bool { BUSY.try_lock().is_err() }
+
 
 /// Arranca un programa y espera como máximo `mins` minutos. Devuelve (código, salida decodificada).
 fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), String> {
@@ -1088,24 +1090,34 @@ fn gpu_stack_reset() -> Result<ToolResult, String> {
     let script = r#"
 $gpus=@(Get-PnpDevice -Class Display -Status OK -EA SilentlyContinue | Where-Object { $_.FriendlyName -notmatch 'Basic|Remote|Virtual|Parsec|Meta' })
 if (-not $gpus.Count) { throw 'No display adapter' }
-$names=@()
+$results=@()
 foreach ($g in $gpus) {
-  pnputil.exe /restart-device "$($g.InstanceId)" | Out-Null
-  $names += [string]$g.FriendlyName
+  $output = pnputil.exe /restart-device "$($g.InstanceId)" 2>&1
+  $code = $LASTEXITCODE
+  $status = [string](Get-PnpDevice -InstanceId $g.InstanceId -EA SilentlyContinue).Status
+  $results += @{ name=[string]$g.FriendlyName; code=$code; status=$status; detail=($output | Out-String).Trim() }
 }
-$names -join ', '
+ConvertTo-Json -InputObject @($results) -Compress
 "#;
-    let restarted = ps::run(script)?;
+    gpu_restart_result(&ps::run(script)?)
+}
+
+fn gpu_restart_result(raw: &str) -> Result<ToolResult, String> {
+    let results: Vec<Value> = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    if results.is_empty() { return Err("No display adapter result".into()); }
+    let success = results.iter().filter(|r| r["code"] == 0 && r["status"] == "OK").count();
+    let reboot = results.iter().any(|r| r["code"] == 3010);
+    let rows = results.iter().map(|r| (
+        r["name"].as_str().unwrap_or("?").into(),
+        format!("{} | {} | {}", r["code"], r["status"].as_str().unwrap_or("?"), r["detail"].as_str().unwrap_or(""))
+    )).collect();
     Ok(ToolResult {
-        level: "ok",
-        summary: tr!("Driver de gráfica reiniciado correctamente.", "Graphics driver restarted cleanly.").into(),
-        rows: vec![(tr!("Adaptadores reiniciados", "Restarted adapters").into(), restarted)],
-        note: tr!("El escritorio (DWM) y las salidas de vídeo se han refrescado sin necesidad de reiniciar Windows.", "The desktop compositor (DWM) and display outputs were refreshed without restarting Windows.").into(),
+        level: if success == results.len() { "ok" } else if success > 0 || reboot { "warn" } else { "bad" },
+        summary: tr!("Adaptadores reiniciados", "Restarted adapters").to_string() + &format!(": {success}/{}", results.len()),
+        rows,
+        note: if reboot { tr!("Reinicia Windows para completar.", "Restart Windows to finish.").into() } else { String::new() },
     })
 }
-
-// ───────────────────────── Apps preinstaladas ─────────────────────────
-
 pub struct Bloat {
     pub pattern: &'static str,
     pub name: &'static str,
@@ -1397,5 +1409,20 @@ pub fn remove_bloat(patterns: &[String]) -> Value {
                 .map(|p| serde_json::json!({ "pattern": p, "ok": false, "message": tr!("No se pudo quitar la app", "Couldn't remove the app") }))
                 .collect(),
         ),
+    }
+}
+
+
+#[cfg(test)]
+mod restart_tests {
+    #[test]
+    fn partial_failure_and_reboot_are_visible() {
+        let partial = super::gpu_restart_result(r#"[{"name":"A","code":0,"status":"OK"},{"name":"B","code":5,"status":"Error"}]"#).unwrap();
+        assert_eq!(partial.level, "warn");
+        assert!(partial.summary.ends_with("1/2"));
+        let reboot = super::gpu_restart_result(r#"[{"name":"A","code":3010,"status":"OK"}]"#).unwrap();
+        assert_eq!(reboot.level, "warn");
+        assert!(!reboot.note.is_empty());
+        assert_eq!(super::gpu_restart_result(r#"[{"name":"A","code":5,"status":"Error"}]"#).unwrap().level, "bad");
     }
 }

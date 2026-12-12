@@ -117,6 +117,7 @@
       <div class="nav-label">Tu PC</div>
       <button class="nav" data-view="mediciones" data-group="mediciones"><svg class="i"><use href="#i-pulse" /></svg>Mediciones</button>
       <button class="nav" data-view="respaldo" data-group="respaldo"><svg class="i"><use href="#i-undo" /></svg>Respaldo</button>
+      <button class="nav" data-view="tareas" data-group="tareas"><svg class="i"><use href="#i-clock" /></svg>Tareas<span id="task-badge" class="nav-badge" hidden></span></button>
     </nav>
     <div class="foot-links">
       <button class="foot-link" data-view="rycerz" data-go="rycerz"><span class="i-team" aria-hidden="true"></span>Rycerz eSports</button>
@@ -163,6 +164,9 @@
           </div>
         </div>
 
+        <div class="quick-head"><h2>Accesos rápidos</h2><span class="muted small">Elige qué secciones quieres tener a mano.</span></div>
+        <div id="quick-actions" class="grid quick-actions"></div>
+
         <h2>Tus mediciones</h2>
         <div id="meas-sum" class="card meas-sum"><div class="muted">Cargando…</div></div>
 
@@ -186,7 +190,7 @@
         <div id="bench" class="card bench"><div class="muted">Cargando…</div></div>
 
         <h2>FPS en tus juegos</h2>
-        <p class="sect-sub">Los FPS de tu juego de verdad, en tu partida. Es la prueba que más se parece a lo que vas a notar.</p>
+        <p class="sect-sub">Los FPS de tu juego de verdad, en tu partida. Guarda el mapa/modo y la calidad gráfica para comparar pasadas, incluidos los tirones.</p>
         <ol id="fpsg-guide" class="guide"></ol>
         <div id="fpsgame" class="card bench"><div class="muted">Cargando…</div></div>
 
@@ -209,6 +213,14 @@
           <div><span class="n">2</span><span><b>Revisa la lista</b>Desmarca lo que no quieras. Lo que ya tienes activo se salta.</span></div>
           <div><span class="n">3</span><span><b>Aplica y reinicia</b>Se crea un punto de restauración y guardamos tus valores originales.</span></div>
         </div>
+        <div class="profile-compare-tools"><button class="btn" id="compare-profiles" type="button" aria-expanded="false">Comparar perfiles</button><span class="muted small">Compara alcance, riesgos y reinicios antes de elegir.</span></div>
+        <div id="profile-compare" class="profile-compare card" hidden>
+          <div class="profile-compare-selects">
+            <label>Primer perfil<select id="profile-compare-a" class="input"><option value="1">Estándar</option><option value="2">Moderado</option><option value="3">Extremo</option></select></label>
+            <label>Segundo perfil<select id="profile-compare-b" class="input"><option value="1">Estándar</option><option value="2">Moderado</option><option value="3">Extremo</option></select></label>
+          </div>
+          <div id="profile-compare-result" class="profile-compare-result" aria-live="polite"></div>
+        </div>
         <div class="grid cols3" id="profiles"></div>
         <div id="profile-preview" class="hidden">
           <div class="preview-head">
@@ -216,6 +228,7 @@
             <label class="check"><input type="checkbox" id="pp-restore" checked /> Crear punto de restauración antes</label>
             <button class="btn primary" id="pp-apply"><svg class="i"><use href="#i-bolt" /></svg>Aplicar perfil</button>
           </div>
+          <div id="pp-summary" class="card profile-summary" aria-live="polite"></div>
           <div id="pp-list" class="stack"></div>
           <h2>Limpieza incluida</h2>
           <div id="pp-clean" class="chips"></div>
@@ -342,10 +355,11 @@
         <div class="view-head">
           <div>
             <h1>Inicio de <em>Windows</em></h1>
-            <p class="lead">Cada programa que arranca con Windows gasta RAM y CPU mientras juegas. Desactivar no desinstala nada: puedes abrirlo cuando quieras.</p>
+            <p class="lead">Revisa qué programas se inician con Windows. Desactivarlos no los desinstala: puedes abrirlos cuando quieras.</p>
           </div>
           <button class="btn" id="startup-refresh">Actualizar</button>
         </div>
+        <div id="startup-summary" class="startup-summary card" aria-live="polite"></div>
         <div id="st-filter" class="filters" role="radiogroup" aria-label="Filtrar por estado"></div>
         <div id="startup-list" class="stack"></div>
         <div id="st-pending" class="pending-bar" hidden></div>
@@ -460,7 +474,7 @@
             <p class="lead">Antes de cambiar algo guardamos tu valor original en <code>%LOCALAPPDATA%\Optimaizer\backup.json</code>. Puedes deshacer uno a uno o todo de golpe.</p>
           </div>
           <div class="row gap" style="flex-wrap:wrap">
-            <button class="btn" id="copy-report">Informe para Discord</button>
+            <button class="btn" id="copy-report">Preparar informe</button>
             <button class="btn" id="export-cfg">Exportar ajustes</button>
             <button class="btn" id="import-cfg">Importar ajustes</button>
             <input type="file" id="import-file" accept=".json,application/json" hidden />
@@ -468,7 +482,34 @@
             <button class="btn danger" id="revert-all">Revertir todo</button>
           </div>
         </div>
+        <section id="support-report" class="card support-report hidden" aria-live="polite">
+          <div class="support-report-head"><div><h2>Informe de soporte</h2><p class="muted small">Elige qué datos incluir. Revisa la vista previa antes de compartirla.</p></div><button class="btn link sm" id="support-report-close">Cerrar</button></div>
+          <div class="report-options">
+            <label class="check"><input type="checkbox" data-report-section="hardware" checked /> Hardware</label>
+            <label class="check"><input type="checkbox" data-report-section="system" checked /> Windows y Optimaizer</label>
+            <label class="check"><input type="checkbox" data-report-section="tweaks" /> Ajustes aplicados</label>
+            <label class="check"><input type="checkbox" data-report-section="fps" /> Mediciones de juegos</label>
+          </div>
+          <pre id="support-report-preview" class="report-preview" tabindex="0"></pre>
+          <p class="muted small">No incluye nombre de usuario, rutas personales, números de serie ni mensajes de error. Si incluyes mediciones, también se mostrará el nombre del ejecutable y el contexto que escribiste.</p>
+          <div class="row gap wrap"><button class="btn" id="support-report-copy">Copiar informe</button><button class="btn primary" id="support-report-download">Descargar .txt</button></div>
+        </section>
         <div id="applied-list" class="stack"></div>
+        <div class="history-head">
+          <div><h2>Historial de ajustes</h2><p class="muted">Últimos 100 cambios de Optimaizer. No se guardan mensajes ni valores originales.</p></div>
+          <button class="btn sm" id="history-refresh">Actualizar historial</button>
+        </div>
+        <div id="history-list" class="stack" aria-live="polite"></div>
+      </section>
+
+      <!-- CENTRO DE TAREAS -->
+      <section id="view-tareas" class="view">
+        <div class="view-head">
+          <div><h1>Centro de <em>tareas</em></h1><p class="lead">Sigue las operaciones por pasos, revisa resultados y confirma cuando hayas reiniciado.</p></div>
+          <button class="btn sm" id="task-clear">Limpiar completadas</button>
+        </div>
+        <div id="task-summary" class="task-summary"></div>
+        <div id="task-list" class="stack" aria-live="polite"></div>
       </section>
 
       <!-- ACERCA -->
@@ -521,6 +562,10 @@
             <label class="switch"><input type="checkbox" id="reduce-motion" /><span></span></label>
           </div>
           <div class="share-row">
+            <div><b>Modo compacto</b><span class="muted">Reduce espacios y tarjetas para mostrar más contenido a la vez. Se guarda en este equipo.</span></div>
+            <label class="switch"><input type="checkbox" id="compact-mode" /><span></span></label>
+          </div>
+          <div class="share-row">
             <div><b>Idioma · Language</b><span class="muted">Optimaizer arranca en el idioma de Windows. Puedes cambiarlo aquí: la ventana se recarga.</span></div>
             <select id="lang-sel" class="input" data-no-t><option value="es">Español</option><option value="en">English</option></select>
           </div>
@@ -559,6 +604,11 @@ PresentMon incluye interfaces de AMD (ADL, © 2016-2022 Advanced Micro Devices, 
   <script src="lang/en.js"></script>
   <script src="fit.js"></script>
   <script src="app.js"></script>
+  <script src="bench-metrics.js"></script>
+  <script src="game-library.js"></script>
+  <script src="import.js"></script>
+  <script src="updater.js"></script>
   <script src="tour.js"></script>
+  <script src="bootstrap.js"></script>
 </body>
 </html>

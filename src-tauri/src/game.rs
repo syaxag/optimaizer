@@ -54,6 +54,94 @@ pub fn list_processes() -> Value {
     )
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct GameOriginal {
+    previous: Option<(u32, Vec<u8>)>,
+    applied: (u32, Vec<u8>),
+}
+static PREF_LOCK: Mutex<()> = Mutex::new(());
+
+fn game_value(root: &RegKey, path: &str, name: &str) -> Result<Option<(u32, Vec<u8>)>, String> {
+    let key = match root.open_subkey(path) {
+        Ok(k) => k,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    match key.get_raw_value(name) {
+        Ok(v) => Ok(Some((v.vtype as u32, v.bytes))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn set_game_value(root: &RegKey, path: &str, name: &str, value: (u32, Vec<u8>), enabled: bool, tag: &str) -> Result<(), String> {
+    let _guard = PREF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file = crate::tweaks::data_dir().join("game-originals.json");
+    let mut originals: std::collections::BTreeMap<String, GameOriginal> = match std::fs::read(&file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let id = format!("{tag}|{}", name.to_ascii_lowercase());
+    let current = game_value(root, path, name)?;
+    if enabled {
+        if let Some(original) = originals.get(&id) {
+            if current.as_ref() != Some(&original.applied) {
+                return Err(tr!("La preferencia ha cambiado fuera de Optimaizer. Revisa el valor antes de continuar.", "The preference changed outside Optimaizer. Review it before continuing.").into());
+            }
+        } else {
+            originals.insert(id.clone(), GameOriginal { previous: current, applied: value.clone() });
+            save_game_originals(&file, &originals)?;
+        }
+        let (key, _) = root.create_subkey(path).map_err(|e| e.to_string())?;
+        key.set_raw_value(name, &raw_game_value(value)?).map_err(|e| e.to_string())?;
+    } else {
+        let original = originals.get(&id).ok_or_else(|| tr!("Configuracion previa sin original guardado. Se conserva.", "Existing configuration has no saved original. It was preserved.").to_string())?;
+        if current.as_ref() != Some(&original.applied) && current != original.previous {
+            return Err(tr!("La preferencia ha cambiado fuera de Optimaizer. Se conserva.", "The preference changed outside Optimaizer. It was preserved.").into());
+        }
+        if current != original.previous {
+            let key = root.open_subkey_with_flags(path, KEY_SET_VALUE).map_err(|e| e.to_string())?;
+            if let Some(v) = &original.previous {
+                key.set_raw_value(name, &raw_game_value(v.clone())?).map_err(|e| e.to_string())?;
+            } else {
+                key.delete_value(name).map_err(|e| e.to_string())?;
+            }
+        }
+        if game_value(root, path, name)? != original.previous { return Err("Game preference restore verification failed".into()); }
+        originals.remove(&id);
+        save_game_originals(&file, &originals)?;
+    }
+    Ok(())
+}
+
+pub fn owned_preferences() -> Result<Vec<String>, String> {
+    let _guard = PREF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file = crate::tweaks::data_dir().join("game-originals.json");
+    match std::fs::read(file) {
+        Ok(bytes) => {
+            let originals: std::collections::BTreeMap<String, GameOriginal> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            Ok(originals.into_keys().collect())
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn raw_game_value(value: (u32, Vec<u8>)) -> Result<winreg::RegValue, String> {
+    let vtype = match value.0 {
+        1 => REG_SZ, 2 => REG_EXPAND_SZ, 3 => REG_BINARY, 4 => REG_DWORD,
+        7 => REG_MULTI_SZ, 11 => REG_QWORD, _ => return Err("Unsupported registry type".into()),
+    };
+    Ok(winreg::RegValue { vtype, bytes: value.1 })
+}
+
+fn save_game_originals(file: &std::path::Path, originals: &std::collections::BTreeMap<String, GameOriginal>) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(originals).map_err(|e| e.to_string())?;
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, file)).map_err(|e| e.to_string())
+}
+
 /// Prioridad persistente: Windows aplicará "Por encima de lo normal" (6) cada vez que se abra ese .exe (IFEO\PerfOptions).
 /// No usa "Alta" (3) para no quitarle CPU al audio (audiodg), al ratón o a Discord.
 pub fn set_persistent_priority(exe: &str, enabled: bool) -> Result<(), String> {
@@ -68,19 +156,8 @@ pub fn set_persistent_priority(exe: &str, enabled: bool) -> Result<(), String> {
     }
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let path = format!("{IFEO}\\{exe}\\PerfOptions");
-    if enabled {
-        let (k, _) = hklm.create_subkey(&path).map_err(|e| trf!("{e} (¿administrador?)", "{e} (Administrator?)"))?;
-        k.set_value("CpuPriorityClass", &6u32).map_err(|e| e.to_string())?; // 6 = Por encima de lo normal
-    } else {
-        let _ = hklm.delete_subkey_all(&path);
-        // si la clave del exe quedó vacía, la quitamos
-        if let Ok(k) = hklm.open_subkey(format!("{IFEO}\\{exe}")) {
-            if k.enum_keys().next().is_none() && k.enum_values().next().is_none() {
-                let _ = hklm.delete_subkey(format!("{IFEO}\\{exe}"));
-            }
-        }
-    }
-    Ok(())
+    set_game_value(&hklm, &path, "CpuPriorityClass", (REG_DWORD as u32, 6u32.to_le_bytes().to_vec()), enabled, "priority")
+
 }
 
 pub fn list_persistent() -> Vec<String> {
@@ -144,11 +221,16 @@ static OP: Mutex<()> = Mutex::new(());
 /// Ya no vacía la RAM en espera ni la caché DNS al activar: lo primero tira la caché de archivos que el juego
 /// acaba de cargar (tirones) y lo segundo no cambia el ping ni los FPS. Siguen como botones aparte.
 pub fn start(pid: Option<u32>) -> Value {
+    restore_leftover_plan();
     let _op = OP.lock().unwrap_or_else(|e| e.into_inner());
     let mut steps: Vec<String> = vec![];
     if ACTIVE.load(Ordering::SeqCst) {
         steps.push(tr!("El Modo Partida ya estaba activo", "Match Mode was already on").into());
         return serde_json::json!({ "active": true, "steps": steps });
+    }
+    if plan_file().exists() {
+        steps.push(tr!("Hay un plan pendiente de recuperar. No se iniciaron nuevos cambios.", "A power plan still needs recovery. No new changes were started.").into());
+        return serde_json::json!({ "active": false, "steps": steps });
     }
     ACTIVE.store(true, Ordering::SeqCst);
     SESSION.fetch_add(1, Ordering::SeqCst);
@@ -167,7 +249,11 @@ pub fn start(pid: Option<u32>) -> Value {
             steps.push(tr!("Ya estabas en un plan de alto rendimiento", "You were already on a high performance power plan").into());
         } else {
             // Primero en disco: si el PC se apaga o la app se cierra en plena partida, se restaura al volver a abrirla.
-            let _ = std::fs::write(plan_file(), format!("{prev}\n{target}"));
+            if let Err(e) = std::fs::write(plan_file(), format!("{prev}\n{target}")) {
+                steps.push(format!("Recovery file: {e}"));
+                ACTIVE.store(false, Ordering::SeqCst);
+                return serde_json::json!({ "active": false, "steps": steps });
+            }
             if ps::exec("powercfg.exe", &["/setactive", target]).is_ok() {
                 st.prev_plan = Some(prev);
                 steps.push(tr!("Plan de energía de alto rendimiento activado temporalmente", "High performance power plan turned on temporarily").into());
@@ -218,11 +304,12 @@ pub fn restore_leftover_plan() {
         let mut lines = text.lines().map(str::trim);
         let prev = lines.next().unwrap_or("");
         let temp = lines.next().unwrap_or("");
+        if !is_guid(prev) { return; }
         let still_temp = match active_plan() {
             Some(now) if is_guid(temp) => now.eq_ignore_ascii_case(temp),
             // Archivo de una versión anterior (sin el plan temporal apuntado): solo si sigue en uno de los nuestros.
             Some(now) => now.eq_ignore_ascii_case(OUR_PLAN) || now.eq_ignore_ascii_case(HIGH_PLAN),
-            None => false,
+            None => return,
         };
         let restored = if is_guid(prev) && still_temp {
             ps::exec("powercfg.exe", &["/setactive", prev]).is_ok()
@@ -247,7 +334,15 @@ pub fn stop() -> Value {
         }
     }
     if let Some(prev) = st.prev_plan.take() {
-        if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {
+        let Some(current) = active_plan() else {
+            st.prev_plan = Some(prev);
+            steps.push(tr!("No se pudo leer el plan activo. Recuperacion pendiente.", "Could not read the active plan. Recovery pending.").into());
+            return serde_json::json!({ "active": false, "steps": steps });
+        };
+        if !current.eq_ignore_ascii_case(OUR_PLAN) && !current.eq_ignore_ascii_case(HIGH_PLAN) {
+            let _ = std::fs::remove_file(plan_file());
+            steps.push(tr!("Se conserva el plan elegido manualmente.", "The manually selected plan was preserved.").into());
+        } else if ps::exec("powercfg.exe", &["/setactive", &prev]).is_ok() {
             let _ = std::fs::remove_file(plan_file());
             steps.push(tr!("Plan de energía original restaurado", "Original power plan restored").into());
         } else {
@@ -271,20 +366,17 @@ pub fn set_gpu_preference(exe_path: &str, high: bool) -> Result<(), String> {
     if !exe_path.to_ascii_lowercase().ends_with(".exe") || !std::path::Path::new(exe_path).is_absolute() {
         return Err(tr!("Ruta de ejecutable inválida", "Invalid executable path").into());
     }
-    let (k, _) = RegKey::predef(HKEY_CURRENT_USER)
-        .create_subkey(r"Software\Microsoft\DirectX\UserGpuPreferences")
-        .map_err(|e| e.to_string())?;
-    // Windows guarda ahí más ajustes por app (HDR automático, modo ventana optimizado…): solo se toca GpuPreference.
-    let cur: String = k.get_value(exe_path).unwrap_or_default();
-    let mut parts: Vec<&str> = cur.split(';').filter(|p| !p.is_empty() && !p.starts_with("GpuPreference=")).collect();
-    if high {
-        parts.insert(0, "GpuPreference=2");
-    }
-    if parts.is_empty() {
-        let _ = k.delete_value(exe_path);
-        return Ok(());
-    }
-    k.set_value(exe_path, &format!("{};", parts.join(";"))).map_err(|e| e.to_string())
+    let root = RegKey::predef(HKEY_CURRENT_USER);
+    let path = r"Software\Microsoft\DirectX\UserGpuPreferences";
+    let current = game_value(&root, path, exe_path)?;
+    let text = current.as_ref().map(|(_, bytes)| {
+        String::from_utf16_lossy(&bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    }).unwrap_or_default();
+    let mut parts: Vec<&str> = text.trim_end_matches('\0').split(';').filter(|p| !p.is_empty() && !p.starts_with("GpuPreference=")).collect();
+    parts.insert(0, "GpuPreference=2");
+    let bytes = format!("{};", parts.join(";")).encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
+    set_game_value(&root, path, exe_path, (REG_SZ as u32, bytes), high, "gpu")
+
 }
 
 pub fn list_gpu_preferences() -> Vec<String> {
@@ -591,3 +683,36 @@ pub fn list_installed() -> Vec<InstalledGame> {
     list.sort_by_key(|a| a.name.to_ascii_lowercase());
     list
 }
+
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+
+    #[test]
+    fn restore_preserves_other_values_and_original_types() {
+        let root = RegKey::predef(HKEY_CURRENT_USER);
+        let path = r"Software\OptimaizerPreferenceTest";
+        let (key, _) = root.create_subkey(path).unwrap();
+        key.set_value("Previous", &42u32).unwrap();
+        key.set_value("Unrelated", &"keep").unwrap();
+        let desired = (REG_DWORD as u32, 6u32.to_le_bytes().to_vec());
+        set_game_value(&root, path, "Previous", desired.clone(), true, "test").unwrap();
+        set_game_value(&root, path, "Previous", desired.clone(), false, "test").unwrap();
+        assert_eq!(key.get_value::<u32,_>("Previous").unwrap(), 42);
+        assert_eq!(key.get_value::<String,_>("Unrelated").unwrap(), "keep");
+        assert!(set_game_value(&root, path, "Unrelated", desired.clone(), false, "test").is_err());
+        set_game_value(&root, path, "Absent", desired.clone(), true, "test").unwrap();
+        key.set_value("Absent", &77u32).unwrap();
+        assert!(set_game_value(&root, path, "Absent", desired.clone(), false, "test").is_err());
+        assert_eq!(key.get_value::<u32,_>("Absent").unwrap(), 77);
+        key.set_value("Absent", &6u32).unwrap();
+        set_game_value(&root, path, "Absent", desired, false, "test").unwrap();
+        assert!(key.get_raw_value("Absent").is_err());
+        root.delete_subkey_all(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+#[path = "recovery_tests.rs"]
+pub(crate) mod recovery_tests;

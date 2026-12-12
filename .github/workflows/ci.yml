@@ -4,13 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   checks:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,13 +32,24 @@ jobs:
           workspaces: src-tauri
 
       - name: Comprobar UI, i18n, reglas y catálogo
+        env:
+          OPTIMAIZER_UI_SCREENSHOT_DIR: ${{ runner.temp }}\optimaizer-ui
         shell: pwsh
         run: |
+          npm ci
           node --check ui/app.js
           node --check ui/tour.js
-          node tools/i18n_check.js
-          node tools/test_fit.js
+          npm test
+          npm run test:ui
           python tools/gen_catalog.py --check
+
+      - name: Guardar capturas de la matriz visual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-ui-${{ matrix.os }}
+          path: ${{ runner.temp }}\optimaizer-ui\*.png
+          if-no-files-found: ignore
 
       - name: Pruebas del servidor
         working-directory: server

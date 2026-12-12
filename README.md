@@ -4,7 +4,7 @@
 
 # Optimaizer
 
-**El optimizador gratuito para jugar mejor en Windows 10/11.**  
+**El optimizador gratuito para jugar mejor en Windows 10/11.**
 Sin anuncios, sin rastreo, sin versión de pago. Todo se puede deshacer.
 
 Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.instagram.com/rycerz_esports/)**
@@ -37,7 +37,7 @@ Hecho por la comunidad en colaboración con **[Rycerz eSports](https://www.insta
    - `Optimaizer-Setup.exe` → **instalador** (recomendado, ~3 MB, recibe actualizaciones automáticas y se puede desinstalar).
    - `Optimaizer-Portable.exe` → **portable**, sin instalar.
 2. Ábrelo y acepta el permiso de administrador (necesario para aplicar ajustes del sistema).
-3. Si Windows muestra *"Windows protegió tu PC"* (SmartScreen), pulsa **Más información → Ejecutar de todas formas**. Aparece porque aún no usamos un certificado EV comercial de pago; en cada Release publicamos las huellas **`SHA256SUMS.txt`** y los enlaces directos de verificación en **VirusTotal**, además de todo el código fuente aquí mismo.
+3. Si Windows muestra *"Windows protegió tu PC"* (SmartScreen), pulsa **Más información → Ejecutar de todas formas**. Aparece porque aún no usamos un certificado EV comercial de pago; en cada Release publicamos las huellas **`SHA256SUMS.txt`** y, cuando se sube un análisis, el enlace de verificación en **VirusTotal**, además de todo el código fuente aquí mismo.
 
 > Requisitos: Windows 10 u 11 de 64 bits. Pesa ~3–4 MB porque usa el motor WebView2 integrado en Windows. Idiomas incluidos: **Español** e **Inglés** (100 % traducido).
 
@@ -140,7 +140,7 @@ Temporales del usuario y de Windows (respetando recursivamente archivos reciente
 - **Sin datos personales:** solo si activas voluntariamente *"Compartir mis resultados"*, se envían métricas anónimas de hardware y ajustes para mejorar el catálogo.
 
 ### Verificación de integridad (SHA-256 y VirusTotal)
-En cada versión de [Releases](https://github.com/syaxag/optimaizer/releases/latest) encontrarás `SHA256SUMS.txt` y los enlaces directos a **VirusTotal**. Puedes comprobar el archivo descargado en PowerShell con:
+En cada versión de [Releases](https://github.com/syaxag/optimaizer/releases/latest) encontrarás `SHA256SUMS.txt`; si se publicó un análisis, también habrá un enlace directo a **VirusTotal**. Puedes comprobar el archivo descargado en PowerShell con:
 
 ```powershell
 Get-FileHash .\Optimaizer-Setup.exe -Algorithm SHA256
@@ -171,7 +171,7 @@ npx tauri build
 ```
 
 - **Añadir o editar ajustes:** modifica `tools/gen_catalog.py` y `tools/catalog_en.py`, y ejecuta `python tools/gen_catalog.py`.
-- **Publicar una versión firmada:** `powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.0.1 -Notes "Notas"` (ejecuta todas las pruebas, firma con Minisign, genera `latest.json` + `SHA256SUMS.txt` + enlaces de VirusTotal y publica en GitHub Releases).
+- **Publicar una versión firmada:** `powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.0.1 -Notes "Notas"` (ejecuta todas las pruebas, firma con Minisign, genera `latest.json` + `SHA256SUMS.txt` y publica en GitHub Releases; añade enlaces de VirusTotal si la carga con API tuvo éxito).
 
 ## Licencia
 

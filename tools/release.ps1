@@ -25,18 +25,30 @@ $key = Join-Path $env:USERPROFILE ".tauri\optimaizer.key"
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "La versión debe tener el formato 1.2.3" }
 if (-not (Test-Path $key)) { throw "No encuentro la clave de firma en $key" }
 $current = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
-if ([version]$Version -le [version]$current) { throw "La versión $Version debe ser mayor que la actual ($current)" }
+if ([version]$Version -lt [version]$current) { throw "La versión $Version es anterior a la actual ($current)" }
+if (-not $NoPublish) {
+  if ((git branch --show-current).Trim() -ne "main") { throw "Publica desde main para que la etiqueta y el código fuente coincidan." }
+  if (git status --porcelain) { throw "El árbol de trabajo debe estar limpio antes de publicar; guarda primero los cambios." }
+  git ls-remote --exit-code --tags origin "refs/tags/v$Version" *> $null
+  $tagLookup = $LASTEXITCODE
+  if ($tagLookup -eq 0) { throw "La etiqueta v$Version ya existe." }
+  if ($tagLookup -ne 2) { throw "No se pudo comprobar si la etiqueta remota v$Version existe." }
+}
 & (Join-Path $PSScriptRoot "comprobar-marca.ps1")
 if ($LASTEXITCODE -ne 0) { throw "No se publica: la identidad de Optimaizer ha cambiado" }
 
 Write-Host "== Ejecutando comprobaciones previas" -ForegroundColor Cyan
-node tools/i18n_check.js; if ($LASTEXITCODE -ne 0) { throw "Falló i18n_check.js" }
-node tools/test_fit.js; if ($LASTEXITCODE -ne 0) { throw "Falló test_fit.js" }
+npm ci; if ($LASTEXITCODE -ne 0) { throw "Falló npm ci" }
+npm test; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas de Node e i18n" }
+npm run test:ui; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas de interfaz" }
 python tools/gen_catalog.py --check; if ($LASTEXITCODE -ne 0) { throw "El catálogo no coincide con tools/gen_catalog.py" }
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings; if ($LASTEXITCODE -ne 0) { throw "Falló cargo clippy" }
 cargo test --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas de Rust" }
-if (-not $NoPublish -and (git status --porcelain)) {
-  Write-Host "Hay cambios sin guardar; se incluirán en el commit de la versión $Version." -ForegroundColor Yellow
-}
+Push-Location server
+try {
+  npm ci --ignore-scripts; if ($LASTEXITCODE -ne 0) { throw "Falló npm ci del servidor" }
+  npm test; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas del servidor" }
+} finally { Pop-Location }
 
 function Set-FileText($path, $pattern, $replacement) {
   $t = [IO.File]::ReadAllText((Join-Path $root $path))
@@ -44,10 +56,13 @@ function Set-FileText($path, $pattern, $replacement) {
   if ($n -eq $t) { throw "No se pudo cambiar la versión en $path" }
   [IO.File]::WriteAllText((Join-Path $root $path), $n, (New-Object Text.UTF8Encoding $false))
 }
-Write-Host "== Versión $current -> $Version" -ForegroundColor Cyan
-Set-FileText "src-tauri\tauri.conf.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
-Set-FileText "src-tauri\Cargo.toml" '(?m)^version\s*=\s*"[^"]+"' "version = `"$Version`""
-Set-FileText "package.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
+if ([version]$Version -gt [version]$current) {
+  Write-Host "== Versión $current -> $Version" -ForegroundColor Cyan
+  Set-FileText "src-tauri\tauri.conf.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
+  Set-FileText "src-tauri\Cargo.toml" '(?m)^version\s*=\s*"[^"]+"' "version = `"$Version`""
+  npm version $Version --no-git-tag-version
+  if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar package.json y package-lock.json" }
+}
 
 Write-Host "== Compilando y firmando" -ForegroundColor Cyan
 try {
@@ -89,17 +104,27 @@ $manifest = [ordered]@{
 if ($NoPublish) { Write-Host "Listo (sin publicar). Archivos en dist\" -ForegroundColor Green; return }
 
 Write-Host "== Subiendo a GitHub" -ForegroundColor Cyan
-git add -u
-git commit -m "Versión $Version" -m $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
-if ($LASTEXITCODE -ne 0) { throw "git commit falló" }
-git push
-if ($LASTEXITCODE -ne 0) { throw "git push falló" }
+if ([version]$Version -gt [version]$current) {
+  git add -- src-tauri\tauri.conf.json src-tauri\Cargo.toml package.json package-lock.json
+  git commit -m "Versión $Version" -m $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
+  if ($LASTEXITCODE -ne 0) { throw "git commit falló" }
+  git push origin main
+  if ($LASTEXITCODE -ne 0) { throw "git push falló" }
+}
+$releaseCommit = (git rev-parse HEAD).Trim()
+$vtSubmitted = @{}
 if ($env:VT_API_KEY) {
   Write-Host "== Subiendo binarios a VirusTotal para indexar el análisis limpio" -ForegroundColor Cyan
   foreach ($f in @("dist\Optimaizer-Setup.exe", "dist\Optimaizer-Portable.exe")) {
-    try { curl.exe -s -X POST "https://www.virustotal.com/api/v3/files" -H "x-apikey: $($env:VT_API_KEY)" -F "file=@$f" | Out-Null } catch {}
+    try {
+      curl.exe -fsS -X POST "https://www.virustotal.com/api/v3/files" -H "x-apikey: $($env:VT_API_KEY)" -F "file=@$f" | Out-Null
+      if ($LASTEXITCODE -eq 0) { $vtSubmitted[(Split-Path $f -Leaf)] = $true }
+      else { Write-Warning "VirusTotal no aceptó $f; no se añadirá un enlace de análisis." }
+    } catch { Write-Warning "No se pudo subir $f a VirusTotal; no se añadirá un enlace de análisis." }
   }
 }
+$setupVT = if ($vtSubmitted.ContainsKey("Optimaizer-Setup.exe")) { "[Ver en VirusTotal](https://www.virustotal.com/gui/file/$setupHash)" } else { "No enviado" }
+$portableVT = if ($vtSubmitted.ContainsKey("Optimaizer-Portable.exe")) { "[Ver en VirusTotal](https://www.virustotal.com/gui/file/$portHash)" } else { "No enviado" }
 
 $body = @"
 ## Optimaizer $Version
@@ -110,13 +135,13 @@ $($manifest.notes)
 
 | Archivo | Para qué | SHA-256 / VirusTotal |
 |---|---|---|
-| **Optimaizer-Setup.exe** | Instalador (recomendado, recibe actualizaciones automáticas). | ``$($setupHash.Substring(0,16))…`` · [Ver en VirusTotal](https://www.virustotal.com/gui/file/$setupHash) |
-| **Optimaizer-Portable.exe** | Sin instalar. | ``$($portHash.Substring(0,16))…`` · [Ver en VirusTotal](https://www.virustotal.com/gui/file/$portHash) |
+| **Optimaizer-Setup.exe** | Instalador (recomendado, recibe actualizaciones automáticas). | ``$($setupHash.Substring(0,16))…`` · $setupVT |
+| **Optimaizer-Portable.exe** | Sin instalar. | ``$($portHash.Substring(0,16))…`` · $portableVT |
 | LEEME.txt | Guía rápida. | — |
 | SHA256SUMS.txt | Huellas completas para comprobar con ``Get-FileHash``. | — |
 | latest.json | Manifiesto firmado (Minisign) para la actualización automática. | — |
 
-> **Nota sobre Windows SmartScreen:** Si aparece *"Windows protegió tu PC"*, pulsa **Más información → Ejecutar de todas formas**. Sale porque no pagamos un certificado EV comercial; puedes comprobar arriba la huella SHA-256, el análisis en VirusTotal y todo el código fuente en este repositorio.
+> **Nota sobre Windows SmartScreen:** Si aparece *"Windows protegió tu PC"*, pulsa **Más información → Ejecutar de todas formas**. Sale porque no pagamos un certificado EV comercial; puedes comprobar arriba la huella SHA-256 y, si se publicó, el análisis en VirusTotal, además del código fuente en este repositorio.
 
 ¿Feedback? [Abre un issue](https://github.com/$repo/issues/new) o escríbenos en el [Discord de Rycerz eSports](https://discord.gg/NHBNk6B5Q). Contacto: Discord **syax.ag**.
 "@
@@ -124,7 +149,7 @@ $bodyFile = Join-Path $env:TEMP "optimaizer-release-notes.md"
 try {
   [IO.File]::WriteAllText($bodyFile, $body, (New-Object Text.UTF8Encoding $false))
   gh release create "v$Version" dist\Optimaizer-Setup.exe dist\Optimaizer-Portable.exe dist\LEEME.txt dist\SHA256SUMS.txt dist\latest.json `
-    --repo $repo --target main --title "Optimaizer $Version" --notes-file $bodyFile --latest
+    --repo $repo --target $releaseCommit --title "Optimaizer $Version" --notes-file $bodyFile --latest
   if ($LASTEXITCODE -ne 0) { throw "No se pudo crear la release" }
 } finally {
   Remove-Item $bodyFile -ErrorAction SilentlyContinue

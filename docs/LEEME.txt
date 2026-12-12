@@ -11,7 +11,7 @@ en segundos verificando la firma criptográfica (Minisign). Nunca interrumpe una
 
 Windows pedirá permisos de administrador: son necesarios para aplicar ajustes del sistema.
 Si aparece "Windows protegió tu PC" (SmartScreen), pulsa "Más información" → "Ejecutar de todas formas".
-Puedes comprobar las huellas de SHA256SUMS.txt y el análisis de VirusTotal publicados en cada Release.
+Puedes comprobar las huellas de SHA256SUMS.txt de cada Release y el análisis de VirusTotal cuando se haya publicado.
 
 QUÉ INCLUYE OPTIMAIZER 1.0
 - Panel + Buscador Ctrl+K: diagnóstico de hardware (doble gráfica dedicada/integrada, multimonitor real
