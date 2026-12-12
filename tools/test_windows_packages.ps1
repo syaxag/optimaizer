@@ -58,6 +58,15 @@ function Assert-BackupUnchanged([string]$Stage) {
     if ([IO.File]::ReadAllText($legacyFile) -cne $legacyBackup) { throw "$Stage alteró el respaldo anterior." }
 }
 
+function Get-Sha256([string]$Path) {
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($algorithm.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '')
+    } finally {
+        $algorithm.Dispose()
+    }
+}
+
 try {
     New-Item -ItemType Directory -Path $packageTestRoot,$dataRoot -Force | Out-Null
     New-Item -ItemType Directory -Path (Split-Path -Parent $legacyFile) -Force | Out-Null
@@ -70,7 +79,7 @@ try {
 
     Write-Host 'Descargando y verificando el instalador público anterior (v1.0.0).' -ForegroundColor Cyan
     Invoke-WebRequest -Uri $previousUrl -OutFile $previousSetup
-    $downloadHash = (Get-FileHash -LiteralPath $previousSetup -Algorithm SHA256).Hash
+    $downloadHash = Get-Sha256 $previousSetup
     if ($downloadHash -ne $previousHash) { throw "El instalador anterior no coincide con la huella publicada ($downloadHash)." }
 
     $oldExe = Install-Package $previousSetup $upgradeInstallRoot
@@ -80,14 +89,14 @@ try {
     if (-not (Test-Path -LiteralPath $currentSetup)) { throw 'Falta el instalador v1.0.1 recién compilado.' }
     Write-Host "Actualizando v1.0.0 a v$currentVersion sobre la misma instalación." -ForegroundColor Cyan
     $upgradedExe = Install-Package $currentSetup $upgradeInstallRoot
-    $expectedHash = (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash
-    $upgradedHash = (Get-FileHash -LiteralPath $upgradedExe -Algorithm SHA256).Hash
+    $expectedHash = Get-Sha256 $portable
+    $upgradedHash = Get-Sha256 $upgradedExe
     if ($upgradedHash -ne $expectedHash) { throw 'La actualización no reemplazó el ejecutable por el build actual.' }
     Test-ApplicationProcess $upgradedExe
     Assert-BackupUnchanged 'La actualización'
 
     $cleanExe = Install-Package $currentSetup $cleanInstallRoot
-    $cleanHash = (Get-FileHash -LiteralPath $cleanExe -Algorithm SHA256).Hash
+    $cleanHash = Get-Sha256 $cleanExe
     if ($cleanHash -ne $expectedHash) { throw 'La instalación limpia no contiene el build actual.' }
     Test-ApplicationProcess $cleanExe
 
