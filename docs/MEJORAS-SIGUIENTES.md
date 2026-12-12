@@ -11,7 +11,7 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 | 5 | Comparador de mediciones con graficas de frametime y contexto de la prueba | Entender tirones y evitar comparar escenas diferentes | Implementado |
 | 6 | Informe de soporte exportable con vista previa y control de los datos | Compartir informacion suficiente para diagnosticar un problema | Implementado |
 | 7 | Accesibilidad con foco visible, dialogos navegables y contraste comprobado | Usar toda la interfaz con teclado o necesidades visuales diferentes | Implementado |
-| 8 | Modo compacto y buscador global de ajustes y herramientas | Llegar rapido a una accion sin recorrer secciones | 2–3 dias |
+| 8 | Modo compacto y buscador global de ajustes y herramientas | Llegar rapido a una accion sin recorrer secciones | Implementado |
 
 El historial persiste hasta 100 operaciones de aplicar o restaurar ajustes de Windows en `%LOCALAPPDATA%\\Optimaizer\\history.json`. Incluye fecha, ID, resultado y reinicio requerido; omite mensajes de Windows y valores originales. Los fallos se pueden reintentar y los ajustes que siguen aplicados se pueden restaurar.
 
@@ -27,4 +27,6 @@ El informe de soporte ofrece selección independiente de hardware, estado de Win
 
 Los diálogos de confirmación, resultado, consentimiento, medición y búsqueda mantienen el foco dentro del diálogo, lo devuelven al control que lo abrió y permiten cerrarse con Escape cuando corresponde. El buscador comunica opciones y selección con ARIA. Se añadió un foco visible general y soporte de colores forzados; se aclaró el rojo de error tras una revisión estática de contraste sobre la paleta oscura. No se ejecutaron pruebas ni compilación.
 
-La siguiente propuesta recomendada es el modo compacto y el buscador global de ajustes y herramientas. Los tiempos son estimaciones para una persona e incluyen pruebas.
+El modo compacto reduce el espaciado de contenido, tarjetas, instrucciones y ajustes sin reducir el tamaño de los controles interactivos; su preferencia se conserva localmente. La búsqueda global existente se abre con Ctrl+K o desde el botón superior y encuentra secciones, ajustes y herramientas. No se ejecutaron pruebas ni compilación para este cambio.
+
+Con este punto quedan implementadas las ocho propuestas de la tabla. Para una siguiente etapa conviene priorizar pruebas de recuperación ante interrupciones y una revisión visual en distintos tamaños de ventana; son líneas futuras, no forman parte de este plan completado.

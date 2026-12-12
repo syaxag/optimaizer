@@ -943,3 +943,14 @@ select.input option { background: var(--s1); }
   :is(button, a[href], input, select, textarea, [role="button"], [tabindex]):focus-visible { outline-color: Highlight; }
   .modal-bg { background: Canvas; }
 }
+
+/* Reduce densidad visual sin encoger los controles interactivos. */
+html.compact .content { padding: 18px 22px 32px; }
+html.compact .view-head { margin-bottom: 12px; }
+html.compact h2 { margin: 20px 0 9px; }
+html.compact .grid { gap: 9px; }
+html.compact .stack { gap: 6px; }
+html.compact .card { padding: 14px; }
+html.compact .howto { margin-bottom: 14px; }
+html.compact .howto div { padding: 8px 10px; }
+html.compact .tw { gap: 12px; padding: 10px 12px; }

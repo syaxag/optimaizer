@@ -22,7 +22,11 @@ const loading = (msg) => `<div class="card loading-card"><span class="loader"></
 // «Reducir animaciones»: el interruptor de Acerca de o, si no lo has tocado, el ajuste de Windows.
 // Excepción: si las animaciones de Windows las apagó Optimaizer («Efectos visuales en modo rendimiento»), la app
 // sigue animada: ese ajuste busca rendimiento en Windows, no quitar el movimiento de Optimaizer (dejaba el logo quieto).
-const MOTION_KEY = "optimaizer.motion", FX_OWN_KEY = "optimaizer.fxOwn";
+const MOTION_KEY = "optimaizer.motion", FX_OWN_KEY = "optimaizer.fxOwn", COMPACT_KEY = "optimaizer.compact";
+function compactPref() {
+  try { return localStorage.getItem(COMPACT_KEY) === "1"; } catch { return false; }
+}
+document.documentElement.classList.toggle("compact", compactPref());
 function motionPref() {
   try {
     const v = localStorage.getItem(MOTION_KEY);
@@ -2995,6 +2999,12 @@ $("#reduce-motion").addEventListener("change", (e) => {
   document.documentElement.classList.toggle("reduce", e.target.checked);
   try { localStorage.setItem(MOTION_KEY, e.target.checked ? "reduce" : "full"); } catch {}
   toast(e.target.checked ? T("Animaciones reducidas.") : T("Animaciones activadas."));
+});
+$("#compact-mode").checked = document.documentElement.classList.contains("compact");
+$("#compact-mode").addEventListener("change", (e) => {
+  document.documentElement.classList.toggle("compact", e.target.checked);
+  try { localStorage.setItem(COMPACT_KEY, e.target.checked ? "1" : "0"); } catch {}
+  toast(e.target.checked ? T("Modo compacto activado.") : T("Modo compacto desactivado."));
 });
 
 $("#share-bench")?.addEventListener("change", async (e) => {
