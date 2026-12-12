@@ -86,11 +86,11 @@ pub fn undo(operation: &str) -> Result<Vec<ApplyResult>, String> {
         if step.restored { continue; }
         let mut run = || -> Result<ApplyResult, String> {
             let t = find(&step.id)?;
-            if uses_active_plan(&t) && crate::game::is_active() { return Err("Turn off Match Mode before restoring power settings".into()); }
-            let after = step.after.as_ref().ok_or("Interrupted step requires individual review in Backup")?;
+            if uses_active_plan(&t) && crate::game::is_active() { return Err(tr!("Desactiva Modo Partida antes de restaurar ajustes de energía.", "Turn off Match Mode before restoring power settings.").into()); }
+            let after = step.after.as_ref().ok_or(tr!("Paso interrumpido. Revisa y restaura este ajuste desde Respaldo.", "Interrupted step. Review and restore this tweak from Backup."))?;
             let current = t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()?;
             if current != *after && current != step.before { return Err("EXTERNAL_CHANGE".into()); }
-            if t.actions.len() != step.before.len() { return Err("The catalog changed; review this tweak individually".into()); }
+            if t.actions.len() != step.before.len() { return Err(tr!("El catálogo cambió. Revisa este ajuste individualmente.", "The catalog changed. Review this tweak individually.").into()); }
             for (action_index, (action, previous)) in t.actions.iter().zip(&step.before).enumerate().rev() {
                 restore_verified(action, Some(previous))?;
                 let restored = snapshot(action)?;
@@ -102,7 +102,7 @@ pub fn undo(operation: &str) -> Result<Vec<ApplyResult>, String> {
             else { backup.remove(&step.id); }
             save_backup(&backup)?;
             if !t.live.is_empty() { crate::live::refresh(&t.live); }
-            Ok(ApplyResult { id: step.id.clone(), ok: true, message: "Restored".into(), reboot: t.reboot, restart_explorer: t.restart_explorer, unchanged: false })
+            Ok(ApplyResult { id: step.id.clone(), ok: true, message: tr!("Restaurado", "Restored").into(), reboot: t.reboot, restart_explorer: t.restart_explorer, unchanged: false })
         };
         let result = run().unwrap_or_else(|e| failed(&step.id, e));
         if result.ok {

@@ -1206,6 +1206,8 @@ Object.assign(I18N.en, {
   "Con avisos": "With warnings",
   "Hecho": "Done",
   "Omitido": "Skipped",
+  "El valor cambió después de aplicar. Se omitió para conservar ese cambio.": "The value changed after applying. It was skipped to preserve that change.",
+  "Ajustes omitidos por compatibilidad o por su efecto en este equipo": "Tweaks skipped due to compatibility or their effect on this PC",
   "El juego está abierto. Reinícialo después para usar las preferencias nuevas.": "The game is running. Restart it afterwards to use the new preferences.",
   "Cierra este juego antes de aplicar su perfil. Las preferencias se usan en el próximo inicio.": "Close this game before applying its profile. Preferences are used on the next launch.",
   "Duplicar": "Duplicate",

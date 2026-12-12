@@ -541,7 +541,7 @@ function profileTweaks(lvl) {
 }
 /** Ajustes del perfil que se quedan fuera porque en este PC rompen algo que usas. */
 function profileSkipped(lvl) {
-  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && !tweakSupported(t) && fit(t).v === "bad");
+  return state.catalog.tweaks.filter((t) => t.level >= 1 && t.level <= lvl && (tweakSupported(t) || fit(t).v === "bad"));
 }
 /** Por qué un perfil es (o no es) el indicado para este PC, en una o dos frases. */
 function profileWhy(p) {
@@ -600,8 +600,8 @@ function selectProfile(lvl, keep = false) {
   }).join("");
   const skipped = profileSkipped(lvl);
   if (skipped.length)
-    $("#pp-list").insertAdjacentHTML("beforeend", `<p class="muted small">${T(skipped.length > 1 ? "Se omiten porque en tu PC no te convienen (puedes activarlos a mano en Ajustes):" : "Se omite porque en tu PC no te conviene (puedes activarlo a mano en Ajustes):")}</p>` +
-      skipped.map((t) => `<div class="tw"><span></span><div><div class="name">${esc(t.name)}</div>${fitLine(t)}</div></div>`).join(""));
+    $("#pp-list").insertAdjacentHTML("beforeend", `<p class="muted small">${T("Ajustes omitidos por compatibilidad o por su efecto en este equipo")}</p>` +
+      skipped.map((t) => `<div class="tw"><span></span><div><div class="name">${esc(t.name)}</div>${tweakSupported(t) ? `<p class="muted">${esc(tweakSupported(t))}</p>` : fitLine(t)}</div></div>`).join(""));
   $("#pp-clean").innerHTML = cleanTargetsFor(lvl).map((c) => `<span class="chip">${icon("broom")} ${esc(c.name)}</span>`).join("") || '<span class="muted">—</span>';
   $$("#pp-list .pp-item").forEach((input) => input.addEventListener("change", () => renderProfileSummary(lvl)));
   renderProfileSummary(lvl);
@@ -2306,7 +2306,7 @@ async function loadProfileOperations() {
         taskFinish(task, results.some((r) => !r.ok) ? "partial" : "done", results.some((r) => r.ok && r.reboot));
         if (results.some((r) => r.ok && r.restart_explorer)) await invoke("restart_explorer");
         const failed = results.filter((r) => !r.ok);
-        if (failed.length) await ask(T("Requiere revisión individual"), failed.map((r) => r.id + " · " + r.message).join("\n"), T("Aceptar"));
+        if (failed.length) await ask(T("Requiere revisión individual"), failed.map((r) => r.id + " · " + (r.message === "EXTERNAL_CHANGE" ? T("El valor cambió después de aplicar. Se omitió para conservar ese cambio.") : r.message)).join("\n"), T("Aceptar"));
         await refreshStatus();
         await loadApplied();
         renderScore();
