@@ -70,8 +70,9 @@ New-Item -ItemType Directory dist -Force | Out-Null
 Copy-Item $setup dist\Optimaizer-Setup.exe -Force
 Copy-Item src-tauri\target\release\optimaizer.exe dist\Optimaizer-Portable.exe -Force
 Copy-Item docs\LEEME.txt dist\LEEME.txt -Force
-Get-FileHash dist\Optimaizer-Setup.exe, dist\Optimaizer-Portable.exe -Algorithm SHA256 |
-  ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist\SHA256SUMS.txt -Encoding ascii
+$setupHash = (Get-FileHash dist\Optimaizer-Setup.exe -Algorithm SHA256).Hash.ToLower()
+$portHash  = (Get-FileHash dist\Optimaizer-Portable.exe -Algorithm SHA256).Hash.ToLower()
+@("$setupHash  Optimaizer-Setup.exe", "$portHash  Optimaizer-Portable.exe") | Set-Content dist\SHA256SUMS.txt -Encoding ascii
 $manifest = [ordered]@{
   version   = $Version
   notes     = $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
@@ -93,6 +94,20 @@ git commit -m "Versión $Version" -m $(if ($Notes) { $Notes } else { "Mejoras y 
 if ($LASTEXITCODE -ne 0) { throw "git commit falló" }
 git push
 if ($LASTEXITCODE -ne 0) { throw "git push falló" }
+$vtSubmitted = @{}
+if ($env:VT_API_KEY) {
+  Write-Host "== Subiendo binarios a VirusTotal para indexar el análisis limpio" -ForegroundColor Cyan
+  foreach ($f in @("dist\Optimaizer-Setup.exe", "dist\Optimaizer-Portable.exe")) {
+    try {
+      curl.exe -fsS -X POST "https://www.virustotal.com/api/v3/files" -H "x-apikey: $($env:VT_API_KEY)" -F "file=@$f" | Out-Null
+      if ($LASTEXITCODE -eq 0) { $vtSubmitted[(Split-Path $f -Leaf)] = $true }
+      else { Write-Warning "VirusTotal no aceptó $f; no se añadirá un enlace de análisis." }
+    } catch { Write-Warning "No se pudo subir $f a VirusTotal; no se añadirá un enlace de análisis." }
+  }
+}
+$setupVT = if ($vtSubmitted.ContainsKey("Optimaizer-Setup.exe")) { "[Ver en VirusTotal](https://www.virustotal.com/gui/file/$setupHash)" } else { "No enviado" }
+$portableVT = if ($vtSubmitted.ContainsKey("Optimaizer-Portable.exe")) { "[Ver en VirusTotal](https://www.virustotal.com/gui/file/$portHash)" } else { "No enviado" }
+
 $body = @"
 ## Optimaizer $Version
 
@@ -100,13 +115,15 @@ $($manifest.notes)
 
 **Si ya tienes Optimaizer instalado, no hace falta descargar nada:** se actualiza solo la próxima vez que lo abras.
 
-| Archivo | Para qué |
-|---|---|
-| **Optimaizer-Setup.exe** | Instalador (recomendado, recibe actualizaciones automáticas). |
-| **Optimaizer-Portable.exe** | Sin instalar. |
-| LEEME.txt | Guía rápida. |
-| SHA256SUMS.txt | Huellas para comprobar los archivos. |
-| latest.json | Lo usa la app para actualizarse sola. |
+| Archivo | Para qué | SHA-256 / VirusTotal |
+|---|---|---|
+| **Optimaizer-Setup.exe** | Instalador (recomendado, recibe actualizaciones automáticas). | ``$($setupHash.Substring(0,16))…`` · $setupVT |
+| **Optimaizer-Portable.exe** | Sin instalar. | ``$($portHash.Substring(0,16))…`` · $portableVT |
+| LEEME.txt | Guía rápida. | — |
+| SHA256SUMS.txt | Huellas completas para comprobar con ``Get-FileHash``. | — |
+| latest.json | Manifiesto firmado (Minisign) para la actualización automática. | — |
+
+> **Nota sobre Windows SmartScreen:** Si aparece *"Windows protegió tu PC"*, pulsa **Más información → Ejecutar de todas formas**. Sale porque no pagamos un certificado EV comercial; puedes comprobar arriba la huella SHA-256 y, si se publicó, el análisis en VirusTotal, además del código fuente en este repositorio.
 
 ¿Feedback? [Abre un issue](https://github.com/$repo/issues/new) o escríbenos en el [Discord de Rycerz eSports](https://discord.gg/NHBNk6B5Q). Contacto: Discord **syax.ag**.
 "@

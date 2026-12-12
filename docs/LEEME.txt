@@ -1,47 +1,49 @@
-OPTIMAIZER — Optimizador gratuito para Windows y juegos
-En colaboración con Rycerz eSports
-=========================================================
+OPTIMAIZER 1.0 — Optimizador gratuito para Windows 10/11 y juegos
+En colaboración con Rycerz eSports (Español / English)
+=================================================================
 
 QUÉ ARCHIVO DESCARGAR
-- Optimaizer-Setup.exe ...... Instalador (recomendado). Crea acceso directo y se puede desinstalar.
-- Optimaizer-Portable.exe ... Sin instalar: ábrelo directamente.
+- Optimaizer-Setup.exe ...... Instalador (~3 MB, recomendado). Se actualiza solo y se puede desinstalar.
+- Optimaizer-Portable.exe ... Ejecutable portable sin instalar.
 
-Con el instalador solo descargas una vez: Optimaizer se ACTUALIZA SOLO cada vez que lo abres
-(comprueba GitHub, descarga la versión nueva firmada y se vuelve a abrir en segundos).
+Con el instalador solo descargas una vez: Optimaizer comprueba GitHub al abrirse y se ACTUALIZA SOLO
+en segundos verificando la firma criptográfica (Minisign). Nunca interrumpe una partida.
 
 Windows pedirá permisos de administrador: son necesarios para aplicar ajustes del sistema.
-Si aparece "Windows protegió tu PC", pulsa "Más información" → "Ejecutar de todas formas"
-(la app aún no tiene firma digital de pago; el código se puede revisar en GitHub).
+Si aparece "Windows protegió tu PC" (SmartScreen), pulsa "Más información" → "Ejecutar de todas formas".
+Puedes comprobar las huellas de SHA256SUMS.txt de cada Release y el análisis de VirusTotal cuando se haya publicado.
+
+QUÉ INCLUYE OPTIMAIZER 1.0
+- Panel + Buscador Ctrl+K: diagnóstico de hardware (doble gráfica dedicada/integrada, multimonitor real
+  con Hz por pantalla, Resizable BAR y XMP/EXPO), puntuación Antes → Ahora y arreglos en 1 clic.
+- Mediciones (Antes y después + FPS en tus juegos): prueba 3D/CPU/memoria propia de 35 s con barras
+  comparativas, y medición real en partida (60 s con PresentMon de Intel, sin inyectar nada) con curva
+  SVG de estabilidad y detección de cuello de botella (CPU / GPU / V-Sync).
+- Optimizar (3 perfiles): Estándar, Moderado y Extremo con protección automática para portátiles,
+  AMD Ryzen 9 X3D (doble chiplet), Intel híbridos (núcleos P+E y Core Ultra), Vanguard, Xbox y WSL/Docker.
+- Modo Partida + Mis juegos instalados: detecta automáticamente tus juegos de Steam, Epic Games, Riot,
+  Xbox y Battle.net para activar GPU dedicada y prioridad en 1 clic; compatible con Easy Anti-Cheat y
+  BattlEye, modo automático opcional junto al reloj (< 0,01 % CPU) y recuperación ante apagones.
+- Optimizador de RAM: libera lista en espera sin tocar programas ni expulsar archivos activos del juego.
+- 71 Ajustes individuales explicados con fuentes, nivel de impacto y aviso previo de reinicio.
+- Limpieza segura: temporales (< 24 h protegidos), cachés de navegadores y de Discord/Steam/Epic/Spotify
+  (sin borrar cookies ni cerrar tus sesiones).
+- Inicio, Apps y Drivers: avisos de protección en Vanguard/FACEIT/audio y drivers de pantalla de Windows
+  Update desmarcados por seguridad.
+- BIOS y RAM: XMP/EXPO, Resizable BAR / SAM, TPM 2.0 y Secure Boot con rutas para ASUS, MSI, Gigabyte y
+  ASRock, y botón para reiniciar directo en la BIOS.
+- 18 Herramientas oficiales: analizador de pantallazos/cierres (TDR/WHEA/BSOD), red local vs. operadora
+  (detecta cable limitado a 100 Mbps), audio competitivo (alerta Bluetooth Hands-Free), librerías VC++ y
+  DirectX, estado de Antitrampas y Xbox, reinicio de driver GPU en caliente, salud de SSD, SFC/DISM y más.
+- Respaldo portable: deshacer uno a uno o todo, exportar/importar ajustes (.json) y copiar informe
+  técnico 100 % anónimo para soporte en Discord.
 
 LICENCIA
-Optimaizer es gratis para usar, pero no es de código abierto: no se puede redistribuir, vender
-ni publicar con otro nombre. © 2026 Syax, en colaboración con Rycerz eSports.
+Optimaizer es gratis de usar, pero no se puede redistribuir, vender ni publicar con otro nombre.
+© 2026 Syax, en colaboración con Rycerz eSports. Todos los derechos reservados.
 Descarga oficial: https://github.com/syaxag/optimaizer/releases/latest
 
-PARA QUIÉN ES
-- Jugadores que quieren más FPS estables y menos latencia sin tocar archivos del juego.
-- Jugadores competitivos de Rycerz y su comunidad antes de entrenos y torneos.
-- Cualquiera con un PC lento: limpieza, inicio de Windows y apps que sobran.
-
-QUÉ HACE CADA SECCIÓN
-- Panel: puntuación de optimización y diagnóstico de tu equipo (qué te quita rendimiento).
-- Optimizar: perfiles probados (estándar, moderado, extremo). Crea punto de restauración antes.
-- Modo Partida: impulso temporal mientras juegas; al pulsar Restaurar todo vuelve a como estaba.
-- Ajustes: cada ajuste explicado, con su impacto en FPS y si se puede deshacer.
-- Limpieza: borra temporales y cachés que se regeneran solos.
-- Inicio de Windows / Apps preinstaladas: quita lo que ralentiza el arranque.
-- Drivers: lista tus drivers con su antigüedad y busca actualizaciones oficiales en Windows Update.
-- BIOS y RAM: comprueba si tu RAM va a su velocidad real (XMP/EXPO), TPM 2.0 y Secure Boot,
-  te dice dónde está cada opción en tu placa y reinicia directo en la BIOS.
-- Herramientas: test de ping, salud de discos (vida restante y temperatura), reparar Windows, etc.
-- Rycerz eSports: lista de puesta a punto competitiva.
-- Respaldo: deshacer cualquier cambio, uno a uno o todos.
-
-SEGURIDAD
-- Nada cambia sin tu permiso y todo se puede deshacer.
-- No toca archivos de juegos ni antitrampas.
-
-FEEDBACK Y CONTACTO
+CONTACTO Y COMUNIDAD
 - Discord de Rycerz eSports: https://discord.gg/NHBNk6B5Q
 - Instagram: https://www.instagram.com/rycerz_esports/
 - Contacto directo en Discord: syax.ag
