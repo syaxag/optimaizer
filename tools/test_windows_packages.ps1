@@ -1,7 +1,7 @@
 # Instala el release anterior, actualiza sobre él y también prueba una instalación limpia.
 # Se limita a GitHub-hosted Windows desechable; nunca ejecutarlo en el PC de uso diario.
 param(
-    [ValidateSet('1.0.0', '1.0.1')][string]$PreviousVersion = '1.0.1'
+    [ValidateSet('1.0.0', '1.0.1', '1.0.2')][string]$PreviousVersion = '1.0.2'
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:OPTIMAIZER_PRUEBA_AJUSTES -ne 'maquina-desechable') {
@@ -39,6 +39,7 @@ $previousUrl = "https://github.com/syaxag/optimaizer/releases/download/v$Previou
 $previousHash = @{
     '1.0.0' = '9F46571842710E7EBA9958B8E82D705B8482FCE2F5E1A5F024C89964EEB6BDCA'
     '1.0.1' = '21AA5243D115B088A99D850214626AC618A7C5D757D3EE4A9B796BE2FFD08F47'
+    '1.0.2' = 'C93B7BFEB269AF040ECDAD2E9B0B268C5A0CEB2A59E55D6670971902DB614A9F'
 }[$PreviousVersion]
 $legacyBackup = '{"show_ext":{"applied_at":1,"prev":[{"t":"reg","existed":true,"vtype":4,"hex":"01000000","key_from":null}]}}'
 

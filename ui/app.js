@@ -2689,10 +2689,18 @@ async function renderFpsGame() {
       <div class="acts"><select id="fpsg-exe" class="input">${opts}<option value="__otro">${T("Otro juego…")}</option></select>
       <input id="fpsg-other" class="input" placeholder="${T("nombre.exe")}" hidden />
       <input id="fpsg-context" class="input" maxlength="120" placeholder="${T("Contexto: mapa/modo y calidad gráfica")}" aria-label="${T("Contexto: mapa/modo y calidad gráfica")}" />
+      <input id="fpsg-resolution" class="input" maxlength="20" placeholder="${T("Resolución del juego, por ejemplo 1920x1080")}" aria-label="${T("Resolución del juego, por ejemplo 1920x1080")}" />
+      <input id="fpsg-quality" class="input" maxlength="40" placeholder="${T("Calidad gráfica y límite de FPS")}" aria-label="${T("Calidad gráfica y límite de FPS")}" />
       <button class="btn primary" id="fpsg-start">${icon("gauge")} ${T("Medir en mi juego")}</button></div></div>
     ${rows ? `<div class="bench-table"><div class="h">${T("Juego")}</div><div class="h n">${T("Primera")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Última")}</div><div class="h">${T("Fecha")}</div><div class="h n">${T("Cambio")}</div>${rows}</div>` : ""}
     <div class="bench-note">${T("Para comparar bien, indica el mapa/modo y la calidad gráfica y repite esa escena. La gráfica superpone el P95 de frametime por segundo de la primera y la última medición; cuanto más bajo y estable, menos tirones. En FPS, los cambios menores al 5% suelen ser variación normal entre pasadas; una caída del frametime es una mejora.")} ${T("La mediana de FPS en tus juegos usa hasta las tres pasadas recientes con el mismo contexto.")}</div>`;
   const sel = $("#fpsg-exe"), other = $("#fpsg-other");
+  try {
+    const context = JSON.parse(localStorage.getItem("optimaizer.lastFpsContext.v1") || "{}");
+    $("#fpsg-context").value = typeof context.scene === "string" ? context.scene : "";
+    $("#fpsg-resolution").value = typeof context.resolution === "string" ? context.resolution : "";
+    $("#fpsg-quality").value = typeof context.quality === "string" ? context.quality : "";
+  } catch {}
   renderFpsReferences(el, byGame, st.history || []);
   sel.addEventListener("change", () => { other.hidden = sel.value !== "__otro"; if (!other.hidden) other.focus(); });
   if (!games.length) { sel.value = "__otro"; other.hidden = false; }
@@ -2700,7 +2708,14 @@ async function renderFpsGame() {
     let exe = sel.value === "__otro" ? other.value.trim() : sel.value;
     if (exe && !/\.exe$/i.test(exe)) exe += ".exe";
     if (!exe) { toast(T("Escribe el nombre del .exe del juego (lo ves en el Administrador de tareas → Detalles)."), true); return; }
-    try { await invoke("fps_game_start", { exe, context: $("#fpsg-context").value.trim() }); } catch (e) { toast(String(e), true); return; }
+    const scene = $("#fpsg-context").value.trim(), resolution = $("#fpsg-resolution").value.trim(), quality = $("#fpsg-quality").value.trim();
+    if (!scene || !/^\d{3,5}\s*[x×]\s*\d{3,5}$/i.test(resolution) || !quality) return toast(T("Indica la escena, la resolución y la calidad para comparar las pasadas."), true);
+    const context = [scene, resolution.replace(/\s/g, "").replace("×", "x").toLowerCase(), quality].join(" · ");
+    if (context.length > 120) return toast(T("El contexto completo debe tener como máximo 120 caracteres."), true);
+    try {
+      await invoke("fps_game_start", { exe, context });
+      localStorage.setItem("optimaizer.lastFpsContext.v1", JSON.stringify({ scene, resolution, quality }));
+    } catch (e) { toast(String(e), true); return; }
     state.fpsg.state = "waiting";
     loadFpsGame();
   });
