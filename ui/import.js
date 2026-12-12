@@ -20,18 +20,30 @@ $("#import-file")?.addEventListener("change", async (e) => {
   const msg = safe.map((t) => `• ${t.name}`).join("\n") + (skipped.length ? "\n\n" + T("Se omiten {n} ajustes incompatibles con este PC.", { n: skipped.length }) : "");
   if (!(await ask(T("Importar {n} ajustes", { n: safe.length }), msg, T("Aplicar {n}", { n: safe.length }), safe.some((t) => t.confirm)))) return;
   state.busy = true;
+  const taskId = taskBegin(T("Importar {n} ajustes", { n: safe.length }), safe.length + 1);
+  let taskCompleted = false;
   let okN = 0, explorer = false, reboot = false;
   const failures = [];
   const omitted = raw.filter((id) => !safe.some((t) => t.id === id));
   try {
     for (const t of safe) {
+      const step = taskStepStart(taskId, t.name);
       const r = await invoke("apply_tweak", { id: t.id }).catch(() => ({ ok: false }));
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
       if (r.ok) { okN++; explorer ||= !!r.restart_explorer; reboot ||= !!r.reboot; }
       else failures.push([t.name, r.message || T("No se pudo completar la operacion")]);
     }
-    if (explorer) await invoke("restart_explorer").catch(() => {});
+    if (explorer) {
+      const step = taskStepStart(taskId, T("Reiniciar el Explorador de Windows"));
+      await invoke("restart_explorer").then(() => taskStepFinish(taskId, step, "done")).catch(() => taskStepFinish(taskId, step, "warning"));
+    }
     await refreshStatus();
-  } finally { state.busy = false; }
+    taskFinish(taskId, failures.length ? (okN ? "partial" : "error") : "done", reboot);
+    taskCompleted = true;
+  } finally {
+    if (!taskCompleted) taskFinish(taskId, "error", reboot);
+    state.busy = false;
+  }
   loadApplied();
   renderScore();
   showResult(T("Importar ajustes"), { level: failures.length ? "warn" : "ok", summary: T("{n} ajustes importados y aplicados.", { n: okN }), rows: [...failures, ...omitted.map((id) => [id, T("Omitido")])], note: reboot ? T("requiere reinicio") : "" });

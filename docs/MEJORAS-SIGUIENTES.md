@@ -5,7 +5,7 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 | Orden | Propuesta | Beneficio para quien usa la app | Esfuerzo orientativo |
 |---|---|---|---|
 | 1 | Historial de cambios con fecha, resultado y boton de reintentar o restaurar | Entender que cambio y resolver operaciones pendientes | Implementado |
-| 2 | Centro de tareas con progreso, resultado por paso y aviso de reinicio | Ver que esta trabajando y que falta | 2–3 dias |
+| 2 | Centro de tareas con progreso, resultado por paso y aviso de reinicio | Ver que esta trabajando y que falta | Implementado |
 | 3 | Resumen antes de optimizar con cambios, advertencias y programas afectados | Decidir con informacion antes de confirmar | 1–2 dias |
 | 4 | Ficha por juego con ruta editable, GPU, prioridad y mediciones comparables | Resolver detecciones incorrectas y mantener cada juego | 3–4 dias |
 | 5 | Comparador de mediciones con graficas de frametime y contexto de la prueba | Entender tirones y evitar comparar escenas diferentes | 3–5 dias |
@@ -13,4 +13,6 @@ Estas propuestas siguen la validacion del plan de estabilidad. El historial de c
 | 7 | Accesibilidad con foco visible, dialogos navegables y contraste comprobado | Usar toda la interfaz con teclado o necesidades visuales diferentes | 2–3 dias |
 | 8 | Modo compacto y buscador global de ajustes y herramientas | Llegar rapido a una accion sin recorrer secciones | 2–3 dias |
 
-El historial persiste hasta 100 operaciones de aplicar o restaurar ajustes de Windows en `%LOCALAPPDATA%\\Optimaizer\\history.json`. Incluye fecha, ID, resultado y reinicio requerido; omite mensajes de Windows y valores originales. Los fallos se pueden reintentar y los ajustes que siguen aplicados se pueden restaurar. La siguiente propuesta recomendada es el centro de tareas con progreso y resultado por paso. Los tiempos son estimaciones para una persona e incluyen pruebas.
+El historial persiste hasta 100 operaciones de aplicar o restaurar ajustes de Windows en `%LOCALAPPDATA%\\Optimaizer\\history.json`. Incluye fecha, ID, resultado y reinicio requerido; omite mensajes de Windows y valores originales. Los fallos se pueden reintentar y los ajustes que siguen aplicados se pueden restaurar.
+
+El centro de tareas conserva las últimas 20 operaciones en el almacenamiento local de la app, marca como interrumpida una tarea que quedó ejecutándose al cerrar, muestra el resultado de cada paso y deja reconocer manualmente los reinicios completados. Se integra con perfiles, importación, lotes de ajustes, limpieza, herramientas y restauraciones. La siguiente propuesta recomendada es el resumen previo a optimizar con cambios, riesgos y programas afectados. Los tiempos son estimaciones para una persona e incluyen pruebas.

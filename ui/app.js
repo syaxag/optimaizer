@@ -104,6 +104,104 @@ const state = {
   tab: "juegos", gameActive: false, diagIssues: 0,
 };
 
+const TASKS_KEY = "optimaizer.taskCenter.v1";
+const taskStore = { items: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem(TASKS_KEY) || "[]");
+  if (Array.isArray(saved)) taskStore.items = saved.filter((x) => x && typeof x.title === "string" && Array.isArray(x.steps)).slice(0, 20);
+} catch {}
+let recoveredTask = false;
+for (const task of taskStore.items) if (task.status === "running") {
+  task.status = "interrupted";
+  for (const step of task.steps) if (step.status === "running") step.status = "interrupted";
+  recoveredTask = true;
+}
+function persistTasks() {
+  try { localStorage.setItem(TASKS_KEY, JSON.stringify(taskStore.items.slice(0, 20))); } catch {}
+  renderTaskCenter();
+}
+function taskBegin(title, total) {
+  const task = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title, status: "running", startedAt: Date.now(), updatedAt: Date.now(), total: Math.max(1, total), rebootPending: false, steps: [] };
+  taskStore.items.unshift(task);
+  taskStore.items = taskStore.items.slice(0, 20);
+  persistTasks();
+  return task.id;
+}
+function taskStepStart(id, label) {
+  const task = taskStore.items.find((x) => x.id === id);
+  if (!task) return -1;
+  task.steps.push({ label, status: "running", at: Date.now() });
+  task.total = Math.max(task.total, task.steps.length);
+  task.updatedAt = Date.now();
+  persistTasks();
+  return task.steps.length - 1;
+}
+function taskStepFinish(id, index, status = "done", reboot = false) {
+  const task = taskStore.items.find((x) => x.id === id), step = task?.steps[index];
+  if (!step) return;
+  step.status = status;
+  step.finishedAt = Date.now();
+  task.rebootPending ||= reboot;
+  task.updatedAt = Date.now();
+  persistTasks();
+}
+function taskFinish(id, status = "done", reboot = false) {
+  const task = taskStore.items.find((x) => x.id === id);
+  if (!task) return;
+  for (const step of task.steps) if (step.status === "running") { step.status = "error"; step.finishedAt = Date.now(); }
+  task.status = status === "done" && task.steps.some((step) => step.status === "warning") ? "partial" : status;
+  task.finishedAt = Date.now();
+  task.updatedAt = Date.now();
+  task.rebootPending ||= reboot;
+  task.total = Math.max(1, task.steps.length);
+  persistTasks();
+}
+function taskStatusLabel(status) {
+  return T(({ running: "En curso", done: "Completada", partial: "Parcial", error: "Falló", interrupted: "Interrumpida" })[status] || "Completada");
+}
+function renderTaskCenter() {
+  const box = $("#task-list"), summary = $("#task-summary"), badge = $("#task-badge");
+  const needsAttention = taskStore.items.filter((x) => x.status === "running" || x.status === "interrupted" || x.status === "partial" || x.status === "error" || x.rebootPending).length;
+  if (badge) { badge.textContent = needsAttention > 99 ? "99+" : String(needsAttention); badge.hidden = !needsAttention; }
+  if (summary) {
+    const running = taskStore.items.filter((x) => x.status === "running").length;
+    const reboot = taskStore.items.filter((x) => x.rebootPending).length;
+    const issues = taskStore.items.filter((x) => ["partial", "error", "interrupted"].includes(x.status)).length;
+    summary.innerHTML = `<div class="task-metric"><b>${running}</b><span>${T("En curso")}</span></div><div class="task-metric"><b>${reboot}</b><span>${T("Reinicio pendiente")}</span></div><div class="task-metric"><b>${issues}</b><span>${T("Con avisos")}</span></div>`;
+  }
+  if (!box) return;
+  if (!taskStore.items.length) { box.innerHTML = `<div class="card muted">${T("Las operaciones que ejecutes aparecerán aquí con sus pasos y resultados.")}</div>`; return; }
+  box.innerHTML = taskStore.items.map((task) => {
+    const finished = task.steps.filter((s) => ["done", "warning", "error", "skipped"].includes(s.status)).length;
+    const current = task.steps.some((s) => s.status === "running") ? .45 : 0;
+    const progress = task.status === "running" ? Math.min(99, Math.round((finished + current) / Math.max(1, task.total) * 100))
+      : task.status === "interrupted" ? Math.round(finished / Math.max(1, task.total) * 100) : 100;
+    const steps = task.steps.map((step) => `<li class="task-step ${esc(step.status)}"><span>${esc(step.label)}</span><b>${taskStepLabel(step.status)}</b></li>`).join("");
+    const date = new Date(task.startedAt).toLocaleString();
+    return `<article class="task-card ${esc(task.status)}"><header class="task-card-head"><div><b>${esc(task.title)}</b><span>${esc(date)}</span></div><span class="task-status">${taskStatusLabel(task.status)}</span></header>
+      <div class="task-progress" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></div>
+      <div class="task-progress-label">${T("{done} de {total} pasos", { done: finished, total: task.total })}${task.status === "running" ? ` · ${T("En curso")}` : ""}</div>
+      ${steps ? `<ol class="task-steps">${steps}</ol>` : ""}
+      ${task.rebootPending ? `<div class="task-reboot"><span>${T("Reinicio pendiente")}</span><button class="btn sm" data-task-reboot="${esc(task.id)}">${T("Ya reinicié")}</button></div>` : ""}
+    </article>`;
+  }).join("");
+  $$("[data-task-reboot]", box).forEach((button) => button.addEventListener("click", () => {
+    const task = taskStore.items.find((x) => x.id === button.dataset.taskReboot);
+    if (task) { task.rebootPending = false; task.updatedAt = Date.now(); persistTasks(); }
+  }));
+}
+function taskStepLabel(status) {
+  return T(({ running: "En curso", done: "Hecho", warning: "Con avisos", error: "Falló", interrupted: "Interrumpida", skipped: "Omitido" })[status] || "Hecho");
+}
+if (recoveredTask) persistTasks();
+else renderTaskCenter();
+$("#task-clear")?.addEventListener("click", () => {
+  const before = taskStore.items.length;
+  taskStore.items = taskStore.items.filter((x) => x.status === "running" || x.rebootPending);
+  if (taskStore.items.length === before) return toast(T("No hay tareas completadas para limpiar."));
+  persistTasks();
+});
+
 function toast(msg, err = false) {
   const t = $("#toast");
   t.textContent = msg;
@@ -166,7 +264,7 @@ function ask(title, body, okLabel = T("Continuar"), danger = false, cancelLabel 
 const LOADERS = {
   mediciones: () => { renderBench(); loadFpsGame(); },
   limpieza: () => state.scan.length ? renderClean() : scan(),
-  inicio: loadStartup, juego: loadGame, respaldo: loadApplied, ajustes: renderTweaks, ram: loadRam,
+  inicio: loadStartup, juego: loadGame, respaldo: loadApplied, tareas: renderTaskCenter, ajustes: renderTweaks, ram: loadRam,
   apps: loadBloat, herramientas: loadTools, rycerz: loadRycerz, drivers: loadDrivers, bios: loadBios, overclock: loadOverclock,
 };
 /** Pestañas del menú que juntan varias partes: se ven como sub-pestañas arriba de la vista. */
@@ -236,12 +334,18 @@ async function quickFix(b) {
   state.busy = true;
   b.disabled = true;
   b.innerHTML = '<span class="loader"></span>' + T("Aplicando…");
+  const taskId = taskBegin(T("Aplicar ajuste: {name}", { name: t?.name || id }), 1);
+  const step = taskStepStart(taskId, t?.name || id);
   try {
     const r = await invoke("apply_tweak", { id });
+    taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+    taskFinish(taskId, r.ok ? "done" : "error", !!(r.ok && r.reboot));
     if (r.ok && r.restart_explorer) await invoke("restart_explorer").catch(() => {});
     await refreshStatus(true);
     toast(r.ok ? (r.reboot ? T("{name} activado — reinicia para completar.", { name: t?.name || id }) : T("{name} aplicado.", { name: t?.name || id })) : r.message, !r.ok);
   } catch (err) {
+    taskStepFinish(taskId, step, "error");
+    taskFinish(taskId, "error");
     toast(String(err), true);
   } finally {
     state.busy = false;
@@ -255,11 +359,20 @@ async function quickTool(b) {
   const id = b.dataset.run, label = b.innerHTML;
   b.disabled = true;
   b.innerHTML = '<span class="loader"></span>' + (id === "latency" ? T("Midiendo…") : T("Abriendo…"));
+  const taskId = taskBegin(T("Ejecutar herramienta: {name}", { name: b.textContent.trim() || id }), 1);
+  const step = taskStepStart(taskId, b.textContent.trim() || id);
   try {
     const r = await invoke("run_tool", { id });
+    const status = r?.level === "bad" ? "error" : r?.level === "warn" ? "warning" : "done";
+    taskStepFinish(taskId, step, status, !!r?.reboot);
+    taskFinish(taskId, status === "error" ? "error" : status === "warning" ? "partial" : "done", !!r?.reboot);
     if (id === "latency") { state.latency = r; renderReady(); showResult(T("Test de conexión"), r); }
     else toast(r.summary);
-  } catch (e) { toast(String(e), true); }
+  } catch (e) {
+    taskStepFinish(taskId, step, "error");
+    taskFinish(taskId, "error");
+    toast(String(e), true);
+  }
   b.disabled = false;
   b.innerHTML = label;
 }
@@ -483,34 +596,52 @@ $("#pp-apply").addEventListener("click", async () => {
   $("#pp-apply").disabled = true;
   $("#pp-log").innerHTML = "";
   $("#pp-next").classList.add("hidden");
+  const cleanIds = cleanTargetsFor(state.selectedProfile).map((c) => c.id);
+  const profileName = PROFILES[state.selectedProfile - 1]?.name || T("perfil seleccionado");
+  const taskId = taskBegin(T("Aplicar perfil: {name}", { name: profileName }), ids.length + (cleanIds.length ? 1 : 0) + ($("#pp-restore").checked ? 1 : 0) + 1);
+  let taskCompleted = false;
   let reboot = false, explorer = false, fails = 0, freed = 0;
   const done = [], failed = [];
   try {
     if ($("#pp-restore").checked) {
+      const step = taskStepStart(taskId, T("Crear punto de restauración"));
       log(T("Creando punto de restauración…"), "info");
-      try { log("[ OK ] " + esc(await invoke("create_restore_point")), "ok"); }
-      catch (e) { log("[FAIL] " + T("Punto de restauración: {e} (continuamos: igualmente guardamos tus valores originales)", { e: esc(e) }), "err"); }
+      try { log("[ OK ] " + esc(await invoke("create_restore_point")), "ok"); taskStepFinish(taskId, step, "done"); }
+      catch (e) { log("[FAIL] " + T("Punto de restauración: {e} (continuamos: igualmente guardamos tus valores originales)", { e: esc(e) }), "err"); taskStepFinish(taskId, step, "warning"); }
     }
     for (const id of ids) {
       const t = state.catalog.tweaks.find((x) => x.id === id);
+      const step = taskStepStart(taskId, t?.name || id);
       const row = $(`#pp-list .pp-item[value="${id}"]`)?.closest(".tw");
       row?.classList.add("doing");
       if (row && motionOK()) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      const r = await invoke("apply_tweak", { id });
+      let r;
+      try { r = await invoke("apply_tweak", { id }); }
+      catch (e) { taskStepFinish(taskId, step, "error"); throw e; }
       row?.classList.replace("doing", r.ok ? "applied" : "failed");
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
       if (r.ok) { done.push(t); log(`[ OK ] ${esc(t.name)}`, "ok"); } else { fails++; failed.push(t); log(`[FAIL] ${esc(t.name)}: ${esc(r.message)}`, "err"); }
       reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
     }
-    const cleanIds = cleanTargetsFor(state.selectedProfile).map((c) => c.id);
     if (cleanIds.length) {
+      const step = taskStepStart(taskId, T("Limpiar {n} elementos", { n: cleanIds.length }));
       log(T("Limpiando archivos basura…"), "info");
-      const res = await invoke("clean_junk", { ids: cleanIds });
+      let res;
+      try { res = await invoke("clean_junk", { ids: cleanIds }); }
+      catch (e) { taskStepFinish(taskId, step, "error"); throw e; }
       freed = res.reduce((a, r) => a + r.freed, 0);
+      taskStepFinish(taskId, step, res.some((r) => r.remaining > 0) ? "warning" : "done");
       log("[ OK ] " + T("Liberado: {size}", { size: fmtBytes(freed) }), "ok");
       state.scan = [];
       $("#m-junk").textContent = fmtBytes(0);
     }
-    if (explorer) { await invoke("restart_explorer"); log("[ OK ] " + T("Explorador reiniciado"), "ok"); }
+    if (explorer) {
+      const step = taskStepStart(taskId, T("Reiniciar el Explorador de Windows"));
+      try { await invoke("restart_explorer"); taskStepFinish(taskId, step, "done"); log("[ OK ] " + T("Explorador reiniciado"), "ok"); }
+      catch (e) { taskStepFinish(taskId, step, "error"); throw e; }
+    }
+    taskFinish(taskId, fails ? (done.length ? "partial" : "error") : "done", reboot);
+    taskCompleted = true;
     log(fails ? T("<b>Listo.</b> {n} ajustes aplicados, {f} con errores.", { n: ids.length - fails, f: fails }) : T("<b>Listo.</b> {n} ajustes aplicados.", { n: ids.length }), "info");
     if (ids.length > fails) {
       await invoke("bench_mark", { profile: PROFILES[state.selectedProfile - 1]?.name || "" }).catch(() => {});
@@ -519,6 +650,7 @@ $("#pp-apply").addEventListener("click", async () => {
     const auto = await invoke("auto_game_status").then((x) => x.enabled).catch(() => false);
     showNext({ done, failed, freed, auto });
   } finally {
+    if (!taskCompleted) taskFinish(taskId, "error", reboot);
     state.busy = false;
     $("#pp-apply").disabled = false;
     await refreshStatus();
@@ -605,16 +737,24 @@ async function applySafe(cat) {
   state.busy = true;
   const btn = $("#tw-apply-safe");
   if (btn) { btn.disabled = true; btn.textContent = T("Aplicando…"); }
+  const taskId = taskBegin(T("Aplicar ajustes seguros: {name}", { name }), list.length + 1);
   let fails = 0, reboot = false, explorer = false;
   try {
     for (const t of list) {
+      const step = taskStepStart(taskId, t.name);
       const r = await invoke("apply_tweak", { id: t.id }).catch((e) => ({ ok: false, message: String(e) }));
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
       if (r.ok) pendingTw.delete(t.id); else fails++;
       reboot ||= r.ok && r.reboot; explorer ||= r.ok && r.restart_explorer;
     }
-    if (explorer) await invoke("restart_explorer").catch(() => {});
+    if (explorer) {
+      const step = taskStepStart(taskId, T("Reiniciar el Explorador de Windows"));
+      await invoke("restart_explorer").then(() => taskStepFinish(taskId, step, "done")).catch(() => taskStepFinish(taskId, step, "warning"));
+    }
     await refreshStatus();
+    taskFinish(taskId, fails ? (fails < list.length ? "partial" : "error") : "done", reboot);
   } finally {
+    if (taskStore.items.find((x) => x.id === taskId)?.status === "running") taskFinish(taskId, "error", reboot);
     state.busy = false;
   }
   renderTweaks();
@@ -664,21 +804,31 @@ async function applyPendingTweaks() {
   const bar = $("#tw-pending");
   bar.querySelectorAll("button").forEach((b) => (b.disabled = true));
   const todo = [...pendingTw.entries()];
+  const taskId = taskBegin(T("Aplicar {n} cambios", { n: todo.length }), todo.length + 1);
   let okN = 0, explorer = false, reboot = false;
   const failed = [];
   try {
     for (const [id, on] of todo) {
       const t = state.catalog.tweaks.find((x) => x.id === id);
+      const step = taskStepStart(taskId, t?.name || id);
       bar.querySelector("b").textContent = T("Aplicando {i} de {n}: {name}", { i: okN + failed.length + 1, n: todo.length, name: t?.name || id });
       const r = await invoke(on ? "apply_tweak" : "revert_tweak", { id }).catch((e) => ({ ok: false, message: String(e) }));
+      taskStepFinish(taskId, step, r.ok || r.unchanged ? "done" : "error", !!(r.ok && r.reboot));
       if (r.ok || r.unchanged) { okN++; pendingTw.delete(id); explorer ||= !!(r.ok && r.restart_explorer); reboot ||= !!(r.ok && r.reboot); }
       else failed.push([t?.name || id, r.message]);
     }
-    if (explorer) await invoke("restart_explorer").catch(() => {});
+    if (explorer) {
+      const step = taskStepStart(taskId, T("Reiniciar el Explorador de Windows"));
+      await invoke("restart_explorer").then(() => taskStepFinish(taskId, step, "done")).catch(() => taskStepFinish(taskId, step, "warning"));
+    }
     await refreshStatus();
     // Lo que falló deja de estar pendiente: el interruptor vuelve a mostrar lo que Windows tiene de verdad.
     pendingTw.clear();
-  } finally { state.busy = false; }
+    taskFinish(taskId, failed.length ? (okN ? "partial" : "error") : "done", reboot);
+  } finally {
+    if (taskStore.items.find((x) => x.id === taskId)?.status === "running") taskFinish(taskId, "error", reboot);
+    state.busy = false;
+  }
   renderTweaks();
   renderScore();
   if (failed.length) showResult(T("Aplicar cambios"), { level: "warn", summary: T("{ok} aplicados, {f} no se pudieron aplicar", { ok: okN, f: failed.length }), rows: failed, note: "" });
@@ -985,14 +1135,20 @@ $("#clean-btn").addEventListener("click", async () => {
   $("#clean-btn").disabled = true;
   $("#clean-total").textContent = T("Limpiando…");
   $("#clean-list").insertAdjacentHTML("afterbegin", loading(T("Limpiando… los archivos en uso se saltan solos.")));
+  const taskId = taskBegin(T("Limpiar elementos seleccionados"), 1);
+  const step = taskStepStart(taskId, T("Eliminar archivos y cachés"));
   try {
     const res = await invoke("clean_junk", { ids });
     const freed = res.reduce((a, r) => a + r.freed, 0);
     const left = res.reduce((a, r) => a + (r.remaining || 0), 0);
+    taskStepFinish(taskId, step, left > 0 ? "warning" : "done");
+    taskFinish(taskId, left > 0 ? "partial" : "done");
     toast(T("Liberado: {size}", { size: fmtBytes(freed) }) + (left > 1048576 ? T(" · {size} estaban en uso (mira el detalle)", { size: fmtBytes(left) }) : ""));
     state.scan = await invoke("scan_junk");
     renderClean(Object.fromEntries(res.map((r) => [r.id, r])));
   } catch (e) {
+    taskStepFinish(taskId, step, "error");
+    taskFinish(taskId, "error");
     toast(String(e), true);
     renderClean();
   } finally {
@@ -1058,14 +1214,19 @@ function renderStPending() {
 async function applyPendingStartup() {
   const bar = $("#st-pending");
   bar.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  const todo = [...pendingSt.entries()];
+  const taskId = taskBegin(T("Cambiar programas de inicio"), todo.length);
   let okN = 0;
   const failed = [];
-  for (const [id, enabled] of [...pendingSt.entries()]) {
-    try { await invoke("set_startup", { id, enabled }); okN++; }
-    catch (e) { failed.push([(startupItems || []).find((x) => x.id === id)?.name || id, String(e)]); }
+  for (const [id, enabled] of todo) {
+    const name = (startupItems || []).find((x) => x.id === id)?.name || id;
+    const step = taskStepStart(taskId, name);
+    try { await invoke("set_startup", { id, enabled }); okN++; taskStepFinish(taskId, step, "done"); }
+    catch (e) { failed.push([name, String(e)]); taskStepFinish(taskId, step, "error"); }
   }
   pendingSt.clear();
   await loadStartup(true);
+  taskFinish(taskId, failed.length ? (okN ? "partial" : "error") : "done");
   if (failed.length) showResult(T("Aplicar cambios"), { level: "warn", summary: T("{ok} aplicados, {f} no se pudieron aplicar", { ok: okN, f: failed.length }), rows: failed, note: "" });
   else toast(T(okN === 1 ? "{n} cambio aplicado" : "{n} cambios aplicados", { n: okN }));
 }
@@ -1446,16 +1607,22 @@ async function loadTools() {
     };
     tick();
     const timer = setInterval(tick, 1000);
+    const taskId = taskBegin(T("Ejecutar herramienta: {name}", { name: t.name }), 1);
+    const step = taskStepStart(taskId, t.name);
     try {
       const r = await invoke("run_tool", { id: t.id });
+      const status = r?.level === "bad" ? "error" : r?.level === "warn" ? "warning" : "done";
+      taskStepFinish(taskId, step, status, !!r?.reboot);
+      taskFinish(taskId, status === "error" ? "error" : status === "warning" ? "partial" : "done", !!r?.reboot);
       if (t.id === "latency") { state.latency = r; }
       res.textContent = "";
       showResult(t.name, r);
     } catch (e) {
+      taskStepFinish(taskId, step, "error");
+      taskFinish(taskId, "error");
       res.textContent = "";
       showResult(t.name, { level: "bad", summary: String(e), rows: [], note: "" });
-    }
-    clearInterval(timer);
+    } finally { clearInterval(timer); }
     b.disabled = false;
   }));
 }
@@ -1851,7 +2018,12 @@ async function loadApplied() {
   $$("[data-revert]").forEach((b) => b.addEventListener("click", async () => {
     if (b.disabled) return;
     b.disabled = true;
+    const tweak = state.catalog.tweaks.find((x) => x.id === b.dataset.revert);
+    const taskId = taskBegin(T("Restaurar ajuste: {name}", { name: tweak?.name || b.dataset.revert }), 1);
+    const step = taskStepStart(taskId, tweak?.name || b.dataset.revert);
     const r = await invoke("revert_tweak", { id: b.dataset.revert }).catch((e) => ({ ok: false, message: String(e) }));
+    taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+    taskFinish(taskId, r.ok ? "done" : "error", !!(r.ok && r.reboot));
     if (r.ok && r.restart_explorer) await invoke("restart_explorer");
     toast(r.message, !r.ok);
     await refreshStatus();
@@ -1899,15 +2071,21 @@ async function loadTweakHistory(appliedIds = []) {
       confirmed = true;
     }
     button.disabled = true;
+    const taskId = taskBegin(T(action === "restore" ? "Restaurar ajuste: {name}" : "Reintentar ajuste: {name}", { name: tweak?.name || id }), 1);
+    const step = taskStepStart(taskId, tweak?.name || id);
     try {
       const command = action === "restore" || operation === "revert" ? "revert_tweak" : "apply_tweak";
       const result = await invoke(command, { id, ...(confirmed ? { confirmed: true } : {}) });
+      taskStepFinish(taskId, step, result.ok ? "done" : "error", !!(result.ok && result.reboot));
+      taskFinish(taskId, result.ok ? "done" : "error", !!(result.ok && result.reboot));
       if (result.ok && result.restart_explorer) await invoke("restart_explorer");
       toast(result.message, !result.ok);
       await refreshStatus();
       await loadApplied();
       renderScore();
     } catch (e) {
+      taskStepFinish(taskId, step, "error");
+      taskFinish(taskId, "error");
       toast(String(e), true);
       button.disabled = false;
     }
@@ -1921,11 +2099,27 @@ $("#revert-all").addEventListener("click", async () => {
   const ids = await invoke("applied_tweaks").catch(() => []);
   if (!ids.length) { btn.disabled = false; return toast(T("No hay nada que revertir")); }
   if (!(await ask(T("Revertir todo"), T("Se restaurarán {n} ajustes a su valor original.", { n: ids.length }), T("Revertir todo"), true))) { btn.disabled = false; return; }
-  let fails = 0, explorer = false;
+  const taskId = taskBegin(T("Revertir {n} ajustes", { n: ids.length }), ids.length + 1);
+  let fails = 0, explorer = false, reboot = false;
   try {
-    for (const id of ids) { const r = await invoke("revert_tweak", { id }).catch(() => ({ ok: false })); if (!r.ok) fails++; explorer ||= r.ok && r.restart_explorer; }
-  } finally { btn.disabled = false; }
-  if (explorer) await invoke("restart_explorer");
+    for (const id of ids) {
+      const tweak = state.catalog.tweaks.find((t) => t.id === id);
+      const step = taskStepStart(taskId, tweak?.name || id);
+      const r = await invoke("revert_tweak", { id }).catch(() => ({ ok: false }));
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+      if (!r.ok) fails++;
+      explorer ||= r.ok && r.restart_explorer;
+      reboot ||= r.ok && r.reboot;
+    }
+    if (explorer) {
+      const step = taskStepStart(taskId, T("Reiniciar el Explorador de Windows"));
+      await invoke("restart_explorer").then(() => taskStepFinish(taskId, step, "done")).catch(() => taskStepFinish(taskId, step, "warning"));
+    }
+    taskFinish(taskId, fails ? (fails < ids.length ? "partial" : "error") : "done", reboot);
+  } finally {
+    if (taskStore.items.find((x) => x.id === taskId)?.status === "running") taskFinish(taskId, "error", reboot);
+    btn.disabled = false;
+  }
   toast(fails ? T("{n} ajustes no se pudieron revertir", { n: fails }) : T("Todo restaurado. Reinicia para completar."), !!fails);
   await refreshStatus();
   loadApplied();

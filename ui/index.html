@@ -117,6 +117,7 @@
       <div class="nav-label">Tu PC</div>
       <button class="nav" data-view="mediciones" data-group="mediciones"><svg class="i"><use href="#i-pulse" /></svg>Mediciones</button>
       <button class="nav" data-view="respaldo" data-group="respaldo"><svg class="i"><use href="#i-undo" /></svg>Respaldo</button>
+      <button class="nav" data-view="tareas" data-group="tareas"><svg class="i"><use href="#i-clock" /></svg>Tareas<span id="task-badge" class="nav-badge" hidden></span></button>
     </nav>
     <div class="foot-links">
       <button class="foot-link" data-view="rycerz" data-go="rycerz"><span class="i-team" aria-hidden="true"></span>Rycerz eSports</button>
@@ -474,6 +475,16 @@
           <button class="btn sm" id="history-refresh">Actualizar historial</button>
         </div>
         <div id="history-list" class="stack" aria-live="polite"></div>
+      </section>
+
+      <!-- CENTRO DE TAREAS -->
+      <section id="view-tareas" class="view">
+        <div class="view-head">
+          <div><h1>Centro de <em>tareas</em></h1><p class="lead">Sigue las operaciones por pasos, revisa resultados y confirma cuando hayas reiniciado.</p></div>
+          <button class="btn sm" id="task-clear">Limpiar completadas</button>
+        </div>
+        <div id="task-summary" class="task-summary"></div>
+        <div id="task-list" class="stack" aria-live="polite"></div>
       </section>
 
       <!-- ACERCA -->
