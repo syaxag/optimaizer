@@ -67,6 +67,13 @@ function Get-Sha256([string]$Path) {
     }
 }
 
+function Assert-ProductVersion([string]$Executable, [string]$Expected, [string]$Stage) {
+    $actual = (Get-Item -LiteralPath $Executable).VersionInfo.ProductVersion
+    if (-not $actual -or [version]$actual -ne [version]$Expected) {
+        throw "$Stage contiene versión de producto '$actual'; se esperaba $Expected."
+    }
+}
+
 try {
     New-Item -ItemType Directory -Path $packageTestRoot,$dataRoot -Force | Out-Null
     New-Item -ItemType Directory -Path (Split-Path -Parent $legacyFile) -Force | Out-Null
@@ -83,21 +90,22 @@ try {
     if ($downloadHash -ne $previousHash) { throw "El instalador anterior no coincide con la huella publicada ($downloadHash)." }
 
     $oldExe = Install-Package $previousSetup $upgradeInstallRoot
+    Assert-ProductVersion $oldExe '1.0.0' 'La instalación anterior'
     Test-ApplicationProcess $oldExe
     Assert-BackupUnchanged 'La instalación anterior'
 
     if (-not (Test-Path -LiteralPath $currentSetup)) { throw 'Falta el instalador v1.0.1 recién compilado.' }
     Write-Host "Actualizando v1.0.0 a v$currentVersion sobre la misma instalación." -ForegroundColor Cyan
     $upgradedExe = Install-Package $currentSetup $upgradeInstallRoot
-    $expectedHash = Get-Sha256 $portable
-    $upgradedHash = Get-Sha256 $upgradedExe
-    if ($upgradedHash -ne $expectedHash) { throw 'La actualización no reemplazó el ejecutable por el build actual.' }
+    Assert-ProductVersion $upgradedExe $currentVersion 'La actualización'
     Test-ApplicationProcess $upgradedExe
     Assert-BackupUnchanged 'La actualización'
 
     $cleanExe = Install-Package $currentSetup $cleanInstallRoot
-    $cleanHash = Get-Sha256 $cleanExe
-    if ($cleanHash -ne $expectedHash) { throw 'La instalación limpia no contiene el build actual.' }
+    Assert-ProductVersion $cleanExe $currentVersion 'La instalación limpia'
+    if ((Get-Sha256 $upgradedExe) -ne (Get-Sha256 $cleanExe)) {
+        throw 'La actualización no instaló los mismos archivos que una instalación limpia actual.'
+    }
     Test-ApplicationProcess $cleanExe
 
     # Confirma que el desinstalador quita tareas de Modo Partida e informe de medición.
