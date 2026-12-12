@@ -60,8 +60,8 @@ try {
 }
 
 $nsis = "src-tauri\target\release\bundle\nsis"
-$setup = (Get-ChildItem $nsis -Filter "*.exe" | Select-Object -First 1).FullName
-if (-not $setup) { throw "No se generó el instalador en $nsis" }
+$setup = (Get-ChildItem $nsis -Filter "*_${Version}_*.exe" | Select-Object -First 1).FullName
+if (-not $setup) { throw "No se generó el instalador de la versión $Version en $nsis" }
 $sig = "$setup.sig"
 if (-not (Test-Path $sig)) { throw "No se generó la firma $sig" }
 
@@ -78,7 +78,7 @@ $manifest = [ordered]@{
   pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
   platforms = [ordered]@{
     "windows-x86_64" = [ordered]@{
-      signature = [IO.File]::ReadAllText((Join-Path $root $sig)).Trim()
+      signature = [IO.File]::ReadAllText($sig).Trim()
       url       = "https://github.com/$repo/releases/download/v$Version/Optimaizer-Setup.exe"
     }
   }

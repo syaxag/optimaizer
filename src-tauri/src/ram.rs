@@ -34,7 +34,7 @@ fn file() -> std::path::PathBuf {
 }
 
 fn config() -> Config {
-    let mut c = CONFIG.lock().unwrap();
+    let mut c = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
     c.get_or_insert_with(|| std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
         .clone()
 }
@@ -42,7 +42,7 @@ fn config() -> Config {
 pub fn set_auto(on: bool) -> Result<(), String> {
     let c = Config { auto: on };
     std::fs::write(file(), serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    *CONFIG.lock().unwrap() = Some(c);
+    *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
     Ok(())
 }
 
@@ -53,6 +53,14 @@ fn now() -> u64 {
 /// Vacía la lista en espera y lo apunta (para el contador de la pantalla).
 pub fn purge() -> Result<u64, String> {
     let freed = win::purge_standby_list()?;
+    PURGES.fetch_add(1, Ordering::SeqCst);
+    LAST_PURGE.store(now(), Ordering::SeqCst);
+    LAST_FREED.store(freed, Ordering::SeqCst);
+    Ok(freed)
+}
+
+fn purge_auto() -> Result<u64, String> {
+    let freed = win::purge_standby_list_low_priority()?;
     PURGES.fetch_add(1, Ordering::SeqCst);
     LAST_PURGE.store(now(), Ordering::SeqCst);
     LAST_FREED.store(freed, Ordering::SeqCst);
@@ -101,19 +109,20 @@ const NEVER_CLOSE: &[&str] = &[
     "explorer", "applicationframehost", "lockapp", "dwm", "csrss", "winlogon", "wininit", "lsass", "services", "smss", "svchost", "system", "registry",
     "memory compression", "optimaizer", "msedgewebview2", "searchhost", "startmenuexperiencehost", "shellexperiencehost",
     "textinputhost", "sihost", "ctfmon", "fontdrvhost", "audiodg", "msmpeng", "securityhealthsystray",
+    "vgc", "vgtray", "beservice", "easyanticheat", "easyanticheat_eos", "faceitclient", "faceitservice",
 ];
 
-/// Cierra un programa por su nombre: le pide a cada ventana que se cierre (como pulsar la X), sin forzar.
+/// Cierra un programa por su nombre: le pide a cada ventana que se cierre (como pulsar la X), sin forzar ni matar hijos (/T).
 pub fn close(name: &str) -> Result<(), String> {
     if name.is_empty() || name.contains(['\\', '/', ':', '*', '?']) || NEVER_CLOSE.contains(&name.to_lowercase().as_str()) {
-        return Err(tr!("Ese proceso es de Windows: no se cierra desde aquí", "That process belongs to Windows: it can't be closed from here").into());
+        return Err(tr!("Ese proceso es de Windows o de un antitrampas: no se cierra desde aquí", "That process belongs to Windows or an anti-cheat: it can't be closed from here").into());
     }
     let exe = format!("{name}.exe");
-    ps::exec("taskkill.exe", &["/IM", &exe, "/T"]).map(|_| ())
+    ps::exec("taskkill.exe", &["/IM", &exe]).map(|_| ())
 }
 
-/// Vigilante: mientras el Modo Partida está activo y el automático encendido, vacía la lista en espera
-/// cuando queda poca RAM libre de verdad. Sin admin no puede leer las listas y no hace nada.
+/// Vigilante: mientras el Modo Partida está activo y el automático encendido, vacía las páginas de baja prioridad
+/// de la lista en espera cuando queda poca RAM libre de verdad. Sin admin no puede leer las listas y no hace nada.
 pub fn watch() {
     loop {
         std::thread::sleep(Duration::from_secs(4));
@@ -122,7 +131,7 @@ pub fn watch() {
         }
         if let Some((standby, free, _)) = win::memory_lists() {
             if free < AUTO_FREE_BELOW && standby > AUTO_STANDBY_ABOVE {
-                let _ = purge();
+                let _ = purge_auto();
             }
         }
     }

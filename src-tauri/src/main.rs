@@ -515,6 +515,11 @@ fn bench_mark(profile: String) -> Result<(), String> {
     bench::mark_applied(&profile)
 }
 
+#[tauri::command]
+async fn bench_dismiss_after() -> Result<(), String> {
+    bg(bench::dismiss_after).await
+}
+
 /// Reinicia el PC y deja programado abrir Optimaizer al volver para medir el después.
 #[tauri::command]
 async fn bench_reboot_and_measure() -> Result<(), String> {
@@ -622,6 +627,7 @@ fn main() {
             bench_extended,
             bench_run,
             bench_mark,
+            bench_dismiss_after,
             bench_reboot_and_measure,
             bench_send,
             updates::app_version,
@@ -635,6 +641,10 @@ fn main() {
             std::thread::spawn(game::restore_leftover_plan);
             std::thread::spawn(ram::watch); // vacía la RAM en espera mientras juegas, si lo activaste
             use tauri::Manager;
+            // Abierto tras reiniciar para medir el después: se borra ya la tarea para que no se repita en cada inicio.
+            if std::env::args().any(|a| a == "--medir-despues") {
+                std::thread::spawn(bench::unschedule_after);
+            }
             // Abierto por la tarea de inicio: sin ventana, solo el icono junto al reloj.
             let from_task = std::env::args().any(|a| a == auto::TRAY_ARG);
             STARTED_IN_TRAY.store(from_task, std::sync::atomic::Ordering::SeqCst);

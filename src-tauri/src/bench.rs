@@ -493,7 +493,7 @@ pub fn schedule_after() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe.to_string_lossy().replace('\'', "''");
     let script = format!(
-        "$u = (Get-CimInstance Win32_ComputerSystem).UserName; if (-not $u) {{ $u = \"$env:USERDOMAIN\\$env:USERNAME\" }}\n\
+        "$u = [Security.Principal.WindowsIdentity]::GetCurrent().Name; if (-not $u) {{ $u = \"$env:USERDOMAIN\\$env:USERNAME\" }}\n\
          $a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--medir-despues'\n\
          $t = New-ScheduledTaskTrigger -AtLogOn -User $u; $t.Delay = 'PT1M'\n\
          $p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest\n\
@@ -513,6 +513,16 @@ pub fn unschedule_after() {
         s.task = false;
         let _ = save(&s);
     }
+}
+
+/// Descarta la medición automática pendiente tras reiniciar y borra la tarea programada.
+pub fn dismiss_after() {
+    let _ = ps::exec("schtasks.exe", &["/delete", "/tn", TASK, "/f"]);
+    let mut s = load();
+    s.pending_after = false;
+    s.pending_since = None;
+    s.task = false;
+    let _ = save(&s);
 }
 
 /// Envía el resultado al equipo (solo con permiso). Datos anónimos: hardware y métricas.

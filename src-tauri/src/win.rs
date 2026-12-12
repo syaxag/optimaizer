@@ -68,6 +68,7 @@ extern "system" {
     fn OpenProcess(access: u32, inherit: BOOL, pid: u32) -> HANDLE;
     fn SetPriorityClass(process: HANDLE, class: u32) -> BOOL;
     fn GetPriorityClass(process: HANDLE) -> u32;
+    fn GetExitCodeProcess(process: HANDLE, code: *mut u32) -> BOOL;
     fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
     fn CloseHandle(h: HANDLE) -> BOOL;
     fn GetLastError() -> u32;
@@ -252,12 +253,20 @@ fn enable_privilege(name: &str) -> Result<(), String> {
 /// Vacía la "lista en espera" (standby list) de la RAM, igual que ISLC / RAMMap.
 /// Devuelve los bytes de RAM que quedaron libres.
 pub fn purge_standby_list() -> Result<u64, String> {
+    purge_standby_cmd(4)
+}
+
+/// Vacía solo las páginas de baja prioridad de la lista en espera (comando 5): ideal en segundo plano
+/// mientras juegas porque no expulsa los archivos activos del juego (prioridades altas).
+pub fn purge_standby_list_low_priority() -> Result<u64, String> {
+    purge_standby_cmd(5)
+}
+
+fn purge_standby_cmd(mut cmd: i32) -> Result<u64, String> {
     const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 80;
-    const MEMORY_PURGE_STANDBY_LIST: i32 = 4;
     enable_privilege("SeProfileSingleProcessPrivilege")?;
     // «Disponible» incluye la lista en espera, así que apenas cambia al vaciarla: se mide la propia lista.
     let before = memory_lists_raw().map(|l| l.0);
-    let mut cmd: i32 = MEMORY_PURGE_STANDBY_LIST;
     let status = unsafe {
         NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, &mut cmd as *mut i32 as *mut c_void, 4)
     };
@@ -321,14 +330,27 @@ pub fn process_alive(pid: u32) -> bool {
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const WAIT_TIMEOUT: u32 = 0x102;
+    const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+    const STILL_ACTIVE: u32 = 259;
     unsafe {
-        let h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let mut h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
-            return GetLastError() == 5; // acceso denegado: existe; cualquier otro error: ya no existe
+            h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return GetLastError() == 5; // acceso denegado: existe; cualquier otro error: ya no existe
+            }
         }
         let r = WaitForSingleObject(h, 0);
+        // Antitrampas de kernel (Easy Anti-Cheat, BattlEye) quitan SYNCHRONIZE del handle sin denegar OpenProcess:
+        // WaitForSingleObject devuelve WAIT_FAILED, pero GetExitCodeProcess sí funciona con QUERY_LIMITED_INFORMATION.
+        let alive = if r == WAIT_FAILED {
+            let mut code = 0u32;
+            GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE
+        } else {
+            r == WAIT_TIMEOUT
+        };
         CloseHandle(h);
-        r == WAIT_TIMEOUT
+        alive
     }
 }
 

@@ -1,7 +1,7 @@
 // Pruebas de las reglas de «En tu PC» con PCs inventados: node tools/test_fit.js
 "use strict";
 const assert = require("assert");
-const { tweakFit, gpuInfo, isDualCcdX3d } = require("../ui/fit.js");
+const { tweakFit, gpuInfo, isDualCcdX3d, isCoreUltra, isIntelHybrid } = require("../ui/fit.js");
 
 const GB = 1024 ** 3;
 const v = (id, sys) => tweakFit({ id }, sys).v;
@@ -102,6 +102,19 @@ test("sin datos del PC o sin regla: efecto parecido", () => {
   assert.strictEqual(v("hvci_off", null), "same");
   assert.strictEqual(v("dark_mode", sobremesaX3d), "same");
   assert.strictEqual(v("hibernation_off", {}), "same");
+});
+
+test("Intel híbridos (P+E) y Core Ultra: protegen EcoQoS y el planificador", () => {
+  const i7Hibrido = { cpu: "13th Gen Intel(R) Core(TM) i7-13700K" };
+  const i5Puro = { cpu: "12th Gen Intel(R) Core(TM) i5-12400F" };
+  const ultra = { cpu: "Intel(R) Core(TM) Ultra 7 265K" };
+  assert.ok(isIntelHybrid(i7Hibrido));
+  assert.ok(!isIntelHybrid(i5Puro));
+  assert.ok(isIntelHybrid(ultra) && isCoreUltra(ultra));
+  assert.strictEqual(v("power_throttling_off", i7Hibrido), "bad");
+  assert.strictEqual(v("power_throttling_off", i5Puro), "same");
+  assert.strictEqual(v("core_parking_off", ultra), "bad");
+  assert.strictEqual(v("power_ultimate", ultra), "bad");
 });
 
 console.log(`\n${n} pruebas bien`);

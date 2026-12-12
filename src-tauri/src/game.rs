@@ -25,31 +25,52 @@ pub fn session() -> u64 {
     SESSION.load(Ordering::SeqCst)
 }
 
-/// Procesos con ventana visible (candidatos a ser el juego).
+/// Procesos con ventana visible (candidatos a ser el juego). Excluye el escritorio, navegadores y chat.
+const NON_GAME_PROCS: &[&str] = &[
+    "explorer", "optimaizer", "msedgewebview2", "applicationframehost", "textinputhost", "searchhost",
+    "shellexperiencehost", "startmenuexperiencehost", "taskmgr", "cmd", "powershell", "pwsh", "windowsterminal",
+    "discord", "obs64", "steamwebhelper", "epicwebhelper", "chrome", "msedge", "firefox", "brave", "opera",
+    "spotify", "systemsettings",
+];
+
 pub fn list_processes() -> Value {
     let script = r#"Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } |
       Sort-Object WorkingSet64 -Descending |
       Select-Object Id, ProcessName, MainWindowTitle, Path, @{n='MemMB';e={[int]($_.WorkingSet64/1MB)}},
         @{n='Priority';e={ try { [string]$_.PriorityClass } catch { '' } }} |
       ConvertTo-Json -Compress"#;
-    match ps::run(script).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-        Some(Value::Array(a)) => Value::Array(a),
-        Some(v @ Value::Object(_)) => Value::Array(vec![v]),
-        _ => Value::Array(vec![]),
-    }
+    let raw = match ps::run(script).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+        Some(Value::Array(a)) => a,
+        Some(v @ Value::Object(_)) => vec![v],
+        _ => vec![],
+    };
+    Value::Array(
+        raw.into_iter()
+            .filter(|p| {
+                let n = p["ProcessName"].as_str().unwrap_or("").to_ascii_lowercase();
+                !n.is_empty() && !NON_GAME_PROCS.contains(&n.as_str())
+            })
+            .collect(),
+    )
 }
 
-/// Prioridad persistente: Windows aplicará "Alta" cada vez que se abra ese .exe (IFEO\PerfOptions).
+/// Prioridad persistente: Windows aplicará "Por encima de lo normal" (6) cada vez que se abra ese .exe (IFEO\PerfOptions).
+/// No usa "Alta" (3) para no quitarle CPU al audio (audiodg), al ratón o a Discord.
 pub fn set_persistent_priority(exe: &str, enabled: bool) -> Result<(), String> {
     let exe = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_string();
-    if !exe.to_ascii_lowercase().ends_with(".exe") || exe.contains("..") {
+    let low = exe.to_ascii_lowercase();
+    let stem = low.strip_suffix(".exe").unwrap_or("");
+    if stem.is_empty() || exe.contains("..") {
         return Err(tr!("Nombre de ejecutable inválido", "Invalid executable name").into());
+    }
+    if enabled && NON_GAME_PROCS.contains(&stem) {
+        return Err(tr!("Ese programa no es un juego: no conviene subirle la prioridad fija", "That app isn't a game: setting a permanent high priority isn't recommended").into());
     }
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let path = format!("{IFEO}\\{exe}\\PerfOptions");
     if enabled {
         let (k, _) = hklm.create_subkey(&path).map_err(|e| trf!("{e} (¿administrador?)", "{e} (Administrator?)"))?;
-        k.set_value("CpuPriorityClass", &3u32).map_err(|e| e.to_string())?; // 3 = Alta
+        k.set_value("CpuPriorityClass", &6u32).map_err(|e| e.to_string())?; // 6 = Por encima de lo normal
     } else {
         let _ = hklm.delete_subkey_all(&path);
         // si la clave del exe quedó vacía, la quitamos
@@ -70,7 +91,7 @@ pub fn list_persistent() -> Vec<String> {
         .filter(|name| {
             root.open_subkey(format!("{name}\\PerfOptions"))
                 .and_then(|k| k.get_value::<u32, _>("CpuPriorityClass"))
-                .map(|v| v == 3)
+                .map(|v| v == 3 || v == 6)
                 .unwrap_or(false)
         })
         .collect()
@@ -96,7 +117,13 @@ fn cpu_name() -> String {
 /// Ryzen con caché 3D en dos chiplets: necesitan el plan Equilibrado para aparcar medio procesador al jugar.
 fn dual_ccd_x3d(cpu: &str) -> bool {
     let c = cpu.to_ascii_lowercase();
-    c.contains("x3d") && ["7900", "7950", "9900", "9950"].iter().any(|m| c.contains(m))
+    c.contains("x3d") && (c.contains("ryzen 9") || ["7900", "7945", "7950", "9900", "9950", "9955"].iter().any(|m| c.contains(m)))
+}
+
+/// Intel Core Ultra: el planificador de núcleos P+E está ajustado sobre el plan Equilibrado.
+fn intel_core_ultra(cpu: &str) -> bool {
+    let c = cpu.to_ascii_lowercase();
+    c.contains("intel") && c.contains("core") && c.contains("ultra")
 }
 
 /// Lo que el Modo Partida cambió y hay que devolver al salir.
@@ -117,7 +144,7 @@ static OP: Mutex<()> = Mutex::new(());
 /// Ya no vacía la RAM en espera ni la caché DNS al activar: lo primero tira la caché de archivos que el juego
 /// acaba de cargar (tirones) y lo segundo no cambia el ping ni los FPS. Siguen como botones aparte.
 pub fn start(pid: Option<u32>) -> Value {
-    let _op = OP.lock().unwrap();
+    let _op = OP.lock().unwrap_or_else(|e| e.into_inner());
     let mut steps: Vec<String> = vec![];
     if ACTIVE.load(Ordering::SeqCst) {
         steps.push(tr!("El Modo Partida ya estaba activo", "Match Mode was already on").into());
@@ -125,12 +152,15 @@ pub fn start(pid: Option<u32>) -> Value {
     }
     ACTIVE.store(true, Ordering::SeqCst);
     SESSION.fetch_add(1, Ordering::SeqCst);
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let cpu = cpu_name();
 
-    if win::has_battery() {
+    if crate::system::is_laptop_cached() {
         steps.push(tr!("Plan de energía sin cambios: en un portátil el de alto rendimiento da más calor que FPS", "Power plan unchanged: on a laptop the high performance one gives more heat than FPS").into());
-    } else if dual_ccd_x3d(&cpu_name()) {
+    } else if dual_ccd_x3d(&cpu) {
         steps.push(tr!("Plan de energía sin cambios: tu Ryzen X3D rinde más con el plan Equilibrado", "Power plan unchanged: your Ryzen X3D performs best on the Balanced plan").into());
+    } else if intel_core_ultra(&cpu) {
+        steps.push(tr!("Plan de energía sin cambios: tu Intel Core Ultra coordina mejor sus núcleos P y E con el plan Equilibrado", "Power plan unchanged: your Intel Core Ultra schedules P and E cores best on the Balanced plan").into());
     } else if let Some(prev) = active_plan() {
         let target = if plan_exists(OUR_PLAN) { OUR_PLAN } else { HIGH_PLAN };
         if prev.eq_ignore_ascii_case(target) {
@@ -180,6 +210,10 @@ fn is_guid(s: &str) -> bool {
 /// Al abrir la app: si quedó un Modo Partida a medias (apagón, cierre forzado, actualización), devuelve el plan original.
 /// Solo si el plan activo sigue siendo el temporal: si el usuario eligió otro después, se respeta.
 pub fn restore_leftover_plan() {
+    let _op = OP.lock().unwrap_or_else(|e| e.into_inner());
+    if ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
     if let Ok(text) = std::fs::read_to_string(plan_file()) {
         let mut lines = text.lines().map(str::trim);
         let prev = lines.next().unwrap_or("");
@@ -190,18 +224,22 @@ pub fn restore_leftover_plan() {
             Some(now) => now.eq_ignore_ascii_case(OUR_PLAN) || now.eq_ignore_ascii_case(HIGH_PLAN),
             None => false,
         };
-        if is_guid(prev) && still_temp {
-            let _ = ps::exec("powercfg.exe", &["/setactive", prev]);
+        let restored = if is_guid(prev) && still_temp {
+            ps::exec("powercfg.exe", &["/setactive", prev]).is_ok()
+        } else {
+            true
+        };
+        if restored {
+            let _ = std::fs::remove_file(plan_file());
         }
-        let _ = std::fs::remove_file(plan_file());
     }
 }
 
 /// Desactiva el Modo Partida y devuelve todo lo que cambió: el plan de energía y la prioridad del juego.
 pub fn stop() -> Value {
-    let _op = OP.lock().unwrap();
+    let _op = OP.lock().unwrap_or_else(|e| e.into_inner());
     let was_active = ACTIVE.swap(false, Ordering::SeqCst);
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let mut steps: Vec<String> = vec![];
     if let Some((pid, class)) = st.prev_priority.take() {
         if win::process_alive(pid) && win::set_priority_class(pid, class).is_ok() {

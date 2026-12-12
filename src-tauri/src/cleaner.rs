@@ -113,9 +113,13 @@ pub const TARGETS: &[Target] = &[
             "%APPDATA%\\discord\\Cache",
             "%APPDATA%\\discord\\Code Cache",
             "%APPDATA%\\discord\\GPUCache",
-            "%LOCALAPPDATA%\\Steam\\htmlcache",
+            "%LOCALAPPDATA%\\Steam\\htmlcache\\Cache*",
+            "%LOCALAPPDATA%\\Steam\\htmlcache\\Code Cache",
+            "%LOCALAPPDATA%\\Steam\\htmlcache\\GPUCache",
             "%LOCALAPPDATA%\\Spotify\\Data",
-            "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*",
+            "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\Cache*",
+            "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\Code Cache",
+            "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\GPUCache",
         ],
     },
     Target {
@@ -297,7 +301,7 @@ fn dir_size(p: &Path, bytes: &mut u64, files: &mut u64, keep_recent: bool) {
             continue; // nunca seguir enlaces/junctions
         }
         if ft.is_dir() {
-            dir_size(&e.path(), bytes, files, false);
+            dir_size(&e.path(), bytes, files, keep_recent);
         } else if let Ok(m) = e.metadata() {
             *bytes += m.len();
             *files += 1;
@@ -379,7 +383,7 @@ fn wipe_dir(p: &Path, keep_recent: bool) -> u64 {
             continue;
         }
         if ft.is_dir() {
-            freed += wipe_dir(&path, false);
+            freed += wipe_dir(&path, keep_recent);
             let _ = fs::remove_dir(&path);
         } else {
             let len = e.metadata().map(|m| m.len()).unwrap_or(0);

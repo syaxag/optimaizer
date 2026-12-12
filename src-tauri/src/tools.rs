@@ -599,6 +599,13 @@ fn battery_report() -> Result<String, String> {
 }
 
 fn winget_upgrade() -> Result<String, String> {
+    if crate::game::is_active() {
+        return Err(tr!(
+            "Desactiva el Modo Partida antes de actualizar todas las apps (algunas pueden cerrarse y reabrirse).",
+            "Turn off Match Mode before updating all apps (some apps may close and reopen)."
+        )
+        .into());
+    }
     if run_timed("winget.exe", &["--version"], 1).map(|(c, _)| c != 0).unwrap_or(true) {
         return Err(tr!(
             "winget no está disponible. Instala o actualiza 'Instalador de aplicación' desde Microsoft Store.",
@@ -683,9 +690,9 @@ pub const BLOAT: &[Bloat] = &[
         pattern: "Microsoft.GetHelp",
         name: "Obtener ayuda",
         name_en: "Get Help",
-        what: "Asistente de soporte de Microsoft.",
-        what_en: "Microsoft's support assistant.",
-        recommended: true,
+        what: "Asistente de soporte de Microsoft (lo usan los solucionadores de problemas de audio y red de Windows 11).",
+        what_en: "Microsoft's support assistant (used by Windows 11's built-in audio and network troubleshooters).",
+        recommended: false,
     },
     Bloat {
         pattern: "Microsoft.Getstarted",
@@ -749,7 +756,7 @@ pub const BLOAT: &[Bloat] = &[
         name_en: "Clipchamp",
         what: "Editor de vídeo web de Microsoft.",
         what_en: "Microsoft's web video editor.",
-        recommended: true,
+        recommended: false,
     },
     Bloat {
         pattern: "Microsoft.PowerAutomateDesktop",

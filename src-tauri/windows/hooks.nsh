@@ -1,4 +1,5 @@
-; Al desinstalar Optimaizer se borra la tarea que lo abría al iniciar sesión (Modo Partida automático).
+; Al desinstalar Optimaizer se borran las tareas programadas (Modo Partida automático y medición tras reiniciar).
 !macro NSIS_HOOK_PREUNINSTALL
   nsExec::Exec 'schtasks.exe /Delete /TN "\Optimaizer\Inicio con Windows" /F'
+  nsExec::Exec 'schtasks.exe /Delete /TN "Optimaizer - medir el despues" /F'
 !macroend

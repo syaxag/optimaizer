@@ -37,7 +37,18 @@ function gpuInfo(sys) {
 
 /** Ryzen con caché 3D en dos chiplets: aparcan medio procesador al jugar, guiados por el Modo Juego. */
 function isDualCcdX3d(sys) {
-  return /ryzen\s*9\s*(7900|7950|9900|9950)x3d/i.test(sys?.cpu || "");
+  return /ryzen\s*9\s*\d{4}h?x3d/i.test(sys?.cpu || "");
+}
+
+/** Intel Core Ultra: el planificador de núcleos P y E está ajustado sobre el plan Equilibrado. */
+function isCoreUltra(sys) {
+  return /core\s*(?:\(tm\)\s*)?ultra/i.test(sys?.cpu || "");
+}
+
+/** Procesadores híbridos de Intel (núcleos P + E: 12.ª–14.ª gen con E-cores y Core Ultra): necesitan EcoQoS activo. */
+function isIntelHybrid(sys) {
+  const cpu = sys?.cpu || "";
+  return isCoreUltra(sys) || /i[79]-1[234]\d{3}|i5-1[34]\d{3}|i5-12(?:600k|[4-9]\d{2}[hpu])/i.test(cpu);
 }
 
 const ramGb = (sys) => (sys?.ram_total || 0) / GB;
@@ -73,10 +84,18 @@ function tweakFit(t, sys) {
     case "power_ultimate":
       if (isDualCcdX3d(sys))
         return r("bad", T("Tu procesador necesita el plan Equilibrado para aparcar la mitad de sus núcleos al jugar y usar la caché 3D: con este plan pierdes FPS."));
+      if (isCoreUltra(sys))
+        return r("bad", T("Tu Intel Core Ultra coordina mejor sus núcleos P y E con el plan Equilibrado."));
       return same;
     case "core_parking_off":
       if (isDualCcdX3d(sys))
         return r("bad", T("Tu procesador aparca a propósito la mitad de sus núcleos al jugar para usar la caché 3D: desactivarlo te quita FPS."));
+      if (isCoreUltra(sys))
+        return r("bad", T("En Intel Core Ultra Windows coordina los núcleos P y E con el aparcamiento activo: desactivarlo puede bajar los FPS."));
+      return same;
+    case "power_throttling_off":
+      if (isIntelHybrid(sys))
+        return r("bad", T("Tu procesador Intel mezcla núcleos rápidos (P) y de eficiencia (E): desactivar EcoQoS lleva tareas de fondo a los núcleos del juego y da tirones."));
       return same;
     case "game_mode_on":
       if (isDualCcdX3d(sys))
@@ -123,4 +142,4 @@ function tweakFit(t, sys) {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { tweakFit, gpuInfo, isDualCcdX3d, FIT_LABEL };
+if (typeof module !== "undefined") module.exports = { tweakFit, gpuInfo, isDualCcdX3d, isCoreUltra, isIntelHybrid, FIT_LABEL };

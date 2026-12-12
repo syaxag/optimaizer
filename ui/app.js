@@ -749,10 +749,14 @@ function showNext({ done, failed, freed, auto }) {
 // ───────────────────────── panel ─────────────────────────
 function renderPanel() {
   const s = state.sys;
+  const gInfo = gpuInfo(s);
+  const allGpus = s.gpus || [];
+  const mainGpus = gInfo.dedicated.length ? gInfo.dedicated : allGpus;
+  const igpus = gInfo.dedicated.length ? allGpus.filter((n) => !gInfo.dedicated.includes(n)) : [];
   const card = (ic, label, value, sub = "") => `<div class="card hw"><div class="ic">${icon(ic)}</div><div><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div></div>`;
   $("#hw").innerHTML = [
     card("cpu", T("Procesador"), s.cpu || "—", s.cores ? T("{c} núcleos · {t} hilos", { c: s.cores, t: s.threads }) : ""),
-    card("gpu", T("Gráfica"), (s.gpus || []).join(" + ") || "—"),
+    card("gpu", T("Gráfica"), mainGpus.join(" + ") || "—", igpus.length ? `+ ${igpus.join(" + ")}` : ""),
     card("ram", T("Memoria RAM"), fmtBytes(s.ram_total), s.ram_speed ? T("{n} módulo(s) · {mhz} MHz", { n: s.ram_modules, mhz: s.ram_configured || s.ram_speed }) : ""),
     card("disk", T("Disco del sistema"), T("{size} libres", { size: fmtBytes(s.disk_free) }), T("{type} de {size}", { type: s.disk_type || "", size: fmtBytes(s.disk_total) })),
     card("win", "Windows", s.os || "—", s.build ? T("{ver} · compilación {build}", { ver: s.display_version || "", build: `${s.build}.${s.ubr}` }) : ""),
@@ -781,6 +785,7 @@ function renderPanel() {
   const planT = T("Plan de energía: {name}", { name: esc(s.power_name || "?") });
   if (s.is_laptop) item("good", planT, T("En portátiles recomendamos 'Mejor rendimiento' solo enchufado (perfil Moderado)."));
   else if (isDualCcdX3d(s)) item(perfPlan ? "warn" : "good", planT, perfPlan ? T("Tu Ryzen X3D rinde más en juegos con el plan Equilibrado: con este no aparca los núcleos sin caché 3D.") : T("Es el plan correcto para tu Ryzen X3D: deja que aparque los núcleos sin caché 3D al jugar."), "", true, 40);
+  else if (isCoreUltra(s)) item(perfPlan ? "warn" : "good", planT, perfPlan ? T("Tu Intel Core Ultra coordina mejor sus núcleos P y E con el plan Equilibrado.") : T("Es el plan recomendado para tu Intel Core Ultra."), "", true, 30);
   else item(perfPlan ? "good" : "warn", planT, perfPlan ? T("Plan de alto rendimiento activo: la CPU no baja frecuencias.") : T("Un plan de alto rendimiento evita que la CPU baje frecuencias y aparque núcleos."), perfPlan ? "" : btn("perfiles", T("Optimizar")), true, 50);
   if (s.game_dvr === 1) item("warn", T("Grabación en segundo plano activada"), T("La Game Bar puede estar capturando vídeo mientras juegas."), btn("perfiles", T("Optimizar")), true, 20);
   const hagsFit = fit({ id: "hags_on" });
@@ -910,6 +915,7 @@ $("#scan-btn").addEventListener("click", scan);
 $("#clean-btn").addEventListener("click", async () => {
   const ids = $$(".cl-item:checked").map((i) => i.value);
   if (ids.includes("recycle") && !(await ask(T("Vaciar papelera"), T("Se vaciará la papelera de reciclaje. No se puede deshacer."), T("Vaciar"), true))) return;
+  if (ids.includes("shaders") && !(await ask(T("Borrar caché de shaders"), T("Úsalo solo si un juego tiene fallos visuales o tirones tras cambiar de driver. En la primera partida después de borrarla habrá tirones breves mientras la gráfica recompila los shaders."), T("Borrar igualmente"), true))) return;
   $("#clean-btn").disabled = true;
   $("#clean-total").textContent = T("Limpiando…");
   $("#clean-list").insertAdjacentHTML("afterbegin", loading(T("Limpiando… los archivos en uso se saltan solos.")));
@@ -924,7 +930,7 @@ $("#clean-btn").addEventListener("click", async () => {
     toast(String(e), true);
     renderClean();
   } finally {
-    updateCleanBtn();
+    updateCleanTotal();
   }
 });
 
@@ -940,22 +946,39 @@ async function loadStartup(quiet = false) {
     $("#startup-list").innerHTML = `<p class="muted">${esc(String(e))}</p>`;
   }
 }
+function startupKind(i) {
+  const s = `${i.name || ""} ${i.command || ""}`;
+  if (/vgtray|vanguard|faceit|securityhealth|rtkaud|ravbg64|waves|nahimic|syntpenh|igfx/i.test(s))
+    return { bad: true, tag: T("No desactivar"), why: T("Es parte de un antitrampas (Vanguard/FACEIT), del audio/panel táctil o de Seguridad de Windows. Si lo quitas del inicio, tus juegos o el sonido pueden fallar hasta reiniciar.") };
+  if (/lghub|razer|synapse|icue|steelseries|rawaccel|wooting/i.test(s))
+    return { bad: false, tag: T("Periféricos"), why: T("Controla DPI, macros o sonido de tus periféricos.") };
+  return null;
+}
 function renderStartup() {
   const all = startupItems || [], on = all.filter((i) => i.enabled).length;
   filterBar($("#st-filter"), "st", [["all", T("Todos"), all.length], ["on", T("Arrancan con Windows"), on], ["off", T("Desactivados"), all.length - on]], renderStartup);
   const items = all.filter((i) => filters.st === "all" || (filters.st === "on") === !!i.enabled);
-  $("#startup-list").innerHTML = items.length ? items.map((i) => `
+  $("#startup-list").innerHTML = items.length ? items.map((i) => {
+    const k = startupKind(i);
+    return `
     <div class="tw ${i.enabled ? "on" : ""} ${pendingSt.has(i.id) ? "pending" : ""}">
       <label class="switch"><input type="checkbox" data-st="${esc(i.id)}" ${(pendingSt.has(i.id) ? pendingSt.get(i.id) : i.enabled) ? "checked" : ""} /><span></span></label>
-      <div><div class="name">${esc(i.name)}</div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
+      <div><div class="name">${esc(i.name)} ${k ? `<span class="badge ${k.bad ? "care" : ""}">${k.tag}</span>` : ""}</div><div class="desc" style="word-break:break-all">${esc(i.command)}</div>
+        ${k ? `<div class="warning">${k.bad ? warnIcon : ""}${esc(k.why)}</div>` : ""}
         <div class="meta"><span class="badge">${esc(i.source)}</span><span class="badge">${esc(i.scope)}</span></div></div>
       <div class="muted small">${i.enabled ? T("Arranca con Windows") : T("Desactivado")}</div>
-    </div>`).join("") : `<p class="muted">${all.length ? T("No hay programas con este filtro.") : T("No hay programas de inicio.")}</p>`;
+    </div>`;
+  }).join("") : `<p class="muted">${all.length ? T("No hay programas con este filtro.") : T("No hay programas de inicio.")}</p>`;
   stagger($("#startup-list"));
   // Los interruptores solo marcan el cambio: se aplica con el botón.
-  $$("[data-st]").forEach((inp) => inp.addEventListener("change", () => {
+  $$("[data-st]").forEach((inp) => inp.addEventListener("change", async () => {
     const it = all.find((x) => x.id === inp.dataset.st);
     if (!it) return;
+    const k = startupKind(it);
+    if (!inp.checked && k?.bad && !(await ask(T("¿Desactivar {name} del inicio?", { name: it.name }), k.why, T("Desactivar igualmente"), true))) {
+      inp.checked = true;
+      return;
+    }
     if (inp.checked === !!it.enabled) pendingSt.delete(it.id); else pendingSt.set(it.id, inp.checked);
     inp.closest(".tw")?.classList.toggle("pending", pendingSt.has(it.id));
     renderStPending();
@@ -1047,9 +1070,10 @@ async function renderRamStatus() {
   $("#ram-purge-info").textContent = m.purges
     ? T("Liberada {n} veces en esta sesión · la última, {size}", { n: m.purges, size: fmtBytes(m.last_freed) })
     : lists && m.free < 1024 ** 3 && m.standby > 1024 ** 3 ? T("Te queda poca RAM libre: liberarla puede ayudar.") : "";
+  const autoRule = T("Con el Modo Partida activo, si quedan menos de 300 MB libres y hay más de 2 GB en espera, vacía solo la caché de baja prioridad (sin tocar los archivos activos del juego). Como mucho cada 5 minutos.");
   $("#ram-auto-txt").textContent = !lists ? T("Necesita permisos de administrador para leer la RAM en espera.")
-    : m.auto && m.game ? T("Vigilando: el Modo Partida está activo.") + " " + T("Con el Modo Partida activo, si quedan menos de 1 GB libres y hay más de 1 GB en espera, la vacía sola. Como mucho una vez por minuto.")
-    : T("Con el Modo Partida activo, si quedan menos de 1 GB libres y hay más de 1 GB en espera, la vacía sola. Como mucho una vez por minuto.");
+    : m.auto && m.game ? T("Vigilando: el Modo Partida está activo.") + " " + autoRule
+    : autoRule;
 }
 async function loadRamTop() {
   if (!$("#ram-top .proc")) $("#ram-top").innerHTML = loading(T("Mirando qué usa tu RAM…"));
@@ -1311,7 +1335,9 @@ async function loadTools() {
   $$(".tool-group").forEach(stagger);
   $$("[data-tool]").forEach((b) => b.addEventListener("click", async () => {
     const t = tools.find((x) => x.id === b.dataset.tool);
-    if (!["restore_ui", "latency", "disk_health", "battery_report"].includes(t.id) && !(await ask(t.name, t.what + "\n\n" + T("Tiempo aproximado: {d}. Puedes seguir usando el PC mientras tanto.", { d: t.duration }), T("Ejecutar")))) return;
+    if (t.id === "winget_upgrade") {
+      if (!(await ask(t.name, T("Se actualizarán en segundo plano tus programas instalados. Guarda antes lo que tengas abierto: algunos navegadores o apps pueden cerrarse y reabrirse solos al actualizarse."), T("Actualizar todo"), true))) return;
+    } else if (!["restore_ui", "latency", "disk_health", "battery_report"].includes(t.id) && !(await ask(t.name, t.what + "\n\n" + T("Tiempo aproximado: {d}. Puedes seguir usando el PC mientras tanto.", { d: t.duration }), T("Ejecutar")))) return;
     b.disabled = true;
     const res = $("#res-" + t.id);
     res.style.color = "";
@@ -1395,9 +1421,14 @@ function renderDriverUpdates() {
     return;
   }
   const mb = (b) => b > 0 ? `${(b / 1048576).toFixed(b > 1048576 * 10 ? 0 : 1)} MB` : "–";
+  const hasDisplay = u.some((d) => /^display$/i.test(d.cls || ""));
   $("#drv-updates").innerHTML = `<div class="row between" style="margin-bottom:10px"><span class="muted small">${T("{n} actualizaciones encontradas. Marca las que quieras instalar.", { n: u.length })}</span><button class="btn primary" id="drv-install">${icon("download")} ${T("Instalar seleccionados")}</button></div>
+    ${hasDisplay ? `<p class="warning" style="margin:0 0 10px">${warnIcon}${T("Los drivers de pantalla van desmarcados por seguridad: para tu gráfica de juegos es mejor usar la web oficial de NVIDIA, AMD o Intel de arriba.")}</p>` : ""}
     <div class="table"><div class="tr th"><span></span><span>Driver</span><span>${T("Tipo")}</span><span>${T("Fabricante")}</span><span>${T("Fecha")}</span><span>${T("Tamaño")}</span></div>
-    ${u.map((d) => `<label class="tr" style="cursor:pointer"><input type="checkbox" class="drv-up" value="${esc(d.id)}" checked /><span class="nm" title="${esc(d.title)}">${esc(d.model || d.title)}</span><span class="mut">${esc(d.cls || "–")}</span><span class="mut">${esc(d.maker || "–")}</span><span class="mut">${esc(d.date || "–")}</span><span class="mut">${mb(d.size)}</span></label>`).join("")}</div>`;
+    ${u.map((d) => {
+      const isGpu = /^display$/i.test(d.cls || "");
+      return `<label class="tr" style="cursor:pointer"><input type="checkbox" class="drv-up" value="${esc(d.id)}" ${isGpu ? "" : "checked"} /><span class="nm" title="${esc(d.title)}">${esc(d.model || d.title)}</span><span class="mut">${esc(d.cls || "–")}</span><span class="mut">${esc(d.maker || "–")}</span><span class="mut">${esc(d.date || "–")}</span><span class="mut">${mb(d.size)}</span></label>`;
+    }).join("")}</div>`;
   stagger($("#drv-updates .table"));
   $("#drv-install").addEventListener("click", installDrivers);
 }
@@ -1673,14 +1704,17 @@ function renderReady() {
   const plan = (s.power_name || "").toLowerCase();
   const JEDEC = [2133, 2400, 2666, 4800];
   const lat = state.latency;
+  const rs = ramSpeedCheck(s);
+  const preferBalanced = isDualCcdX3d(s) || isCoreUltra(s);
+  const perfPlan = /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan);
   const checks = [
     { ok: s.refresh_hz ? s.refresh_max <= s.refresh_hz + 1 : null, t: T("Monitor a su frecuencia máxima"), d: s.refresh_hz ? T("{now} Hz de {max} Hz posibles.", { now: s.refresh_hz, max: s.refresh_max }) : T("No se pudo leer la pantalla."), act: `<button class="btn sm" data-run="display_settings">${T("Ajustar")}</button>` },
-    { ok: s.ram_rated ? s.ram_configured >= s.ram_rated - 100 : s.ram_configured ? !(JEDEC.includes(s.ram_configured) || s.ram_configured < s.ram_speed - 100) : null, t: T("RAM con XMP / EXPO"), d: s.ram_rated ? T("Funciona a {now} de {max} MT/s posibles.", { now: s.ram_configured, max: s.ram_rated }) : T("Funciona a {now} MHz. Se activa en la BIOS (perfil XMP, EXPO o DOCP).", { now: s.ram_configured || "?" }), act: `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>` },
+    { ok: rs ? rs.lvl === "good" : null, t: T("RAM con XMP / EXPO"), d: rs ? rs.t : T("Funciona a {now} MHz. Se activa en la BIOS (perfil XMP, EXPO o DOCP).", { now: s.ram_configured || "?" }), act: `<button class="btn sm" data-go="bios">${T("Ver cómo")}</button>` },
     { ok: drivers.length ? drivers.every((g) => g.days <= 180) : null, t: T("Driver de gráfica al día"), d: drivers.length ? drivers.map((g) => `${g.short}: ${g.date}`).join(" · ") : T("Sin gráfica dedicada detectada."), act: drivers[0] ? `<button class="btn sm" data-url="${drivers[0].url}">${T("Descargar")}</button>` : "" },
     { ok: s.game_mode === 1 || st("game_mode_on"), t: T("Modo Juego de Windows activado"), d: T("Prioriza el juego frente a tareas de fondo."), act: `<button class="btn sm" data-go="ajustes">${T("Ajustes")}</button>` },
     { ok: s.game_dvr === 0 || st("game_dvr_off"), t: T("Sin grabación en segundo plano"), d: T("La Game Bar no debe estar grabando mientras compites."), act: `<button class="btn sm" data-go="perfiles">${T("Optimizar")}</button>` },
     { ok: s.hags === 2 || st("hags_on"), t: T("Programación de GPU por hardware (HAGS)"), d: T("Menos latencia y necesaria para Frame Generation."), act: `<button class="btn sm" data-go="ajustes">${T("Ajustes")}</button>` },
-    { ok: s.is_laptop ? !!s.on_ac : /rendimiento|performance|optimaizer/.test(plan) && !/equilibrado|balanced/.test(plan), t: s.is_laptop ? T("Portátil enchufado") : T("Plan de energía de alto rendimiento"), d: s.is_laptop ? T("Con batería el portátil reduce mucho la potencia.") : T("Plan actual: {name}.", { name: s.power_name || "?" }), act: s.is_laptop ? "" : `<button class="btn sm" data-go="perfiles">${T("Optimizar")}</button>` },
+    { ok: s.is_laptop ? !!s.on_ac : preferBalanced ? !perfPlan : perfPlan, t: s.is_laptop ? T("Portátil enchufado") : preferBalanced ? T("Plan de energía adecuado para tu CPU") : T("Plan de energía de alto rendimiento"), d: s.is_laptop ? T("Con batería el portátil reduce mucho la potencia.") : T("Plan actual: {name}.", { name: s.power_name || "?" }), act: s.is_laptop || preferBalanced ? "" : `<button class="btn sm" data-go="perfiles">${T("Optimizar")}</button>` },
     { ok: lat ? lat.level === "ok" : null, t: T("Conexión estable"), d: lat ? lat.rows.map(([k, v]) => `${k.split(" ")[0]}: ${v}`).join(" · ") : T("Mide tu ping, variación y paquetes perdidos."), act: `<button class="btn sm" data-run="latency">${T("Medir")}</button>` },
   ];
   const done = checks.filter((c) => c.ok === true).length;
@@ -1803,8 +1837,8 @@ function showUpdate(u, manual) {
     else if (a === "web") { invoke("open_url", { url: RELEASES }); close(); }
     else if (a === "go") start();
   });
-  // Al abrir la app se actualiza sola tras una cuenta atrás corta.
-  if (!u.portable && !manual) {
+  // Al abrir la app con foco se actualiza sola tras una cuenta atrás corta (nunca si tienes otra ventana o un juego delante).
+  if (!u.portable && !manual && document.hasFocus()) {
     let n = 8;
     const lbl = bg.querySelector(".upd-go");
     lbl.textContent = T("Actualizando en {n} s", { n });
@@ -2282,8 +2316,20 @@ async function runBench(kind) {
 async function benchOnStart() {
   const st = state.bench;
   if (!st || state.gameActive || document.querySelector(".modal-bg")) return;
+  if (st.after_due && st.before) {
+    const ok = await ask(
+      T("Medir el después de optimizar"),
+      T("Ya reiniciaste tras aplicar tus ajustes. ¿Medimos ahora unos 35 segundos para comparar el antes y el después? No abras ningún juego mientras dura."),
+      T("Medir ahora (~35 s)"),
+      false,
+      T("Más tarde")
+    );
+    if (ok) return runBench("after");
+    await invoke("bench_dismiss_after").catch(() => {});
+    await loadBench();
+    return;
+  }
   if (st.consent == null) return benchWelcome();
-  if (st.after_due && st.before) return runBench("after");
   if (st.consent === true && st.extended == null) benchExtendedAsk();
 }
 
