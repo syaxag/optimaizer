@@ -1,10 +1,32 @@
 # Optimaizer · Plan desde la versión 1.0.1 hasta la 1.1
 
-Propuesta del 12 de diciembre de 2026. Las versiones y los tiempos son orientativos. Las casillas marcan trabajo pendiente, no funciones publicadas.
+Propuesta del 12 de diciembre de 2026, actualizada tras publicar 1.1.1. Las listas conservan el alcance original. El seguimiento siguiente indica qué se entregó y qué límites permanecen.
 
 El objetivo es que una persona pueda decidir qué cambiar, medir el resultado en su juego y volver al estado anterior si la experiencia empeora. Primero conviene distribuir el arreglo de Respaldo, porque esa pantalla es la vía de recuperación cuando algo sale mal.
 
 ## Seguimiento de ejecución
+
+### Cierre de la entrega
+
+La versión [1.1.1 está publicada](https://github.com/syaxag/optimaizer/releases/tag/v1.1.1) e instalada en Program Files. El instalador terminó con código 0, conservó el respaldo existente y el proceso actualizado responde. Las huellas locales coinciden con las publicadas en GitHub. La firma se verificó con la clave pública de la app y se rechazó un instalador alterado.
+
+[CI](https://github.com/syaxag/optimaizer/actions/runs/48982752933) y [recuperación y paquetes](https://github.com/syaxag/optimaizer/actions/runs/48982752994) pasaron en Windows 2022 y 2025 para el código publicado. La prueba de paquetes actualizó desde 1.1.0. Pasaron 29 pruebas Rust, Clippy, Node, traducciones y la matriz visual. La escena de GPU real completó 20 segundos con una diferencia del 1,1 % frente a su contador independiente.
+
+| Fase | Entrega |
+|---|---|
+| 0 | Respaldo corregido y distribuido desde 1.0.2 |
+| 1 | Alcance, recuperación e impacto estimado visibles, con inventario de 71 ajustes |
+| 2 | Recuperación de ajustes globales por operación, protección de conflictos y revisión de pasos interrumpidos |
+| 3 | Referencias fijas, grupos separados y métricas con variación e interpretación del resultado |
+| 4 | Guardar, editar, duplicar y eliminar perfiles de juego, con revisión antes de aplicar |
+| 5 | Diagnóstico desde tareas fallidas con selección de datos y estados normalizados |
+| 6 | Pruebas, firma verificada, publicación e instalación. La revisión visual final quedó interrumpida |
+
+La recuperación por operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Un paso sin estado final verificado requiere revisión individual. Los archivos eliminados no se recuperan al deshacer ajustes.
+
+WinGet queda pendiente por decisión del usuario. El control visual de Windows se detuvo al pulsar Escape y no se continuaron acciones de interfaz. Se conserva la revisión nativa previa de Respaldo y la matriz visual automatizada. Una escena sintética no comprueba cada juego y no se ensayó una pérdida eléctrica.
+
+### Registro durante la implementación
 
 - La fase 0 está publicada como 1.0.2. El PR #3 pasó CI y las pruebas aisladas en Windows 2022 y 2025. Se generaron instalador, portable y actualización firmada.
 - El candidato 1.1 implementa explicaciones, inventario de 71 ajustes en AJUSTES-ALCANCE.md, recuperación por operación, referencias fijas, perfiles de juego y diagnósticos de tareas. Se revisa en el PR #4.
@@ -14,7 +36,7 @@ El objetivo es que una persona pueda decidir qué cambiar, medir el resultado en
 - La recuperación de una operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Los pasos cuyo resultado quedó sin registrar tras una interrupción requieren revisión individual en Respaldo.
 - WinGet conserva la dependencia del CLA personal y de la revisión de Microsoft. La publicación de GitHub ya está disponible.
 
-Las casillas de las fases conservan el detalle del alcance previsto. Este seguimiento distingue lo implementado de lo validado y publicado.
+Las listas siguientes conservan el alcance previsto. El cierre de la entrega anterior indica el estado final y distingue lo implementado de la evidencia ejecutada. El registro intermedio se conserva como historial.
 
 ## Orden de entrega
 

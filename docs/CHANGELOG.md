@@ -1,6 +1,6 @@
 # Historial de cambios
 
-## 1.1.1 · Candidato
+## 1.1.1 · 12 de diciembre de 2026
 
 - PresentMon solo indica que está listo cuando recibe un fotograma con un instante válido.
 - La interfaz conserva el estado de procesamiento hasta publicar el resultado de la captura y evita iniciar otra durante el cierre.
