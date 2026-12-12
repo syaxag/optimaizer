@@ -506,7 +506,7 @@ pub fn analyze(csv: &str, exe: &str, from_ms: f64, to_ms: f64) -> Result<FpsResu
         if ratio >= 0.82 {
             "cpu".to_string()
         } else {
-            "gpu".to_string()
+            String::new()
         }
     } else {
         String::new()
@@ -840,6 +840,22 @@ mod tests {
         assert_eq!(r.avg_fps, 96.2); // 100 fotogramas en 1040 ms
         assert_eq!(r.low1_fps, 20.0); // el de 50 ms
         assert_eq!(r.seconds, 1.0);
+    }
+
+    #[test]
+    fn no_gpu_diagnosis_without_gpu_telemetry() {
+        let rows: Vec<_> = (0..200).map(|i| ("juego.exe", 7, "0xA", i as f64 * 10.0, 10.0)).collect();
+        let base = csv(&rows);
+        let unknown = base.lines().map(|line| {
+            if line.contains("Application") { line.to_string() } else {
+                let mut cols: Vec<_> = line.split(',').map(str::to_string).collect();
+                let n = cols.len();
+                cols[n - 2] = "1".into();
+                cols[n - 1] = "9".into();
+                cols.join(",")
+            }
+        }).collect::<Vec<_>>().join("\n");
+        assert!(analyze(&unknown, "juego.exe", 0.0, 2000.0).unwrap().bound.is_empty());
     }
 
     #[test]

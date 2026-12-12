@@ -5,3 +5,5 @@ src-tauri/gen/
 dist/
 .claude/
 branding/
+
+__pycache__/

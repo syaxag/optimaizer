@@ -1,7 +1,16 @@
 ﻿"use strict";
 // Si se abre fuera de Tauri (vista previa en navegador) usamos datos de ejemplo.
 const TAURI = window.__TAURI__;
-const invoke = TAURI ? TAURI.core.invoke : mockInvoke;
+const rawInvoke = TAURI ? TAURI.core.invoke : mockInvoke;
+async function invoke(cmd, args) {
+  const result = await rawInvoke(cmd, args);
+  if (cmd === "apply_tweak" && result?.message === "EXTERNAL_CHANGE") {
+    if (await ask(T("Cambio externo detectado"), T("El valor cambio fuera de Optimaizer. Aplicar de nuevo sobrescribira ese cambio. El original guardado se conserva para revertir."), T("Aplicar igualmente"), true))
+      return rawInvoke(cmd, { ...args, confirmed: true });
+    return { ...result, unchanged: true, message: T("No se cambio nada") };
+  }
+  return result;
+}
 
 translateTree(document.body); // textos fijos de index.html en el idioma elegido
 const $ = (s, el = document) => el.querySelector(s);
@@ -537,6 +546,7 @@ function renderTweaks() {
   // Estado de cada ajuste para el filtro: activado, desactivado, recomendado sin activar o no disponible en este PC.
   const kind = (t) => {
     const st = state.status[t.id]?.state || "off";
+    if (st === "unknown") return "na";
     if (st === "on" || st === "partial") return "on";
     return tweakSupported(t) ? "na" : "off";
   };
@@ -564,6 +574,7 @@ function renderTweaks() {
       <div>
         <div class="name">${esc(t.name)} ${st === "partial" ? `<span class="badge care">${T("parcial")}</span>` : ""}</div>
         <div class="desc">${esc(t.description)}</div>
+        ${st === "unknown" ? '<div class="warning">' + T("No se pudo comprobar el estado. Reintenta la lectura antes de aplicar.") + "</div>" : ""}
         ${unsupported ? `<div class="warning">${esc(unsupported)}</div>` : fitLine(t)}
         ${t.warning ? `<div class="warning">${warnIcon}${esc(t.warning)}</div>` : ""}
         <div class="meta">${badges(t)}${(t.sources || []).map((s, i) => `<button class="btn link" data-url="${esc(s)}">${T("fuente {n}", { n: i + 1 })}</button>`).join("")}</div>
@@ -1074,10 +1085,10 @@ async function loadInstalledGames() {
   if (!box) return;
   if (!box.querySelector(".proc")) box.innerHTML = loading(T("Buscando tus juegos instalados…"));
   let games = [];
-  try { games = await invoke("list_installed_games"); }
+  try { games = await installedGames(); }
   catch (e) { box.innerHTML = `<p class="muted">${esc(String(e))}</p>`; return; }
   box.innerHTML = games.length ? games.map((g) => {
-    const ready = g.priority && g.gpu;
+    const ready = !!g.managed;
     return `<div class="proc">
       <div class="pic">${esc((g.name || "?")[0])}</div>
       <div style="min-width:0"><div class="pn">${esc(g.name)} <span class="badge">${esc(g.source)}</span></div><div class="pt">${esc(g.exe)}</div></div>
@@ -1092,17 +1103,13 @@ async function loadInstalledGames() {
     const on = b.dataset.instOn === "1";
     b.disabled = true;
     try {
-      await invoke("set_gpu_preference", { path: b.dataset.instPath, high: on });
-      if (state.sys?.is_admin) await invoke("set_persistent_priority", { exe: b.dataset.instExe, enabled: on });
-      toast(on ? T("{exe} preparado: GPU dedicada y prioridad para jugar", { exe: b.dataset.instExe }) : T("Configuración quitada para {exe}", { exe: b.dataset.instExe }));
-      loadInstalledGames();
-      loadPersistent();
-      loadGpuPrefs();
-      loadAutoGame();
-    } catch (e) { toast(String(e), true); b.disabled = false; }
+      const result = await invoke("prepare_game", { path: b.dataset.instPath, exe: b.dataset.instExe, enabled: on });
+      showResult(T("Preparar juego"), { level: result.ok ? "ok" : "warn", summary: result.ok ? T("Preparado") : T("Configuracion parcial"), rows: result.rows, note: "" });
+    } catch (e) { toast(String(e), true); }
+    finally { b.disabled = false; loadInstalledGames(); loadPersistent(); loadGpuPrefs(); loadAutoGame(); }
   }));
 }
-$("#inst-refresh")?.addEventListener("click", loadInstalledGames);
+$("#inst-refresh")?.addEventListener("click", () => { installedGamesPromise = null; loadInstalledGames(); });
 /** Tras activar o apagar el Modo Partida la RAM cambia: si su vista está abierta, se repinta. */
 function updateRam() {
   if ($("#view-ram")?.classList.contains("active")) renderRamStatus();
@@ -1313,7 +1320,7 @@ window.__TAURI__?.event?.listen("window-shown", () => {
 });
 window.__TAURI__?.event?.listen("game-mode-auto", (e) => {
   state.selectedPid = null;
-  setGameUI(true, e.payload?.steps || [], T("Activado solo al abrir {exe}. Se desactiva al cerrarlo.", { exe: e.payload?.exe || T("tu juego") }));
+  setGameUI(e.payload?.active !== false, e.payload?.steps || [], e.payload?.exe === "bandeja" ? T("Activo (sin juego elegido: solo el plan de energía). Puedes cerrar esta ventana: sigue desde el icono junto al reloj.") : T("Activado solo al abrir {exe}. Se desactiva al cerrarlo.", { exe: e.payload?.exe || T("tu juego") }));
   updateRam();
 });
 $("#proc-refresh").addEventListener("click", loadProcs);
@@ -1327,7 +1334,7 @@ $("#gm-toggle").addEventListener("click", async () => {
   $("#gm-state").innerHTML = `<span class="loader"></span>${state.gameActive ? T("Restaurando…") : T("Activando…")}`;
   try {
     const r = state.gameActive ? await invoke("game_mode_stop") : await invoke("game_mode_start", { pid: state.selectedPid });
-    setGameUI(!state.gameActive, r.steps);
+    setGameUI(r.active, r.steps);
   } catch (e) { toast(String(e), true); }
   btn.disabled = false;
   updateRam();
@@ -1354,9 +1361,9 @@ function setGameUI(active, steps = [], msg = "") {
 }
 $("#gm-hide").addEventListener("click", () => invoke("hide_to_tray").catch((e) => toast(String(e), true)));
 window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
-  const why = e.payload?.reason === "game_closed" ? T("Se cerró el juego: Modo Partida desactivado y todo restaurado.") : T("Modo Partida desactivado desde la bandeja. Todo restaurado.");
+  const why = e.payload?.reason === "game_closed" ? T("Se cerro el juego. Revisa los pasos de restauracion.") : T("Modo Partida desactivado desde la bandeja.");
   state.selectedPid = null;
-  setGameUI(false, e.payload?.steps || [], why);
+  setGameUI(false, e.payload?.steps || [], (e.payload?.steps || []).join(" · ") || why);
   if (e.payload?.auto && e.payload?.reason === "game_closed") return; // vino solo: sin saltar de sección ni avisos en la ventana
   go("juego");
   toast(why);
@@ -1886,35 +1893,6 @@ $("#export-cfg")?.addEventListener("click", async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast(T("Exportados {n} ajustes.", { n: ids.length }));
 });
-$("#import-cfg")?.addEventListener("click", () => $("#import-file")?.click());
-$("#import-file")?.addEventListener("change", async (e) => {
-  const file = e.target.files?.[0];
-  e.target.value = "";
-  if (!file || state.busy) return;
-  let data;
-  try { data = JSON.parse(await file.text()); } catch { return toast(T("El archivo no es un JSON válido de Optimaizer."), true); }
-  const raw = Array.isArray(data?.tweaks) ? data.tweaks : [];
-  const valid = raw.map((id) => state.catalog?.tweaks.find((t) => t.id === id)).filter(Boolean);
-  if (!valid.length) return toast(T("Ese archivo no contiene ajustes reconocibles."), true);
-  const safe = valid.filter((t) => !tweakSupported(t) && fit(t).v !== "bad" && state.status[t.id]?.state !== "on");
-  const skipped = valid.filter((t) => tweakSupported(t) || fit(t).v === "bad");
-  if (!safe.length) return toast(skipped.length ? T("Todos los ajustes del archivo ya están activos o no convienen en este PC.") : T("Todos esos ajustes ya están activos en tu PC."));
-  const msg = safe.map((t) => `• ${t.name}`).join("\n") + (skipped.length ? "\n\n" + T("Se omiten {n} ajustes incompatibles con este PC.", { n: skipped.length }) : "");
-  if (!(await ask(T("Importar {n} ajustes", { n: safe.length }), msg, T("Aplicar {n}", { n: safe.length }), safe.some((t) => t.confirm)))) return;
-  state.busy = true;
-  let okN = 0, explorer = false;
-  try {
-    for (const t of safe) {
-      const r = await invoke("apply_tweak", { id: t.id }).catch(() => ({ ok: false }));
-      if (r.ok) { okN++; explorer ||= !!r.restart_explorer; }
-    }
-    if (explorer) await invoke("restart_explorer").catch(() => {});
-    await refreshStatus();
-  } finally { state.busy = false; }
-  loadApplied();
-  renderScore();
-  toast(T("{n} ajustes importados y aplicados.", { n: okN }));
-});
 $("#copy-report")?.addEventListener("click", async () => {
   const s = state.sys || {};
   const applied = await invoke("applied_tweaks").catch(() => []);
@@ -1942,119 +1920,8 @@ $("#copy-report")?.addEventListener("click", async () => {
 // ───────────────────────── actualizaciones automáticas ─────────────────────────
 const RELEASES = "https://github.com/syaxag/optimaizer/releases/latest";
 /** Busca una versión nueva en GitHub. Al abrir la app se instala sola (con 8 s para posponerla). */
-async function checkForUpdate(manual = false) {
-  if (!TAURI || state.updating || document.querySelector(".update-box")) return;
-  // Con la ventana oculta (junto al reloj) no se actualiza sola: espera a que la abras.
-  if (!manual && state.hidden) { state.updPending = true; return; }
-  let u;
-  try { u = await invoke("check_update"); } catch (e) { if (manual) toast(T("No se pudo comprobar: {e}", { e }), true); return; }
-  state.latest = u ? u.version : null;
-  renderFoot();
-  if (!u) { if (manual) toast(T("Ya tienes la última versión de Optimaizer.")); return; }
-  if (state.gameActive && !manual) return; // nunca interrumpir una partida
-  // Nunca cerrar la app en mitad de una medición, un perfil, un driver o una herramienta: se reintenta en 2 minutos.
-  if (!manual && (state.busy || state.benchRunning || document.querySelector(".modal-bg") || document.querySelector(".loader"))) {
-    if (!state.updRetry) state.updRetry = setTimeout(() => { state.updRetry = null; checkForUpdate(false); }, 120000);
-    return;
-  }
-  showUpdate(u, manual);
-}
-
-function showUpdate(u, manual) {
-  const bg = document.createElement("div");
-  bg.className = "modal-bg";
-  const notes = (u.notes || "").trim();
-  bg.innerHTML = `<div class="card result-box ok update-box" role="dialog" aria-modal="true">
-    <div class="rh"><div class="ri">${icon("download")}</div>
-      <div><div class="rk">${T("Nueva versión disponible")}</div><h3>Optimaizer ${esc(u.version)}</h3></div></div>
-    <div class="rb">
-      <div class="summary">${u.portable
-        ? T("Estás usando la versión portable. Descarga la nueva desde GitHub, o instala Optimaizer para que se actualice solo.")
-        : T("Tienes la {v}. Se actualiza solo: la app se cerrará un momento y se abrirá de nuevo ya actualizada. Tus ajustes y respaldos se conservan.", { v: esc(u.current) })}</div>
-      ${notes ? `<div class="upd-notes">${esc(notes)}</div>` : ""}
-      <div class="upd-prog hidden"><div class="meter"><div></div></div><span class="muted upd-txt">${T("Descargando…")}</span></div>
-      <div class="acts" style="gap:10px">${u.portable
-        ? `<button class="btn ghost" data-a="later">${T("Ahora no")}</button><button class="btn primary" data-a="web">${icon("download")} ${T("Descargar")}</button>`
-        : `<button class="btn ghost" data-a="later">${T("Ahora no")}</button><button class="btn primary" data-a="go">${icon("refresh")} <span class="upd-go">${T("Actualizar ahora")}</span></button>`}</div>
-    </div></div>`;
-  document.body.appendChild(bg);
-  let timer = null;
-  const close = () => { clearInterval(timer); bg.remove(); };
-  const start = async () => {
-    clearInterval(timer);
-    state.updating = true;
-    bg.querySelector(".acts").classList.add("hidden");
-    bg.querySelector(".upd-prog").classList.remove("hidden");
-    const bar = bg.querySelector(".meter div"), txt = bg.querySelector(".upd-txt");
-    const ch = new TAURI.core.Channel();
-    ch.onmessage = (m) => {
-      if (m.finished) { setBar(bar, 100); txt.textContent = T("Instalando… la app se abrirá de nuevo en unos segundos."); return; }
-      const pct = m.total ? Math.min(100, Math.round((m.done / m.total) * 100)) : 50;
-      setBar(bar, pct);
-      txt.textContent = m.total ? T("Descargando… {done} de {total}", { done: fmtBytes(m.done), total: fmtBytes(m.total) }) : T("Descargando… {done}", { done: fmtBytes(m.done) });
-    };
-    try { await invoke("install_update", { onEvent: ch }); }
-    catch (e) { state.updating = false; close(); showResult(T("No se pudo actualizar"), { level: "bad", summary: String(e), rows: [], note: T("Puedes descargar la versión nueva a mano desde GitHub.") }); }
-  };
-  bg.addEventListener("click", (e) => {
-    const a = e.target.closest("[data-a]")?.dataset.a;
-    if (a === "later") close();
-    else if (a === "web") { invoke("open_url", { url: RELEASES }); close(); }
-    else if (a === "go") start();
-  });
-  // Al abrir la app con foco se actualiza sola tras una cuenta atrás corta (nunca si tienes otra ventana o un juego delante).
-  if (!u.portable && !manual && document.hasFocus()) {
-    let n = 8;
-    const lbl = bg.querySelector(".upd-go");
-    lbl.textContent = T("Actualizando en {n} s", { n });
-    timer = setInterval(() => { n--; if (n <= 0) start(); else lbl.textContent = T("Actualizando en {n} s", { n }); }, 1000);
-  }
-}
-
-$("#upd-check")?.addEventListener("click", () => checkForUpdate(true));
-
 // ───────────────────────── prueba antes / después ─────────────────────────
 // [clave, nombre, unidad, mejor ("low" = menos es mejor), decimales]
-const BENCH_ROWS = [
-  ["fps_avg", T("FPS · prueba de render"), "FPS", "high", 0],
-  ["fps_low", T("FPS · 1% más bajos"), "FPS", "high", 0],
-  ["boot_s", T("Arranque de Windows"), "s", "low", 1],
-  ["stall_p99", T("Cortes del procesador (p99)"), "µs", "low", 0],
-  ["stalls_s", T("Cortes de más de 0,1 ms"), "/s", "low", 1],
-  ["idle_cpu", T("CPU en reposo"), "%", "low", 1],
-  ["processes", T("Procesos abiertos"), "", "low", 0],
-  ["services", T("Servicios en marcha"), "", "low", 0],
-  ["startup", T("Apps al iniciar Windows"), "", "low", 0],
-  ["ram_used", T("RAM ocupada"), "GB", "low", 1],
-  ["cpu_single", T("CPU · un núcleo"), "pts", "high", 0],
-  ["cpu_multi", T("CPU · todos los núcleos"), "pts", "high", 0],
-  ["mem_bw", T("Memoria · velocidad"), "GB/s", "high", 1],
-  ["mem_lat", T("Memoria · latencia"), "ns", "low", 1],
-];
-// Métricas que suelen valer 0: se suaviza para que 0 → 1 no cuente como "infinitamente mejor".
-const BENCH_FLOOR = { idle_cpu: 1, stalls_s: 1, stall_p99: 20 };
-// Margen de ruido: por debajo, el cambio se muestra como "≈". Los FPS varían algo entre pasadas aunque no cambie nada.
-const BENCH_NOISE = { fps_avg: 0.04, fps_low: 0.08 };
-const noiseOf = (k) => BENCH_NOISE[k] ?? 0.02;
-/** Diferencia real en % (−37% = bajó un 37%). */
-const benchDelta = (b, a) => (b == null || a == null || b === 0 ? null : (a - b) / b);
-const fmtNum = (v, d) => v == null ? "—" : Number(v).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
-
-/** Cambio relativo orientado: positivo = mejor. */
-function benchGain(k, dir, b, a) {
-  const f = BENCH_FLOOR[k] || 0;
-  if (b == null || a == null) return null;
-  const x = b + f, y = a + f;
-  if (x <= 0 || y <= 0) return null;
-  return dir === "low" ? x / y - 1 : y / x - 1;
-}
-/** Índice Optimaizer: media geométrica de las mejoras (antes = 100). Cada medición pesa como mucho ×2,
- *  y los cortes por segundo (muy variables) no cuentan, para no inflar el resultado. */
-function benchIndex(b, a) {
-  const rs = BENCH_ROWS.filter(([k]) => k !== "stalls_s").map(([k, , , dir]) => { const g = benchGain(k, dir, b[k], a[k]); return g == null || Math.abs(g) > noiseOf(k) ? g : 0; }).filter((g) => g != null).map((g) => Math.min(2, Math.max(0.5, 1 + g)));
-  return rs.length ? 100 * Math.exp(rs.reduce((s, r) => s + Math.log(r), 0) / rs.length) : null;
-}
-
 // ───────────────────────── Mediciones: pasos guiados ─────────────────────────
 /** Cada paso: [hecho, título, explicación, botón opcional]. El primero sin hacer es el que toca ahora. */
 function benchGuide() {
@@ -2160,7 +2027,7 @@ async function loadFpsGame() {
 async function fpsGameCandidates() {
   const names = new Set();
   try { (await invoke("auto_game_status")).games.forEach((g) => names.add(g.exe)); } catch {}
-  try { (await invoke("list_installed_games")).forEach((g) => g.exe && names.add(g.exe.toLowerCase())); } catch {}
+  try { (await installedGames()).forEach((g) => g.exe && names.add(g.exe.toLowerCase())); } catch {}
   (state.fpsg?.history || []).forEach((r) => names.add(r.exe));
   try { (await invoke("list_game_processes")).forEach((p) => p.ProcessName && names.add(p.ProcessName.toLowerCase() + ".exe")); } catch {}
   ["optimaizer.exe", "explorer.exe", "msedgewebview2.exe", "applicationframehost.exe", "textinputhost.exe", "systemsettings.exe"].forEach((n) => names.delete(n));
@@ -2213,7 +2080,7 @@ async function renderFpsGame() {
   const rows = Object.entries(byGame).map(([exe, rs]) => {
     const f = rs[0], l = rs[rs.length - 1], two = rs.length > 1;
     const spark = fpsSparkline(l.series?.length ? l.series : f.series);
-    const bnd = boundBadge(l.bound || f.bound);
+    const bnd = boundBadge(l.bound || "") || '<span class="badge">' + T("Sin datos suficientes") + "</span>";
     return `<div class="k" title="${esc(exe)}"><div class="row gap" style="flex-wrap:wrap"><span>${esc(exe)}</span>${bnd}<button class="btn link sm" data-fpsg-forget="${esc(exe)}" title="${T("Borrar las mediciones de este juego")}">×</button></div>${spark}</div>
       <div class="n">${fmtNum(f.avg_fps, 0)} · ${fmtNum(f.low1_fps, 0)}<small class="muted">&nbsp;${day(f)}</small></div>
       <div class="n">${two ? `${fmtNum(l.avg_fps, 0)} · ${fmtNum(l.low1_fps, 0)}<small class="muted">&nbsp;${day(l)}</small>` : "—"}</div>
@@ -2699,7 +2566,7 @@ $("#share-bench")?.addEventListener("change", async (e) => {
 });
 
 // ───────────────────────── arranque ─────────────────────────
-(async function init() {
+async function init() {
   // Textos del backend y catálogo en el idioma elegido. Nunca debe bloquear el arranque: como mucho 2 s.
   await Promise.race([invoke("set_lang", { lang: LANG }).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   state.catalog = await invoke("get_catalog");
@@ -2727,7 +2594,6 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   }
   hideSplash();
   await loadBench();
-  loadFpsGame();
   // Abierto al iniciar sesión (solo el icono junto al reloj): bienvenida, análisis y actualización esperan a que abras la ventana.
   const startTasks = () => {
     // Quien acaba de descargar Optimaizer ve primero el recorrido (obligatorio) y después la bienvenida para medir.
@@ -2743,7 +2609,7 @@ $("#share-bench")?.addEventListener("change", async (e) => {
   if (state.hidden) state.deferred = startTasks; else startTasks();
   invoke("app_version").then((v) => { state.version = v.version; state.portable = v.portable; $("#app-ver").textContent = T("Versión {v}", { v: v.version }) + (v.portable ? " · portable" : ""); renderFoot(); }).catch(() => {});
   setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
-})().catch((e) => { hideSplash(); toast(T("Error al iniciar: {e}", { e }), true); });
+}
 
 /** Tarjeta inferior del menú: nombre del usuario de Windows, permisos y versión (clic = buscar actualizaciones). */
 function renderFoot() {
@@ -2834,6 +2700,9 @@ async function mockInvoke(cmd, args) {
     bench_focus: () => {},
     live_stats: () => ({ cpu: 3 + Math.random() * 9, ram: 52 + Math.random() * 4 }),
     list_game_processes: () => [{ Id: 1234, ProcessName: "cs2", MainWindowTitle: "Counter-Strike 2", Path: "C:\\Games\\cs2.exe", MemMB: 2900, Priority: "Normal" }],
+    prepare_game: () => ({ ok: true, rows: [["GPU", "OK"], ["CPU", "OK"]] }),
+    list_game_originals: () => [],
+    list_installed_games: () => [{ name: "Counter-Strike 2", source: "Steam", exe: "cs2.exe", path: "C:\\Games\\cs2.exe", priority: false, gpu: false }],
     list_persistent_priorities: () => [],
     list_gpu_preferences: () => [],
     auto_game_status: () => (window.__autoMock ||= { enabled: false, games: [{ exe: "cs2.exe", on: true }, { exe: "valorant.exe", on: false }] }),

@@ -200,6 +200,11 @@ fn detecta_un_revertir_defectuoso() {
     // Y el modo de romper a propósito que usa el flujo de GitHub también se detecta.
     assert!(matches!(ida_y_vuelta(&bueno, true), Veredicto::Fallo(_)));
 
-    assert!(!load_backup().keys().any(|k| k.starts_with("selftest_idavuelta")));
+    // Una restauracion defectuosa conserva su original para poder reintentar.
+    assert!(load_backup().contains_key("selftest_idavuelta_roto"));
+    let _guard = BACKUP_LOCK.lock().unwrap();
+    let mut backup = load_backup_checked().unwrap();
+    backup.retain(|k, _| !k.starts_with("selftest_idavuelta"));
+    save_backup(&backup).unwrap();
     hkcu.delete_subkey_all(BASE).unwrap();
 }

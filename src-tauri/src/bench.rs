@@ -20,6 +20,8 @@ const FALLO_ENDPOINT: &str = "https://optimaizer-bench.vercel.app/api/fallo";
 const APP_KEY: &str = "optimaizer-bench-v1";
 
 static BUSY: Mutex<()> = Mutex::new(());
+pub fn is_busy() -> bool { BUSY.try_lock().is_err() }
+
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Medicion {
@@ -440,6 +442,7 @@ pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>, Option<u32
         "before" => {
             s.before = Some(r);
             s.after = None;
+            s.profile = None;
             s.pending_after = false;
             s.pending_since = None;
         }

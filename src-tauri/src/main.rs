@@ -64,8 +64,8 @@ async fn get_tweak_status() -> Result<std::collections::BTreeMap<String, Value>,
 }
 
 #[tauri::command]
-async fn apply_tweak(id: String) -> Result<tweaks::ApplyResult, String> {
-    let r = bg(move || tweaks::apply(&id)).await?;
+async fn apply_tweak(id: String, confirmed: Option<bool>) -> Result<tweaks::ApplyResult, String> {
+    let r = bg(move || if confirmed == Some(true) { tweaks::apply_confirmed(&id) } else { tweaks::apply(&id) }).await?;
     if r.ok {
         let _ = bench::mark_applied(""); // el "después" se medirá tras el próximo reinicio
     }
@@ -275,6 +275,7 @@ fn start_auto_watcher(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
             if let Some((pid, exe, mut r)) = auto::tick(&mut games, &mut last) {
+                if !game::is_active() { continue; }
                 notify(
                     &app,
                     tr!("Modo Partida activado", "Match Mode turned on"),
@@ -430,6 +431,28 @@ async fn list_bloat() -> Result<Value, String> {
 #[tauri::command]
 async fn remove_bloat(patterns: Vec<String>) -> Result<Value, String> {
     bg(move || tools::remove_bloat(&patterns)).await
+}
+
+#[tauri::command]
+async fn list_game_originals() -> Result<Vec<String>, String> {
+    bg(game::owned_preferences).await?
+}
+
+#[tauri::command]
+async fn prepare_game(path: String, exe: String, enabled: bool) -> Result<Value, String> {
+    bg(move || {
+        let gpu = game::set_gpu_preference(&path, enabled);
+        let priority = if win::is_admin() { game::set_persistent_priority(&exe, enabled) }
+            else { Err(tr!("Necesita permisos de administrador", "Administrator rights needed").into()) };
+        auto::mark_dirty();
+        serde_json::json!({
+            "ok": gpu.is_ok() && priority.is_ok(),
+            "rows": [
+                ["GPU", gpu.map(|_| "OK".to_string()).unwrap_or_else(|e| e)],
+                ["CPU", priority.map(|_| "OK".to_string()).unwrap_or_else(|e| e)]
+            ]
+        })
+    }).await
 }
 
 #[tauri::command]
@@ -624,6 +647,8 @@ fn main() {
             list_bloat,
             remove_bloat,
             set_gpu_preference,
+            prepare_game,
+            list_game_originals,
             list_gpu_preferences,
             list_drivers,
             scan_driver_updates,
@@ -690,7 +715,7 @@ fn main() {
                                 let r = game::start(None);
                                 auto::set_auto_session(false);
                                 refresh_tray(&app2);
-                                let _ = app2.emit("game-mode-auto", serde_json::json!({ "steps": r["steps"], "exe": "bandeja" }));
+                                let _ = app2.emit("game-mode-auto", serde_json::json!({ "steps": r["steps"], "active": r["active"], "exe": "bandeja" }));
                                 notify(&app2, tr!("Modo Partida activado", "Match Mode active"), tr!("Activado desde la bandeja del sistema.", "Turned on from the system tray."));
                             });
                         }
