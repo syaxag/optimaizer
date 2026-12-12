@@ -1130,6 +1130,7 @@ Object.assign(I18N.en, {
   "Informe copiado al portapapeles.": "Report copied to clipboard.",
   "No se pudo acceder al portapapeles. Puedes seleccionar y copiar la vista previa.": "Clipboard access failed. You can select and copy the preview.",
   "Informe descargado.": "Report downloaded.",
+  "Buscar en Optimaizer": "Search Optimaizer",
   "Exportar ajustes": "Export settings",
   "Importar ajustes": "Import settings",
   "Todavía no tienes ajustes aplicados para exportar.": "You don't have any applied settings to export yet.",

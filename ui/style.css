@@ -23,7 +23,7 @@
   --acc2-rgb: 94, 200, 255;
   --info: #4cc3ff;
   --warn: #ffb547;
-  --bad: #ff4d5e;
+  --bad: #ff7582;
   --good: #2f8fff;
   --r: 4px;
   --cut: 10px;
@@ -859,6 +859,7 @@ input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 .bench-note { margin-top: 10px; font-size: 12px; color: var(--dim); }
 .input { height: 34px; padding: 0 10px; background: var(--s0); color: var(--text, #e8ecf4); border: 1px solid var(--line3); border-radius: var(--r); font: inherit; font-size: 13px; }
 .input:focus { outline: none; border-color: var(--acc); }
+:is(button, a[href], input, select, textarea, [role="button"], [tabindex]):focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 select.input option { background: var(--s1); }
 #fpsgame .acts select, #fpsgame .acts input { min-width: 170px; }
 #fpsgame .bench-table { grid-template-columns: minmax(130px, 1fr) 170px 72px 170px 72px 170px; overflow-x: auto; }
@@ -937,4 +938,8 @@ select.input option { background: var(--s1); }
 .hw-link:focus-visible, .profile:focus-visible, .proc:focus-visible, .tab:focus-visible, .btn:focus-visible, .cmdk-trigger:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :is(button, a[href], input, select, textarea, [role="button"], [tabindex]):focus-visible { outline-color: Highlight; }
+  .modal-bg { background: Canvas; }
 }

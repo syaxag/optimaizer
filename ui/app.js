@@ -213,6 +213,30 @@ function toast(msg, err = false) {
   t._h = setTimeout(() => t.classList.add("hidden"), 4500);
 }
 
+/** Mantiene la navegación por teclado dentro de un diálogo y devuelve el foco a quien lo abrió. */
+function trapDialogFocus(bg, preferred) {
+  const previous = document.activeElement;
+  const dialog = bg.querySelector('[role="dialog"]') || bg.firstElementChild;
+  if (!dialog) return () => {};
+  if (!dialog.hasAttribute("tabindex")) dialog.setAttribute("tabindex", "-1");
+  const focusables = () => [...dialog.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length && !el.closest("[hidden]"));
+  const initial = preferred || focusables()[0] || dialog;
+  requestAnimationFrame(() => { if (bg.isConnected) initial.focus(); });
+  const key = (e) => {
+    if (e.key !== "Tab") return;
+    const items = focusables();
+    if (!items.length) { e.preventDefault(); dialog.focus(); return; }
+    const first = items[0], last = items.at(-1), active = document.activeElement;
+    if (e.shiftKey && (active === first || !dialog.contains(active))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !dialog.contains(active))) { e.preventDefault(); first.focus(); }
+  };
+  bg.addEventListener("keydown", key);
+  return () => {
+    bg.removeEventListener("keydown", key);
+    if (previous?.isConnected) previous.focus();
+  };
+}
+
 /** Ventana emergente con el resultado de una herramienta (verde = bien, ámbar = avisos, rojo = error). */
 function showResult(title, r) {
   if (typeof r === "string") r = { level: "ok", summary: r, rows: [], note: "" };
@@ -220,7 +244,7 @@ function showResult(title, r) {
   const kicker = { ok: T("Completado"), warn: T("Completado con avisos"), bad: T("Necesita atención") }[lvl];
   const bg = document.createElement("div");
   bg.className = "modal-bg";
-  bg.innerHTML = `<div class="card result-box ${lvl}" role="dialog" aria-modal="true">
+  bg.innerHTML = `<div class="card result-box ${lvl}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <div class="rh"><div class="ri">${icon(lvl === "ok" ? "ok" : lvl === "warn" ? "warn" : "x")}</div>
       <div><div class="rk">${kicker}</div><h3>${esc(title)}</h3></div></div>
     <div class="rb">
@@ -230,11 +254,11 @@ function showResult(title, r) {
       <div class="acts"><button class="btn primary" data-a="1">${T("Entendido")}</button></div>
     </div></div>`;
   document.body.appendChild(bg);
-  const close = () => { bg.remove(); document.removeEventListener("keydown", esc_); };
-  const esc_ = (e) => { if (e.key === "Escape" || e.key === "Enter") close(); };
+  const releaseFocus = trapDialogFocus(bg, bg.querySelector("[data-a]"));
+  const close = () => { bg.remove(); document.removeEventListener("keydown", esc_); releaseFocus(); };
+  const esc_ = (e) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", esc_);
   bg.addEventListener("click", (e) => { if (e.target === bg || e.target.closest("[data-a]")) close(); });
-  bg.querySelector("[data-a]").focus();
 }
 
 /** Ventana de confirmación con el estilo de la app. Devuelve true/false. */
@@ -242,12 +266,13 @@ function ask(title, body, okLabel = T("Continuar"), danger = false, cancelLabel 
   return new Promise((resolve) => {
     const bg = document.createElement("div");
     bg.className = "modal-bg";
-    bg.innerHTML = `<div class="card glow modal"><h3>${esc(title)}</h3><div class="body">${esc(body)}</div>
+    bg.innerHTML = `<div class="card glow modal" role="dialog" aria-modal="true" aria-label="${esc(title)}" aria-describedby="ask-description"><h3>${esc(title)}</h3><div class="body" id="ask-description">${esc(body)}</div>
       <div class="acts"><button class="btn ghost" data-a="0">${esc(cancelLabel)}</button><button class="btn ${danger ? "danger" : "primary"}" data-a="1">${esc(okLabel)}</button></div></div>`;
     document.body.appendChild(bg);
     // Clic fuera o Esc: se cierra sin elegir nada (null). Antes contaba como el botón de cancelar,
     // y en «Medir primero / Optimizar sin medir» un doble clic aplicaba el perfil sin medir.
-    const done = (v) => { bg.remove(); document.removeEventListener("keydown", key); resolve(v); };
+    const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="0"]'));
+    const done = (v) => { bg.remove(); document.removeEventListener("keydown", key); releaseFocus(); resolve(v); };
     const key = (e) => { if (e.key === "Escape") { e.preventDefault(); done(null); } };
     document.addEventListener("keydown", key);
     bg.addEventListener("click", (e) => {
@@ -255,8 +280,6 @@ function ask(title, body, okLabel = T("Continuar"), danger = false, cancelLabel 
       if (a) done(a.dataset.a === "1");
       else if (e.target === bg) done(null);
     });
-    // El foco pasa a la ventana: Enter/Espacio ya no vuelven a pulsar el botón que la abrió.
-    bg.querySelector('[data-a="0"]').focus();
   });
 }
 
@@ -510,7 +533,7 @@ function profileWhy(p) {
 function renderProfiles() {
   const rec = recommendedLevel();
   $("#profiles").innerHTML = PROFILES.map((p) => `
-    <div class="card profile ${state.selectedProfile === p.lvl ? "selected" : ""}" data-lvl="${p.lvl}" role="button" tabindex="0" style="--pc:${p.color}">
+    <div class="card profile ${state.selectedProfile === p.lvl ? "selected" : ""}" data-lvl="${p.lvl}" role="button" aria-pressed="${state.selectedProfile === p.lvl}" tabindex="0" style="--pc:${p.color}">
       ${p.lvl === rec ? `<span class="recommended">${T("Recomendado")}</span>` : ""}
       <div class="p-name">${p.name}</div>
       <div class="p-tag">${p.tag}</div>
@@ -1482,7 +1505,7 @@ async function loadProcs() {
     $("#gm-state").textContent = "";
   }
   $("#proc-list").innerHTML = procs.map((p) => `
-    <div class="proc ${state.selectedPid === p.Id ? "selected" : ""}" data-pid="${p.Id}" role="button" tabindex="0">
+    <div class="proc ${state.selectedPid === p.Id ? "selected" : ""}" data-pid="${p.Id}" role="button" aria-pressed="${state.selectedPid === p.Id}" tabindex="0">
       <div class="pic">${esc((p.ProcessName || "?")[0])}</div>
       <div style="min-width:0"><div class="pn">${esc(p.ProcessName)}</div><div class="pt">${esc(p.MainWindowTitle)}</div></div>
       <span class="badge">${p.MemMB} MB · ${esc(p.Priority || "?")}</span>
@@ -1496,7 +1519,7 @@ async function loadProcs() {
   $$(".proc", pl).forEach((el) => el.addEventListener("click", (e) => {
     if (e.target.closest("button")) return;
     state.selectedPid = +el.dataset.pid;
-    $$(".proc", pl).forEach((x) => x.classList.toggle("selected", x === el));
+    $$(".proc", pl).forEach((x) => { const selected = x === el; x.classList.toggle("selected", selected); x.setAttribute("aria-pressed", String(selected)); });
     $("#gm-state").textContent = T("Juego seleccionado: {name}", { name: $(".pn", el).textContent });
   }));
   $$("[data-kill]", pl).forEach((b) => b.addEventListener("click", async () => {
@@ -2710,13 +2733,14 @@ async function runBench(kind) {
   state.benchRunning = true;
   const bg = document.createElement("div");
   bg.className = "modal-bg";
-  bg.innerHTML = `<div class="card glow modal bench-run"><h3>${kind === "before" ? T("Midiendo tu PC · antes") : T("Midiendo tu PC · después")}</h3>
+  bg.innerHTML = `<div class="card glow modal bench-run" role="dialog" aria-modal="true" aria-label="${kind === "before" ? T("Midiendo tu PC · antes") : T("Midiendo tu PC · después")}"><h3>${kind === "before" ? T("Midiendo tu PC · antes") : T("Midiendo tu PC · después")}</h3>
     <div class="body">${T("Tarda unos 35 segundos. Para que valga: cierra juegos, navegador y descargas; si es un portátil, enchúfalo. <b>Mientras mide, no toques el ratón ni el teclado.</b>")}</div>
     <div class="bench-wait" hidden>${T("Esperando a que el PC esté en reposo (CPU al <b>—</b>)…")} <button class="btn sm">${T("Medir ya")}</button></div>
     <div class="fps-view"><canvas></canvas><div class="fps-hud"><b>—</b> FPS</div></div>
     <div class="meter"><div></div></div>
     <ul class="steps">${BENCH_STEPS.map(([, t]) => `<li>${t}</li>`).join("")}</ul></div>`;
   document.body.appendChild(bg);
+  const releaseFocus = trapDialogFocus(bg);
   await waitIdle(bg, kind === "after" && state.bench?.after_due ? 180000 : 45000);
   const t0 = performance.now(), total = FPS_MS + 19000;
   const tick = setInterval(() => {
@@ -2764,6 +2788,7 @@ async function runBench(kind) {
   } finally {
     clearInterval(tick);
     bg.remove();
+    releaseFocus();
     state.benchRunning = false;
   }
 }
@@ -2793,13 +2818,18 @@ async function benchOnStart() {
 function benchExtendedAsk() {
   const bg = document.createElement("div");
   bg.className = "modal-bg";
-  bg.innerHTML = `<div class="card glow modal"><h3>${T("Novedad en lo que puedes compartir")}</h3>
+  bg.innerHTML = `<div class="card glow modal" role="dialog" aria-modal="true" aria-label="${T("Novedad en lo que puedes compartir")}"><h3>${T("Novedad en lo que puedes compartir")}</h3>
     <div class="body">${T("Hasta ahora compartías tu hardware y las mediciones de la prueba antes/después. Ahora también puedes compartir <b>qué ajustes aplicaste</b> y, si alguno falla, <b>el nombre del ajuste y el error que dio Windows</b>. Así sabemos qué ajustes funcionan de verdad y arreglamos fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos.")}</div>
     <div class="acts"><button class="btn ghost" data-a="0">${T("Seguir como hasta ahora")}</button><button class="btn primary" data-a="1">${T("Compartir también esto")}</button></div></div>`;
   document.body.appendChild(bg);
+  const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="0"]'));
+  const escape = (e) => { if (e.key === "Escape") { e.preventDefault(); bg.querySelector('[data-a="0"]')?.click(); } };
+  document.addEventListener("keydown", escape);
   bg.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]");
     if (!a) return;
+    document.removeEventListener("keydown", escape);
+    releaseFocus();
     bg.remove();
     await invoke("bench_extended", { allow: a.dataset.a === "1" }).catch(() => {});
     await loadBench();
@@ -2810,16 +2840,21 @@ function benchExtendedAsk() {
 function benchWelcome() {
   const bg = document.createElement("div");
   bg.className = "modal-bg";
-  bg.innerHTML = `<div class="card glow modal"><h3>${T("Bienvenido a Optimaizer")}</h3>
+  bg.innerHTML = `<div class="card glow modal" role="dialog" aria-modal="true" aria-label="${T("Bienvenido a Optimaizer")}"><h3>${T("Bienvenido a Optimaizer")}</h3>
     <div class="body">${T("Antes de cambiar nada, medimos cómo está tu PC ahora. Cuando lo optimices lo volveremos a medir para que veas la diferencia real, con números.")}</div>
     <label class="consent"><input type="checkbox" id="consent-share" /><div><b>${T("Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports")}</b>
       <span>${T("Se envía tu hardware (CPU, GPU, RAM, Windows), las mediciones, qué ajustes aplicaste y, si alguno falla, el nombre del ajuste y el error que dio Windows. Sirve para saber qué ajustes funcionan de verdad y para arreglar fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.")}</span></div></label>
     <div class="acts"><button class="btn ghost" data-a="0">${T("Más tarde")}</button><button class="btn primary" data-a="1">${icon("gauge")} ${T("Medir ahora (~35 s)")}</button></div></div>`;
   document.body.appendChild(bg);
+  const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="0"]'));
+  const escape = (e) => { if (e.key === "Escape") { e.preventDefault(); bg.querySelector('[data-a="0"]')?.click(); } };
+  document.addEventListener("keydown", escape);
   bg.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]");
     if (!a) return;
     const share = bg.querySelector("#consent-share").checked;
+    document.removeEventListener("keydown", escape);
+    releaseFocus();
     bg.remove();
     await invoke("bench_consent", { allow: share }).catch(() => {});
     await loadBench();
@@ -2856,13 +2891,15 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function openCmdK() {
-  if (document.querySelector(".cmdk-bg")) { document.querySelector(".cmdk-bg")?.remove(); return; }
+  const existing = document.querySelector(".cmdk-bg");
+  if (existing) { existing.closeCmdK?.(); return; }
+  if (document.querySelector(".modal-bg")) return;
   if (!state.toolsList) { try { state.toolsList = await invoke("list_tools"); } catch { state.toolsList = []; } }
   const bg = document.createElement("div");
   bg.className = "modal-bg cmdk-bg";
-  bg.innerHTML = `<div class="card glow cmdk" role="dialog" aria-modal="true">
-    <input class="search cmdk-in" placeholder="${T("Buscar ajuste, herramienta o sección…")}" />
-    <div class="cmdk-list"></div>
+  bg.innerHTML = `<div class="card glow cmdk" role="dialog" aria-modal="true" aria-label="${T("Buscar en Optimaizer")}">
+    <input class="search cmdk-in" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="cmdk-options" aria-label="${T("Buscar ajuste, herramienta o sección…")}" placeholder="${T("Buscar ajuste, herramienta o sección…")}" />
+    <div class="cmdk-list" id="cmdk-options" role="listbox"></div>
     <div class="cmdk-foot muted small"><span>↑↓ ${T("navegar")} · Enter ${T("abrir")} · Esc ${T("cerrar")}</span></div>
   </div>`;
   document.body.appendChild(bg);
@@ -2920,14 +2957,18 @@ async function openCmdK() {
     results = (q ? allItems.filter((x) => (x.title + " " + x.sub + " " + x.kind).toLowerCase().includes(q)) : allItems).slice(0, 18);
     if (sel >= results.length) sel = 0;
     listEl.innerHTML = results.length ? results.map((r, i) => `
-      <button type="button" class="cmdk-row ${i === sel ? "sel" : ""}" data-idx="${i}">
+      <button type="button" id="cmdk-option-${i}" role="option" aria-selected="${i === sel}" class="cmdk-row ${i === sel ? "sel" : ""}" data-idx="${i}">
         <span class="ic">${icon(r.ic)}</span>
         <span class="cmdk-txt"><b>${esc(r.title)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
         <span class="badge">${esc(r.kind)}</span>
       </button>`).join("") : `<div class="muted small" style="padding:14px">${T("Sin resultados.")}</div>`;
+    if (results.length) inp.setAttribute("aria-activedescendant", `cmdk-option-${sel}`);
+    else inp.removeAttribute("aria-activedescendant");
   };
 
-  const close = () => bg.remove();
+  let releaseFocus = () => {};
+  const close = () => { bg.remove(); releaseFocus(); };
+  bg.closeCmdK = close;
   const runSel = () => { const r = results[sel]; if (r) { close(); r.act(); } };
 
   inp.addEventListener("input", () => { sel = 0; render(); });
@@ -2943,6 +2984,7 @@ async function openCmdK() {
   });
   bg.addEventListener("click", (e) => { if (e.target === bg) close(); });
   render();
+  releaseFocus = trapDialogFocus(bg, inp);
   inp.focus();
 }
 
