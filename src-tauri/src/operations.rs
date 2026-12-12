@@ -129,12 +129,38 @@ pub fn verify_recovery() -> Result<String, String> {
         let op = begin("Recovery integration probe".into())?;
         let result = apply(&op, &t.id, true);
         if !result.ok { return Err(result.message); }
+        // Simulate another program changing a value after this operation.
+        if let Action::Reg { path, name, .. } = &t.actions[0] {
+            reg_set(path, name, "dword", &serde_json::json!(999))?;
+            let external = snapshot(&t.actions[0])?;
+            let conflict = undo(&op)?;
+            if conflict.len() != 1 || conflict[0].ok || conflict[0].message != "EXTERNAL_CHANGE" {
+                return Err("External change was not protected".into());
+            }
+            if snapshot(&t.actions[0])? != external { return Err("Undo overwrote an external change".into()); }
+            apply_action(&t.actions[0])?;
+        }
         let first = undo(&op)?;
         if first.len() != 1 || !first[0].ok { return Err("Profile undo failed".into()); }
         if t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()? != original {
             return Err("Profile undo did not restore the exact previous values".into());
         }
         if !undo(&op)?.is_empty() { return Err("Second undo must perform no changes".into()); }
+        // A journal written before an interrupted apply must remain reviewable.
+        let interrupted = begin("Interrupted integration probe".into())?;
+        {
+            let _guard = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut operations = read()?;
+            operations.iter_mut().find(|entry| entry.id == interrupted).unwrap().steps.push(OperationStep {
+                id: t.id.clone(), before: original.clone(), backup: backup.get(&t.id).cloned(), after: None, restored: false,
+            });
+            save(&operations)?;
+        }
+        let incomplete = undo(&interrupted)?;
+        if incomplete.len() != 1 || incomplete[0].ok { return Err("Interrupted step was not protected".into()); }
+        if t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()? != original {
+            return Err("Interrupted recovery changed Windows without a verified snapshot".into());
+        }
         Ok(())
     };
     let result = probe();
