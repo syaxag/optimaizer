@@ -21,8 +21,8 @@ if ($LASTEXITCODE -ne 0) { throw "winget validate encontró errores" }
 Write-Host "Manifiesto válido para Winget." -ForegroundColor Green
 
 $installerManifest = Get-Content -LiteralPath (Join-Path $dir 'Syax.Optimaizer.installer.yaml') -Raw
-$urlMatch = [regex]::Match($installerManifest, '(?m)^[ \t]*InstallerUrl:[ \t]*(\S+)[ \t]*$')
-$hashMatch = [regex]::Match($installerManifest, '(?m)^[ \t]+InstallerSha256:[ \t]*([0-9A-Fa-f]{64})[ \t]*$')
+$urlMatch = [regex]::Match($installerManifest, '(?m)^[ \t]*InstallerUrl:[ \t]*(\S+)[ \t]*\r?$')
+$hashMatch = [regex]::Match($installerManifest, '(?m)^[ \t]+InstallerSha256:[ \t]*([0-9A-Fa-f]{64})[ \t]*\r?$')
 if (-not $urlMatch.Success -or -not $hashMatch.Success) { throw 'Falta InstallerUrl o InstallerSha256 en el manifiesto.' }
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 $installerPath = [IO.Path]::GetFullPath((Join-Path $tempRoot "Optimaizer-WinGet-$Version-$([guid]::NewGuid().ToString('N')).exe"))
@@ -50,5 +50,12 @@ if (-not (Get-Command wingetcreate -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command wingetcreate -ErrorAction SilentlyContinue)) { throw 'Microsoft.WingetCreate se instaló, pero wingetcreate no está disponible en PATH.' }
 $token = gh auth token
 if (-not $token) { throw "Inicia sesión antes con: gh auth login" }
-wingetcreate submit --token $token $dir
-if ($LASTEXITCODE -ne 0) { throw "wingetcreate no pudo enviar la propuesta ($LASTEXITCODE)." }
+$previousToken = $env:WINGET_CREATE_GITHUB_TOKEN
+$env:WINGET_CREATE_GITHUB_TOKEN = $token
+try {
+  wingetcreate submit $dir
+  if ($LASTEXITCODE -ne 0) { throw "wingetcreate no pudo enviar la propuesta ($LASTEXITCODE)." }
+} finally {
+  if ($null -eq $previousToken) { Remove-Item Env:WINGET_CREATE_GITHUB_TOKEN -ErrorAction SilentlyContinue }
+  else { $env:WINGET_CREATE_GITHUB_TOKEN = $previousToken }
+}
