@@ -30,3 +30,5 @@ Los diálogos de confirmación, resultado, consentimiento, medición y búsqueda
 El modo compacto reduce el espaciado de contenido, tarjetas, instrucciones y ajustes sin reducir el tamaño de los controles interactivos; su preferencia se conserva localmente. La búsqueda global existente se abre con Ctrl+K o desde el botón superior y encuentra secciones, ajustes y herramientas. No se ejecutaron pruebas ni compilación para este cambio.
 
 Con este punto quedan implementadas las ocho propuestas de la tabla. Para una siguiente etapa conviene priorizar pruebas de recuperación ante interrupciones y una revisión visual en distintos tamaños de ventana; son líneas futuras, no forman parte de este plan completado.
+
+Mejora añadida después del plan: el Panel ofrece cuatro accesos rápidos configurables a secciones de la app. La selección se guarda localmente y cada tarjeta permite cambiar su destino sin abrir ajustes.

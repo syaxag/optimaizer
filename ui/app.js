@@ -995,6 +995,47 @@ function showNext({ done, failed, freed, auto }) {
 }
 
 // ───────────────────────── panel ─────────────────────────
+const QUICK_ACCESS_KEY = "optimaizer.quickAccess.v1";
+const QUICK_ACCESS_VIEWS = [
+  ["mediciones", "Mediciones", "pulse"], ["juego", "Modo Partida", "pad"], ["herramientas", "Herramientas", "wrench"],
+  ["limpieza", "Limpieza", "trash"], ["perfiles", "Perfiles", "gauge"], ["ajustes", "Uno por uno", "sliders"],
+  ["ram", "RAM", "ram"], ["respaldo", "Respaldo", "undo"], ["tareas", "Tareas", "clock"],
+  ["bios", "BIOS", "board"], ["inicio", "Inicio de Windows", "power"], ["apps", "Apps preinstaladas", "box"], ["drivers", "Drivers", "chip"],
+];
+const quickAccessDefaults = ["mediciones", "juego", "herramientas", "limpieza"];
+function quickAccessViews() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(QUICK_ACCESS_KEY) || "null");
+    if (Array.isArray(saved) && saved.length === 4) return saved.map((v, i) => QUICK_ACCESS_VIEWS.some(([id]) => id === v) ? v : quickAccessDefaults[i]);
+  } catch {}
+  return [...quickAccessDefaults];
+}
+function saveQuickAccess(views) {
+  try { localStorage.setItem(QUICK_ACCESS_KEY, JSON.stringify(views)); } catch {}
+}
+function renderQuickAccess() {
+  const box = $("#quick-actions");
+  if (!box) return;
+  const selected = quickAccessViews();
+  box.innerHTML = selected.map((view, index) => {
+    const [id, , glyph] = QUICK_ACCESS_VIEWS.find(([key]) => key === view) || QUICK_ACCESS_VIEWS[0];
+    const options = QUICK_ACCESS_VIEWS.map(([key, label]) => `<option value="${key}" ${key === id ? "selected" : ""}>${esc(T(label))}</option>`).join("");
+    return `<div class="quick-action card"><div class="quick-action-head">${icon(glyph)}<b>${T("Acceso {n}", { n: index + 1 })}</b></div><select class="input" data-quick-slot="${index}" aria-label="${T("Elegir destino del acceso {n}", { n: index + 1 })}">${options}</select><button class="btn sm" type="button" data-quick-open="${index}" data-go="${id}">${T("Abrir")}</button></div>`;
+  }).join("");
+  $$('[data-quick-slot]', box).forEach((select) => select.addEventListener("change", () => {
+    const views = quickAccessViews();
+    const slot = Number(select.dataset.quickSlot), view = select.value;
+    if (!QUICK_ACCESS_VIEWS.some(([key]) => key === view) || !Number.isInteger(slot) || slot < 0 || slot > 3) return;
+    views[slot] = view;
+    saveQuickAccess(views);
+    const [, , glyph] = QUICK_ACCESS_VIEWS.find(([key]) => key === view);
+    const card = select.closest(".quick-action");
+    const use = card.querySelector(".quick-action-head use");
+    use?.setAttribute("href", `#i-${glyph}`);
+    card.querySelector("[data-quick-open]")?.setAttribute("data-go", view);
+  }));
+}
+
 function renderPanel() {
   const s = state.sys;
   const gInfo = gpuInfo(s);
@@ -1074,6 +1115,7 @@ function renderPanel() {
   state.diagIssues = issues;
 
   renderFoot();
+  renderQuickAccess();
   $("#pill-admin").className = "pill " + (s.is_admin ? "on" : "off");
   $("#pill-admin").textContent = s.is_admin ? "Admin" : T("Sin admin");
   $("#pill-admin").title = s.is_admin ? T("Optimaizer tiene permisos de administrador") : T("Ábrelo como administrador para aplicar ajustes");

@@ -928,6 +928,14 @@ select.input option { background: var(--s1); }
 .ram-split .f, .ram-legend .f::before { background: var(--line2); }
 .ram-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .ram-legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
+.quick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 20px; }
+.quick-head h2 { flex: 1; }
+.quick-actions { grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); margin-bottom: 8px; }
+.quick-action { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+.quick-action-head { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--muted); font-size: 12px; }
+.quick-action-head svg.i { color: var(--acc); flex: 0 0 18px; }
+.quick-action select.input { grid-column: 1 / -1; width: 100%; }
+.quick-action .btn { justify-self: end; min-width: 82px; }
 @media (max-width: 900px) {
   .ram-stats, .cols2, .cols4 { grid-template-columns: 1fr; }
   .bench-table { grid-template-columns: minmax(0, 1fr) auto auto auto; font-size: 12px; }
