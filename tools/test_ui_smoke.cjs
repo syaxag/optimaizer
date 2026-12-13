@@ -51,7 +51,7 @@ const server=http.createServer((req,res)=>{
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="1")throw Error(lang+": compact preference was not persisted");
    await page.evaluate(()=>{const input=document.querySelector("#compact-mode");input.checked=false;input.dispatchEvent(new Event("change",{bubbles:true}));});
    if(await page.evaluate(()=>localStorage.getItem("optimaizer.compact"))!=="0")throw Error(lang+": compact preference did not reset");
-   const viewports=[[980,640],[980,760],[1100,760],[1101,760],[1180,760],[1366,768],[1440,900],[1920,1080]];
+   const viewports=[[931,700],[980,640],[980,760],[1100,760],[1101,760],[1180,760],[1366,768],[1440,900],[1920,1080]];
    await page.evaluate(async()=>{await go("juego");await loadInstalledGames();});
    await page.locator("[data-game-sheet]").first().click();
    await page.locator("[data-profile-name]").fill("Prueba guardada");
@@ -94,8 +94,9 @@ const server=http.createServer((req,res)=>{
        if(crumbVisible)throw Error(`${lang}: clipped breadcrumb remains visible at ${width}px`);
       }
       const screenshotDir=process.env.OPTIMAIZER_UI_SCREENSHOT_DIR;
-      if(screenshotDir&&["panel","respaldo"].includes(view)&&[980,1366,1920].includes(width)){
+      if(screenshotDir&&["panel","respaldo"].includes(view)&&[931,980,1366,1920].includes(width)){
        fs.mkdirSync(screenshotDir,{recursive:true});
+       if(view==="respaldo")await page.evaluate(()=>document.querySelector("#support-report")?.classList.add("hidden"));
        await page.evaluate(()=>document.querySelector("#toast")?.classList.add("hidden"));
        await page.screenshot({path:path.join(screenshotDir,`${lang}-${view}-${compact?"compact":"normal"}-${width}x${height}.png`),fullPage:false});
       }
