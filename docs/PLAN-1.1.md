@@ -1,6 +1,6 @@
 # Optimaizer · Plan desde la versión 1.0.1 hasta la 1.1
 
-Propuesta del 12 de diciembre de 2026, actualizada tras publicar 1.1.1. Las listas conservan el alcance original. El seguimiento siguiente indica qué se entregó y qué límites permanecen.
+Propuesta del 12 de diciembre de 2026, actualizada tras publicar 1.1.2. Las listas conservan el alcance original. El seguimiento siguiente indica qué se entregó y qué límites permanecen.
 
 El objetivo es que una persona pueda decidir qué cambiar, medir el resultado en su juego y volver al estado anterior si la experiencia empeora. Primero conviene distribuir el arreglo de Respaldo, porque esa pantalla es la vía de recuperación cuando algo sale mal.
 
@@ -8,9 +8,9 @@ El objetivo es que una persona pueda decidir qué cambiar, medir el resultado en
 
 ### Cierre de la entrega
 
-La versión [1.1.1 está publicada](https://github.com/syaxag/optimaizer/releases/tag/v1.1.1) e instalada en Program Files. El instalador terminó con código 0, conservó el respaldo existente y el proceso actualizado responde. Las huellas locales coinciden con las publicadas en GitHub. La firma se verificó con la clave pública de la app y se rechazó un instalador alterado.
+La versión [1.1.2 está publicada](https://github.com/syaxag/optimaizer/releases/tag/v1.1.2) e instalada en Program Files. El instalador terminó con código 0, conservó exactamente el respaldo existente y la app actualizada responde. Las huellas locales coinciden con las publicadas en GitHub. La firma se verificó con la clave pública de la app y se rechazó un instalador alterado.
 
-[CI](https://github.com/syaxag/optimaizer/actions/runs/48982752933) y [recuperación y paquetes](https://github.com/syaxag/optimaizer/actions/runs/48982752994) pasaron en Windows 2022 y 2025 para el código publicado. La prueba de paquetes actualizó desde 1.1.0. Pasaron 29 pruebas Rust, Clippy, Node, traducciones y la matriz visual. La escena de GPU real completó 20 segundos con una diferencia del 1,1 % frente a su contador independiente.
+[CI](https://github.com/syaxag/optimaizer/actions/runs/49162183194) y [recuperación y paquetes](https://github.com/syaxag/optimaizer/actions/runs/49162183198) pasaron en Windows 2022 y 2025 para el código publicado. La prueba de paquetes actualizó desde 1.1.1. Pasaron 30 pruebas Rust, Clippy, Node, servidor, traducciones y la matriz visual. La escena de GPU real completó 20 segundos con una diferencia del 1,1 % frente a su contador independiente.
 
 | Fase | Entrega |
 |---|---|
@@ -20,11 +20,11 @@ La versión [1.1.1 está publicada](https://github.com/syaxag/optimaizer/release
 | 3 | Referencias fijas, grupos separados y métricas con variación e interpretación del resultado |
 | 4 | Guardar, editar, duplicar y eliminar perfiles de juego, con revisión antes de aplicar |
 | 5 | Diagnóstico desde tareas fallidas con selección de datos y estados normalizados |
-| 6 | Pruebas, firma verificada, publicación e instalación. La revisión visual final quedó interrumpida |
+| 6 | Pruebas, firma verificada, publicación e instalación completadas. Revisión visual manual de Respaldo, Mediciones y la ficha de juego; pendiente reproducir la captura a 931 px |
 
 La recuperación por operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Un paso sin estado final verificado requiere revisión individual. Los archivos eliminados no se recuperan al deshacer ajustes.
 
-WinGet queda pendiente por decisión del usuario. El control visual de Windows se detuvo al pulsar Escape y no se continuaron acciones de interfaz. Se conserva la revisión nativa previa de Respaldo y la matriz visual automatizada. Una escena sintética no comprueba cada juego y no se ensayó una pérdida eléctrica.
+WinGet queda pendiente por decisión del usuario. La revisión manual se hizo en una vista previa sin elevación, a 1182 × 792, con datos de demostración y sin aplicar ajustes ni guardar preferencias. No se reprodujo el ancho de 931 px de la captura. Una escena sintética no comprueba cada juego y no se ensayó una pérdida eléctrica.
 
 ### Registro durante la implementación
 
@@ -32,7 +32,8 @@ WinGet queda pendiente por decisión del usuario. El control visual de Windows s
 - El candidato 1.1 implementa explicaciones, inventario de 71 ajustes en AJUSTES-ALCANCE.md, recuperación por operación, referencias fijas, perfiles de juego y diagnósticos de tareas. Se revisa en el PR #4.
 - Las pruebas locales de lógica, traducciones, interfaz y Clippy pasan. La matriz incluye ocho tamaños y los recorridos de guardado/edición de perfiles y diagnóstico sin títulos privados.
 - La versión 1.1.0 se publicó en GitHub y se instaló correctamente en el equipo. El PR #4 pasó CI y recuperación/paquetes en Windows 2022 y 2025, incluida la actualización desde 1.0.2.
-- La comprobación adicional de GPU detectó una carrera en la consulta del resultado y capturas parciales. El candidato 1.1.1 corrige la finalización y la validación de datos. Pasaron 29 pruebas Rust, Clippy, Node, idiomas, matriz visual y la captura real de GPU de 20 segundos. La validación del parche y su publicación continúan en curso.
+- La comprobación adicional de GPU detectó una carrera en la consulta del resultado y capturas parciales. La versión 1.1.1 corrige la finalización y la validación de datos. Pasaron 29 pruebas Rust, Clippy, Node, idiomas, matriz visual y la captura real de GPU de 20 segundos; se publicó e instaló.
+- La revisión visual del Modo Partida detectó que Apex Legends, Geometry Dash y Wallpaper Engine quedaban asociados a ejecutables auxiliares. La versión 1.1.2 los filtra y prefiere los binarios principales; una prueba de regresión cubre los casos y la actualización desde 1.1.1 pasó en ambos Windows.
 - La recuperación de una operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Los pasos cuyo resultado quedó sin registrar tras una interrupción requieren revisión individual en Respaldo.
 - WinGet conserva la dependencia del CLA personal y de la revisión de Microsoft. La publicación de GitHub ya está disponible.
 
