@@ -63,6 +63,12 @@ Durante la revisión se detectaron capturas parciales y una consulta del resulta
 
 Estos resultados comprueban la captura de una escena sintética. No representan una mejora de FPS causada por optimizar ni una partida completa en cada juego. La revisión visual mediante control de Windows se detuvo cuando el usuario pulsó Escape. No se continuaron acciones de interfaz después de esa detención.
 
+### Revisión visual nativa de 1.1.1
+
+El 13 de diciembre de 2026 se reanudó la revisión en una compilación de vista previa sin elevación, con datos de demostración aislados. En una ventana de 1182 × 792, Respaldo mostró el título, la ruta explicativa, las cinco acciones y los estados vacíos del historial sin recortes; la última acción pasó a una segunda línea. Mediciones mostró sus pasos, las tres pasadas sintéticas y la tarjeta de referencia. No se aplicaron ajustes de Windows ni se guardaron preferencias reales.
+
+La comprobación no reproduce el ancho de 931 px de la captura reportada. La ventana instalada se observó, pero no se manipuló porque se ejecuta elevada y Windows bloquea su control desde el ayudante sin elevación. Tampoco se pudo confirmar visualmente el editor de perfiles de juego: la navegación a Modo Partida no cambió de vista en la vista previa. Esas pantallas quedan pendientes de revisión visual; las pruebas automáticas de la entrega no sustituyen esta comprobación.
+
 - `nic_power_off` y `nic_irq_mod_off` se omiten en GitHub Actions porque reinician la interfaz que mantiene conectado al runner. Ambos se probaron por separado en el equipo de desarrollo con elevación y reversión comprobada.
 - El cierre forzado se prueba matando un proceso. En una comprobación separada, se reinició Windows con el diario real de Modo Partida pendiente y se verificó su recuperación al arrancar Optimaizer. No se simuló una pérdida eléctrica.
 - GitHub usa una GPU virtual. La captura sobre una GPU real se comprobó por separado en el equipo de desarrollo, con elevación autorizada.
