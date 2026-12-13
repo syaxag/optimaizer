@@ -20,17 +20,17 @@ La versión [1.1.2 está publicada](https://github.com/syaxag/optimaizer/release
 | 3 | Referencias fijas, grupos separados y métricas con variación e interpretación del resultado |
 | 4 | Guardar, editar, duplicar y eliminar perfiles de juego, con revisión antes de aplicar |
 | 5 | Diagnóstico desde tareas fallidas con selección de datos y estados normalizados |
-| 6 | Pruebas, firma verificada, publicación e instalación completadas. Revisión visual manual de Respaldo, Mediciones y la ficha de juego; pendiente reproducir la captura a 931 px |
+| 6 | Pruebas, firma verificada, publicación e instalación completadas. Revisión visual manual de Respaldo, Mediciones y la ficha de juego; la matriz visual ahora incluye 931 px |
 
 La recuperación por operación cubre sus ajustes globales. Las preferencias permanentes de GPU y prioridad se administran desde la ficha del juego. Un paso sin estado final verificado requiere revisión individual. Los archivos eliminados no se recuperan al deshacer ajustes.
 
-WinGet queda pendiente por decisión del usuario. La revisión manual se hizo en una vista previa sin elevación, a 1182 × 792, con datos de demostración y sin aplicar ajustes ni guardar preferencias. No se reprodujo el ancho de 931 px de la captura. Una escena sintética no comprueba cada juego y no se ensayó una pérdida eléctrica.
+WinGet queda pendiente por decisión del usuario. La revisión manual se hizo en una vista previa sin elevación, con datos de demostración y sin aplicar ajustes ni guardar preferencias. Se añadió la anchura de 931 px de la captura a la matriz visual: el título y la descripción ocupan todo el ancho disponible y las cinco acciones quedan debajo sin recortes. Una escena sintética no comprueba cada juego y no se ensayó una pérdida eléctrica.
 
 ### Registro durante la implementación
 
 - La fase 0 está publicada como 1.0.2. El PR #3 pasó CI y las pruebas aisladas en Windows 2022 y 2025. Se generaron instalador, portable y actualización firmada.
 - El candidato 1.1 implementa explicaciones, inventario de 71 ajustes en AJUSTES-ALCANCE.md, recuperación por operación, referencias fijas, perfiles de juego y diagnósticos de tareas. Se revisa en el PR #4.
-- Las pruebas locales de lógica, traducciones, interfaz y Clippy pasan. La matriz incluye ocho tamaños y los recorridos de guardado/edición de perfiles y diagnóstico sin títulos privados.
+- Las pruebas locales de lógica, traducciones, interfaz y Clippy pasan. La matriz incluye nueve tamaños, incluido 931 px, y los recorridos de guardado/edición de perfiles y diagnóstico sin títulos privados.
 - La versión 1.1.0 se publicó en GitHub y se instaló correctamente en el equipo. El PR #4 pasó CI y recuperación/paquetes en Windows 2022 y 2025, incluida la actualización desde 1.0.2.
 - La comprobación adicional de GPU detectó una carrera en la consulta del resultado y capturas parciales. La versión 1.1.1 corrige la finalización y la validación de datos. Pasaron 29 pruebas Rust, Clippy, Node, idiomas, matriz visual y la captura real de GPU de 20 segundos; se publicó e instaló.
 - La revisión visual del Modo Partida detectó que Apex Legends, Geometry Dash y Wallpaper Engine quedaban asociados a ejecutables auxiliares. La versión 1.1.2 los filtra y prefiere los binarios principales; una prueba de regresión cubre los casos y la actualización desde 1.1.1 pasó en ambos Windows.
