@@ -105,7 +105,7 @@ if ($NoPublish) { Write-Host "Listo (sin publicar). Archivos en dist\" -Foregrou
 
 Write-Host "== Subiendo a GitHub" -ForegroundColor Cyan
 if ([version]$Version -gt [version]$current) {
-  git add -- src-tauri\tauri.conf.json src-tauri\Cargo.toml package.json package-lock.json
+  git add -- src-tauri\tauri.conf.json src-tauri\Cargo.toml src-tauri\Cargo.lock package.json package-lock.json
   git commit -m "Versión $Version" -m $(if ($Notes) { $Notes } else { "Mejoras y correcciones." })
   if ($LASTEXITCODE -ne 0) { throw "git commit falló" }
   git push origin main

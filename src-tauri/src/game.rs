@@ -413,6 +413,17 @@ const HELPER_EXES: &[&str] = &[
     "unins", "crash", "unitycrashhandler", "easyanticheat", "beservice", "beclient", "dxsetup",
     "vcredist", "vc_redist", "dotnet", "ue4prereq", "ueprereq", "cefprocess", "steamerror",
     "epicwebhelper", "riotclient", "gamelaunchhelper", "crs-handler", "bugreport", "updater",
+    "anticheat",
+    "eaanticheat",
+    "installer",
+    "setup",
+    "unittest",
+    "crystaldiskinfo",
+    "resourcecompiler",
+    "diagnostics",
+    "steamredownloadfixer",
+    "apputil",
+    "webview2",
 ];
 
 fn is_helper_exe(file_lower: &str) -> bool {
@@ -433,7 +444,26 @@ fn collect_exes(dir: &std::path::Path, depth: u8, out: &mut Vec<(std::path::Path
         let p = entry.path();
         if ft.is_dir() {
             let dn = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if matches!(dn.as_str(), "redist" | "_commonredist" | "directx" | "vcredist" | "installers" | "support") {
+            if matches!(
+                dn.as_str(),
+                "redist"
+                    | "_commonredist"
+                    | "directx"
+                    | "vcredist"
+                    | "installers"
+                    | "support"
+                    | "replays"
+                    | "screenshots"
+                    | "recordings"
+                    | "captures"
+                    | "logs"
+                    | "cache"
+                    | "tools"
+                    | "tests"
+                    | "test"
+                    | "thirdparty"
+                    | "third_party"
+            ) {
                 continue;
             }
             collect_exes(&p, depth + 1, out);
@@ -449,17 +479,10 @@ fn collect_exes(dir: &std::path::Path, depth: u8, out: &mut Vec<(std::path::Path
     }
 }
 
-/// Elige el ejecutable real del juego dentro de su carpeta (prefiere `*-Win64-Shipping.exe` o el `.exe` principal más grande).
+/// Elige el ejecutable del juego: primero la ruta declarada, después Unreal y los binarios válidos de la raíz.
 fn best_game_exe(root: &std::path::Path, hint: Option<&str>) -> Option<std::path::PathBuf> {
     let mut exes = Vec::new();
     collect_exes(root, 0, &mut exes);
-    if let Some(shipping) = exes.iter().find(|(p, _)| {
-        p.file_name()
-            .map(|n| n.to_string_lossy().to_ascii_lowercase().ends_with("-win64-shipping.exe"))
-            .unwrap_or(false)
-    }) {
-        return Some(shipping.0.clone());
-    }
     if let Some(h) = hint {
         let joined = root.join(h);
         if joined.is_file() {
@@ -469,11 +492,33 @@ fn best_game_exe(root: &std::path::Path, hint: Option<&str>) -> Option<std::path
             }
         }
     }
+    if let Some(shipping) = exes.iter().find(|(p, _)| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase().ends_with("-win64-shipping.exe"))
+            .unwrap_or(false)
+    }) {
+        return Some(shipping.0.clone());
+    }
+    let root_exes: Vec<_> = exes
+        .iter()
+        .filter(|(p, _)| {
+            p.parent() == Some(root)
+                && !p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_ascii_lowercase().contains("launcher"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    if let Some((p, _)) = root_exes.into_iter().max_by_key(|(_, len)| *len) {
+        return Some(p.clone());
+    }
     exes.into_iter()
         .max_by_key(|(p, len)| {
             let fname = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-            // Penaliza launchers pequeños frente al binario real del motor del juego.
-            if fname.contains("launcher") { len / 4 } else { *len }
+            let depth = p.strip_prefix(root).map(|rel| rel.components().count()).unwrap_or(1).max(1) as u64;
+            // Prefiere rutas más cercanas a la raíz y penaliza launchers si no hay binario raíz.
+            let path_score = len / depth;
+            if fname.contains("launcher") { path_score / 4 } else { path_score }
         })
         .map(|(p, _)| p)
 }
@@ -710,6 +755,60 @@ mod preference_tests {
         set_game_value(&root, path, "Absent", desired, false, "test").unwrap();
         assert!(key.get_raw_value("Absent").is_err());
         root.delete_subkey_all(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod installed_game_detection_tests {
+    use super::*;
+
+    struct TempDir(std::path::PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fake_exe(root: &std::path::Path, relative: &str, size: u64) {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let file = std::fs::File::create(path).unwrap();
+        file.set_len(size).unwrap();
+    }
+
+    #[test]
+    fn ignores_auxiliary_executables_and_prefers_game_binaries() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = TempDir(std::env::temp_dir().join(format!(
+            "optimaizer-game-detection-{}-{nonce}",
+            std::process::id()
+        )));
+
+        let apex = root.0.join("Apex Legends");
+        fake_exe(&apex, "EAAntiCheat.Installer.exe", 315 * 1024 * 1024);
+        fake_exe(&apex, "EAAntiCheat.GameServiceLauncher.exe", 19 * 1024 * 1024);
+        fake_exe(&apex, "r5apex_dx12.exe", 65 * 1024 * 1024);
+        assert_eq!(best_game_exe(&apex, None).unwrap().file_name().unwrap(), "r5apex_dx12.exe");
+
+        let geometry_dash = root.0.join("Geometry Dash");
+        fake_exe(&geometry_dash, "GeometryDash.exe", 13 * 1024 * 1024);
+        fake_exe(&geometry_dash, "replays/CrystalDiskInfo9_9_5Aoi.exe", 62 * 1024 * 1024);
+        fake_exe(&geometry_dash, "replays/GeminiSetup.exe", 12 * 1024 * 1024);
+        assert_eq!(best_game_exe(&geometry_dash, None).unwrap().file_name().unwrap(), "GeometryDash.exe");
+
+        let wallpaper_engine = root.0.join("wallpaper_engine");
+        fake_exe(&wallpaper_engine, "wallpaper64.exe", 6 * 1024 * 1024);
+        fake_exe(&wallpaper_engine, "distribution/bin/unittestsceneeditor32.exe", 50 * 1024 * 1024);
+        assert_eq!(best_game_exe(&wallpaper_engine, None).unwrap().file_name().unwrap(), "wallpaper64.exe");
+
+        let epic = root.0.join("Epic");
+        fake_exe(&epic, "Binaries/Win64/Engine-Win64-Shipping.exe", 10 * 1024 * 1024);
+        fake_exe(&epic, "Game.exe", 2 * 1024 * 1024);
+        assert_eq!(best_game_exe(&epic, Some("Game.exe")).unwrap().file_name().unwrap(), "Game.exe");
     }
 }
 

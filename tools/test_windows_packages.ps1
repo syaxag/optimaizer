@@ -1,7 +1,7 @@
 # Instala el release anterior, actualiza sobre él y también prueba una instalación limpia.
 # Se limita a GitHub-hosted Windows desechable; nunca ejecutarlo en el PC de uso diario.
 param(
-    [ValidateSet('1.0.0', '1.0.1', '1.0.2', '1.1.0')][string]$PreviousVersion = '1.1.0'
+    [ValidateSet('1.0.0', '1.0.1', '1.0.2', '1.1.0', '1.1.1')][string]$PreviousVersion = '1.1.1'
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:OPTIMAIZER_PRUEBA_AJUSTES -ne 'maquina-desechable') {
@@ -41,6 +41,7 @@ $previousHash = @{
     '1.0.1' = '21AA5243D115B088A99D850214626AC618A7C5D757D3EE4A9B796BE2FFD08F47'
     '1.0.2' = 'C93B7BFEB269AF040ECDAD2E9B0B268C5A0CEB2A59E55D6670971902DB614A9F'
     '1.1.0' = '2FD39CE904C8AC8B0E36180AEF5D3F7914B26D44FEA176454A5EAAFF0B532913'
+    '1.1.1' = '9CBFA91B1E61E552EFE27D8B274D4D22DB50B55A73A63BFE667A662955627968'
 }[$PreviousVersion]
 $legacyBackup = '{"show_ext":{"applied_at":1,"prev":[{"t":"reg","existed":true,"vtype":4,"hex":"01000000","key_from":null}]}}'
 
