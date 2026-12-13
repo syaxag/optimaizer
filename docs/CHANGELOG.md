@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 1.1.2 · 13 de diciembre de 2026
+
+- La lista de juegos ignora instaladores, sistemas anti-cheat, herramientas y editores de prueba; evita carpetas de repeticiones y prioriza los ejecutables reales en la raíz del juego.
+- Las preferencias de GPU y prioridad se vinculan al binario principal del juego en lugar de a herramientas incluidas junto a él.
+
 ## 1.1.1 · 12 de diciembre de 2026
 
 - PresentMon solo indica que está listo cuando recibe un fotograma con un instante válido.
