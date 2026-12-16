@@ -213,6 +213,48 @@ fn expand_env(p: &str) -> String {
     out
 }
 
+/// Carpetas que nunca se vacían enteras, por mal configurada que esté una variable de entorno: la raíz de un disco,
+/// las carpetas de usuario y de sistema, y cualquier carpeta que las contenga.
+fn is_protected(p: &Path) -> bool {
+    let norm = |s: &str| s.trim_end_matches('\\').to_ascii_lowercase();
+    let target = norm(&p.to_string_lossy());
+    // Raíz de unidad («D:» o «D:\») o algo sin carpeta debajo.
+    if target.split('\\').filter(|s| !s.is_empty()).count() < 2 {
+        return true;
+    }
+    let mut vital: Vec<String> = ["USERPROFILE", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "LOCALAPPDATA", "APPDATA", "PUBLIC", "SystemDrive"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .filter(|v| !v.is_empty())
+        .map(|v| norm(&v))
+        .collect();
+    if let Ok(root) = std::env::var("SystemRoot") {
+        vital.push(norm(&format!("{root}\\System32")));
+    }
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        for sub in ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive"] {
+            vital.push(norm(&format!("{home}\\{sub}")));
+        }
+    }
+    vital.iter().any(|v| target == *v || v.starts_with(&format!("{target}\\")))
+}
+
+/// ¿Hay algo de las últimas 24 h en cualquier parte de esta carpeta? Entonces se deja entera (un programa abierto
+/// puede estar usando sus archivos viejos aunque no estén bloqueados).
+fn tree_has_recent(p: &Path, depth: u8) -> bool {
+    let Ok(rd) = fs::read_dir(p) else { return true };
+    for e in rd.flatten() {
+        if is_recent(&e) {
+            return true;
+        }
+        let Ok(ft) = e.file_type() else { return true };
+        if ft.is_dir() && !ft.is_symlink() && (depth >= 8 || tree_has_recent(&e.path(), depth + 1)) {
+            return true;
+        }
+    }
+    false
+}
+
 fn wildcard(pattern: &str, name: &str) -> bool {
     let p = pattern.to_ascii_lowercase();
     let n = name.to_ascii_lowercase();
@@ -245,6 +287,14 @@ fn resolve(pattern: &str) -> Vec<(PathBuf, bool)> {
     if segs.is_empty() || expanded.starts_with('\\') {
         return vec![];
     }
+    // %TEMP% puede apuntar a cualquier sitio (un disco RAM, D:\). Solo se limpia si parece de verdad una carpeta temporal.
+    if pattern.to_ascii_uppercase().starts_with("%TEMP%") {
+        let base = expand_env("%TEMP%");
+        let last = base.trim_end_matches('\\').rsplit('\\').next().unwrap_or("").to_ascii_lowercase();
+        if !(last.contains("temp") || last.contains("tmp")) || is_protected(Path::new(&base)) {
+            return vec![];
+        }
+    }
     let mut current = vec![PathBuf::from(format!("{}\\", segs[0]))];
     for (i, seg) in segs.iter().enumerate().skip(1) {
         let last = i == segs.len() - 1;
@@ -268,7 +318,7 @@ fn resolve(pattern: &str) -> Vec<(PathBuf, bool)> {
     let file_mode = segs.last().map(|s| s.contains('*')).unwrap_or(false);
     current
         .into_iter()
-        .filter(|p| p.exists())
+        .filter(|p| p.exists() && !is_protected(p))
         .map(|p| {
             let is_file = file_mode && p.is_file();
             (p, is_file)
@@ -301,6 +351,9 @@ fn dir_size(p: &Path, bytes: &mut u64, files: &mut u64, keep_recent: bool) {
             continue; // nunca seguir enlaces/junctions
         }
         if ft.is_dir() {
+            if keep_recent && tree_has_recent(&e.path(), 0) {
+                continue;
+            }
             dir_size(&e.path(), bytes, files, keep_recent);
         } else if let Ok(m) = e.metadata() {
             *bytes += m.len();
@@ -383,6 +436,9 @@ fn wipe_dir(p: &Path, keep_recent: bool) -> u64 {
             continue;
         }
         if ft.is_dir() {
+            if keep_recent && tree_has_recent(&path, 0) {
+                continue;
+            }
             freed += wipe_dir(&path, keep_recent);
             let _ = fs::remove_dir(&path);
         } else {
@@ -410,6 +466,19 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
     let procs = running_processes();
     let admin = win::is_admin();
     for t in TARGETS.iter().filter(|t| ids.iter().any(|i| i == t.id)) {
+        if t.id == "wu_cache" && update_pending() {
+            results.push(CleanResult {
+                id: t.id.into(),
+                freed: 0,
+                remaining: measure(t).0,
+                note: tr!(
+                    "Windows Update tiene una actualización a medio instalar o esperando reinicio: estas descargas aún le hacen falta. Reinicia y vuelve a limpiar.",
+                    "Windows Update has an update mid-install or waiting for a restart: it still needs these downloads. Restart and clean again."
+                )
+                .into(),
+            });
+            continue;
+        }
         let freed = match t.id {
             "recycle" => {
                 let (b, _) = win::recycle_bin_size();
@@ -484,6 +553,19 @@ pub fn clean(ids: &[String]) -> Vec<CleanResult> {
     results
 }
 
+/// ¿Windows Update está instalando algo o espera un reinicio para terminar?
+fn update_pending() -> bool {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    [
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending",
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\PackagesPending",
+    ]
+    .iter()
+    .any(|k| hklm.open_subkey(k).is_ok())
+}
+
 pub fn flush_dns() -> Result<String, String> {
     ps::exec("ipconfig.exe", &["/flushdns"]).map(|_| tr!("Caché DNS vaciada", "DNS cache cleared").into())
 }
@@ -503,6 +585,13 @@ mod tests {
         perm.set_readonly(true);
         std::fs::set_permissions(&f, perm).unwrap();
         std::fs::write(dir.join("a.tmp"), b"hola").unwrap();
+        assert!(super::is_protected(std::path::Path::new("D:\\")));
+        assert!(super::is_protected(std::path::Path::new("C:")));
+        if let Ok(home) = std::env::var("USERPROFILE") {
+            assert!(super::is_protected(std::path::Path::new(&home)));
+            assert!(super::is_protected(std::path::Path::new(&format!("{home}\\Documents"))));
+            assert!(!super::is_protected(&std::path::Path::new(&home).join("AppData\\Local\\Temp")));
+        }
         let freed = super::wipe_dir(&dir, false);
         assert_eq!(freed, 4100);
         assert!(dir.exists() && std::fs::read_dir(&dir).unwrap().next().is_none());

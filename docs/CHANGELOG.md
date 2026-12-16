@@ -1,5 +1,20 @@
 # Historial de cambios
 
+## Sin publicar · revisión 1.1.3
+
+- Los archivos de datos (respaldo, historial, operaciones, configuración, mediciones) se escriben de forma atómica con copia previa; si uno se daña, se recupera la versión anterior en lugar de empezar de cero.
+- Restaurar reconoce lecturas que Windows devuelve con otro formato (estados «Pending», DNS, plan de energía, listas por adaptador) y ya no las marca como fallo.
+- Modo Partida guarda el valor original por juego, no repite la activación si ya estaba activa y se restaura al cerrar sesión o apagar Windows.
+- La prioridad persistente rechaza ejecutables genéricos (java, python, launcher…), y la detección de ayudantes ya no descarta juegos con palabras como «crash» o «setup» en el nombre.
+- La limpieza protege la raíz de los discos y las carpetas del usuario, respeta lo modificado en las últimas 24 h y no vacía la caché de Windows Update con una actualización pendiente.
+- SFC lee el informe CBS.log para decir si reparó, no pudo reparar o no encontró daños; un resultado desconocido ya no sale en verde.
+- PresentMon trabaja en una carpeta protegida cuando corre como administrador, se cierra con la app y avisa si Ctrl+Mayús+F10 está ocupado.
+- Las tareas programadas solo piden permisos altos si la app está instalada en Archivos de programa.
+- La actualización se aplaza, sin mostrar error, mientras hay una operación o el recorrido en marcha.
+- La interfaz bloquea operaciones simultáneas (perfil, restaurar, quitar apps, inicio), recuerda las apps marcadas, muestra errores que antes quedaban en silencio y pregunta antes de sobrescribir un cambio externo.
+- El recorrido obligatorio no se puede saltar con el teclado ni con Ctrl+K; Esc cierra solo el diálogo de arriba.
+- Servidor: un mismo equipo ya no repite el aviso en Discord el mismo día y el panel lee los envíos más recientes.
+
 ## 1.1.2 · 13 de diciembre de 2026
 
 - La lista de juegos ignora instaladores, sistemas anti-cheat, herramientas y editores de prueba; evita carpetas de repeticiones y prioriza los ejecutables reales en la raíz del juego.

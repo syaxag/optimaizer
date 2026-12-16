@@ -6,7 +6,8 @@ const crypto = require("crypto");
 const { list, get, del } = require("@vercel/blob");
 const { index, limited } = require("../lib/comun");
 
-const MAX_BLOBS = 3000;
+const MAX_BLOBS = 3000;   // envíos que se leen (los más recientes)
+const MAX_LISTED = 100000; // nombres que se recorren para encontrar esos más recientes
 const MIN_N = 10; // por debajo de esto no se saca ninguna conclusión
 const authHits = new Map();
 
@@ -36,7 +37,7 @@ async function listAll(prefix) {
     const page = await list({ prefix, cursor, limit: 1000 });
     out.push(...page.blobs);
     cursor = page.hasMore ? page.cursor : undefined;
-  } while (cursor && out.length < MAX_BLOBS);
+  } while (cursor && out.length < MAX_LISTED);
   return out;
 }
 
@@ -116,6 +117,7 @@ button{background:#b91c1c;color:#fff;border:0;border-radius:6px;padding:8px 14px
 <h1>Optimaizer · resultados compartidos${test ? " · <span class='down'>ENVÍOS DE PRUEBA</span>" : ""}</h1>
 <div class="m">Datos anónimos de quienes aceptaron compartirlos. Se generó el ${esc(new Date().toISOString().slice(0, 16).replace("T", " "))} UTC.</div>
 ${deleted != null ? `<p class="note">Borrados ${deleted} envíos de prueba.</p>` : ""}
+${s.truncated ? `<p class="note">Se muestran los ${MAX_BLOBS} envíos más recientes de ${s.truncated}.</p>` : ""}
 <div class="cards">
   <div class="card"><b>${s.installs}</b>instalaciones con datos</div>
   <div class="card"><b>${s.afters.length}</b>con antes y después</div>
@@ -172,9 +174,13 @@ module.exports = async (req, res) => {
     } else if (req.method !== "GET") {
       return res.status(405).send("Método no permitido.");
     }
-    const [envios, fallos] = await Promise.all([readAll(await listAll(`${base}envios/`)), readAll(await listAll(`${base}fallos/`))]);
+    // El almacén lista por nombre (los días más antiguos primero): se recorre entero y se leen los más nuevos.
+    const [envioBlobs, falloBlobs] = await Promise.all([listAll(`${base}envios/`), listAll(`${base}fallos/`)]);
+    const [envios, fallos] = await Promise.all([readAll(envioBlobs), readAll(falloBlobs)]);
+    const s = summarize(envios);
+    s.truncated = envioBlobs.length > MAX_BLOBS ? envioBlobs.length : 0;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.status(200).send(page(summarize(envios), groupFallos(fallos), test, deleted));
+    return res.status(200).send(page(s, groupFallos(fallos), test, deleted));
   } catch (e) {
     console.error("panel", e?.message);
     return res.status(500).send("No se pudo leer el almacén.");

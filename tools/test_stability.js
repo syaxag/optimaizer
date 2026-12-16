@@ -44,7 +44,8 @@ test("automatic update stops when a game, capture, hidden window or focus change
   const node={querySelector(){return this},classList:{add(){},remove(){}},addEventListener(){},remove(){}};
   const state={};
   const ctx=vm.createContext({state,T,TAURI:{core:{Channel:class{}}},$:()=>node,
-   document:{createElement:()=>node,body:{appendChild(){}},hasFocus:()=>focus},
+   document:{createElement:()=>node,body:{appendChild(){}},hasFocus:()=>focus,querySelector:()=>null,addEventListener(){},removeEventListener(){}},
+   trapDialogFocus:()=>()=>{},isTopModal:()=>true,
    esc:String,icon:()=>"",setInterval:f=>(tick=f,1),clearInterval(){},
    invoke:async()=>{installed++}
   });

@@ -334,10 +334,8 @@ fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), S
         .creation_flags(0x0800_0000)
         .spawn()
         .map_err(|e| trf!("No se pudo iniciar {program}: {e}", "Couldn't start {program}: {e}"))?;
-    let mut out = child.stdout.take().unwrap();
-    let mut err = child.stderr.take().unwrap();
-    let t_out = std::thread::spawn(move || { let mut b = vec![]; let _ = out.read_to_end(&mut b); b });
-    let t_err = std::thread::spawn(move || { let mut b = vec![]; let _ = err.read_to_end(&mut b); b });
+    let t_out = read_pipe(child.stdout.take().ok_or("stdout")?);
+    let t_err = read_pipe(child.stderr.take().ok_or("stderr")?);
     let deadline = Instant::now() + Duration::from_secs(mins * 60);
     let status = loop {
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
@@ -346,15 +344,59 @@ fn run_timed(program: &str, args: &[&str], mins: u64) -> Result<(i32, String), S
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = t_out.join();
-            let _ = t_err.join();
             return Err(trf!("Se canceló: tardó más de {mins} minutos.", "Canceled: it took more than {mins} minutes."));
         }
         std::thread::sleep(Duration::from_millis(400));
     };
-    let mut bytes = t_out.join().unwrap_or_default();
-    bytes.extend(t_err.join().unwrap_or_default());
+    let mut bytes = collect(&t_out);
+    bytes.extend(collect(&t_err));
     Ok((status.code().unwrap_or(-1), win::decode_console(&bytes)))
+}
+
+enum SfcVerdict {
+    Clean,
+    Repaired,
+    Unrepaired,
+}
+
+/// Lee el final de %SystemRoot%\Logs\CBS\CBS.log (solo la última pasada de SFC).
+fn sfc_log_verdict() -> Option<SfcVerdict> {
+    use std::io::{Seek, SeekFrom};
+    let root = std::env::var("SystemRoot").ok()?;
+    let mut f = std::fs::File::open(format!("{root}\\Logs\\CBS\\CBS.log")).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(4 * 1024 * 1024))).ok()?;
+    let mut bytes = vec![];
+    f.read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let start = text.rfind("[SR] Beginning Verify and Repair transaction")?;
+    let run = &text[start..];
+    if !run.contains("[SR] Verify complete") && !run.contains("[SR] Repairing") {
+        return None;
+    }
+    Some(if run.contains("Cannot repair member file") {
+        SfcVerdict::Unrepaired
+    } else if run.contains("Repairing corrupted file") || run.contains("Repaired file") {
+        SfcVerdict::Repaired
+    } else {
+        SfcVerdict::Clean
+    })
+}
+
+/// Lee una salida (stdout/stderr) en otro hilo. Se recoge con un límite de tiempo: si un proceso nieto heredó
+/// la tubería (dismhost, un instalador), leer «hasta el final» podría no terminar nunca.
+pub(crate) fn read_pipe<R: std::io::Read + Send + 'static>(mut r: R) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = r.read_to_end(&mut b);
+        let _ = tx.send(b);
+    });
+    rx
+}
+
+pub(crate) fn collect(rx: &std::sync::mpsc::Receiver<Vec<u8>>) -> Vec<u8> {
+    rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
 }
 
 /// Abre un programa sin esperar a que termine.
@@ -414,29 +456,35 @@ fn run_simple(id: &str) -> Result<String, String> {
             if code == 0 { Ok(tr!("Restos de actualizaciones eliminados", "Update leftovers removed").into()) } else { Err(ps::last_lines(&out, 2)) }
         }),
         "sfc" => with_service("TrustedInstaller", || {
-            let (_, out) = run_timed("sfc.exe", &["/scannow"], 45)?;
+            let (code, out) = run_timed("sfc.exe", &["/scannow"], 45)?;
+            let unrepaired = || -> Result<String, String> {
+                // No es un «todo bien»: se muestra como aviso, no en verde.
+                Err(tr!(
+                    "Hay archivos dañados que SFC no pudo reparar: ejecuta 'Reparar imagen de Windows (DISM)' y luego SFC otra vez.",
+                    "Some damaged files couldn't be repaired by SFC: run 'Repair Windows image (DISM)' and then SFC again."
+                )
+                .into())
+            };
+            let clean = || tr!("Sin errores: tus archivos de Windows están bien.", "No errors: your Windows files are fine.").to_string();
+            let repaired = || tr!("Se encontraron archivos dañados y se repararon. Reinicia el equipo.", "Damaged files were found and repaired. Restart your PC.").to_string();
+            // El registro CBS está siempre en inglés: sirve igual con Windows en cualquier idioma.
+            match sfc_log_verdict() {
+                Some(SfcVerdict::Unrepaired) => return unrepaired(),
+                Some(SfcVerdict::Repaired) => return Ok(repaired()),
+                Some(SfcVerdict::Clean) if code == 0 => return Ok(clean()),
+                _ => {}
+            }
             let o = out.to_lowercase();
             if o.contains("no pudo reparar") || o.contains("unable to fix") {
-                // No es un «todo bien»: se muestra como aviso, no en verde.
-                return Err(tr!(
-                    "Hay archivos dañados que SFC no pudo reparar: ejecuta 'Reparar imagen de Windows (DISM)' y luego SFC otra vez.",
-                    "Some damaged files couldn't be repaired by SFC: run 'Repair Windows image (DISM)' and then SFC again."
-                )
-                .into());
-            }
-            Ok(if o.contains("no encontr") && o.contains("infracci") || o.contains("did not find any integrity") {
-                tr!("Sin errores: tus archivos de Windows están bien.", "No errors: your Windows files are fine.").into()
+                unrepaired()
+            } else if o.contains("no encontr") && o.contains("infracci") || o.contains("did not find any integrity") {
+                Ok(clean())
             } else if o.contains("repar") && o.contains("correctamente") || o.contains("successfully repaired") {
-                tr!("Se encontraron archivos dañados y se repararon. Reinicia el equipo.", "Damaged files were found and repaired. Restart your PC.").into()
-            } else if o.contains("no pudo reparar") || o.contains("unable to fix") {
-                tr!(
-                    "Hay archivos dañados que SFC no pudo reparar: ejecuta 'Reparar imagen de Windows (DISM)' y luego SFC otra vez.",
-                    "Some damaged files couldn't be repaired by SFC: run 'Repair Windows image (DISM)' and then SFC again."
-                )
-                .into()
+                Ok(repaired())
             } else {
-                ps::last_lines(&out, 2)
-            })
+                // Respuesta que no se reconoce: se enseña tal cual, como aviso y no en verde.
+                Err(ps::last_lines(&out, 2))
+            }
         }),
         "dism" => with_service("TrustedInstaller", || {
             let (code, out) = run_timed("dism.exe", &["/Online", "/Cleanup-Image", "/RestoreHealth"], 60)?;

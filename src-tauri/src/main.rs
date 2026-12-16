@@ -14,6 +14,7 @@ mod presentmon;
 mod ram;
 mod ps;
 mod startup;
+mod store;
 mod system;
 mod drivers;
 mod tools;
@@ -207,11 +208,14 @@ async fn list_installed_games() -> Result<Vec<game::InstalledGame>, String> {
 #[tauri::command]
 async fn game_mode_start(app: tauri::AppHandle, pid: Option<u32>) -> Result<Value, String> {
     let r = bg(move || game::start(pid)).await?;
-    auto::set_auto_session(false);
-    refresh_tray(&app);
-    if let Some(pid) = pid {
-        watch_game(app, pid);
+    // Solo una activación nueva cambia de dueño y vigila al juego: si ya estaba activo, sigue la partida que había.
+    if r["started"] == true {
+        auto::set_auto_session(false);
+        if let Some(pid) = pid {
+            watch_game(app.clone(), pid);
+        }
     }
+    refresh_tray(&app);
     Ok(r)
 }
 
@@ -699,16 +703,25 @@ fn main() {
         .setup(|app| {
             // Si el Modo Partida quedó a medias la última vez, devuelve el plan de energía original.
             std::thread::spawn(game::restore_leftover_plan);
+            std::thread::spawn(presentmon::cleanup_leftovers);
+            // Apagar, reiniciar o cerrar sesión con el Modo Partida activo: se devuelve el plan de energía antes de salir.
+            win::on_session_end(|| {
+                presentmon::cancel();
+                if game::is_active() {
+                    game::stop();
+                }
+            });
             std::thread::spawn(ram::watch); // vacía la RAM en espera mientras juegas, si lo activaste
             use tauri::Manager;
             // Abierto tras reiniciar para medir el después: se borra ya la tarea para que no se repita en cada inicio.
-            if std::env::args().any(|a| a == "--medir-despues") {
+            // Con Inicio rápido, apagar y encender no es un reinicio de verdad: la tarea se queda hasta que lo sea.
+            if std::env::args().any(|a| a == "--medir-despues") && bench::status()["waiting_reboot"] != true {
                 std::thread::spawn(bench::unschedule_after);
             }
             // Abierto por la tarea de inicio: sin ventana, solo el icono junto al reloj.
             let from_task = std::env::args().any(|a| a == auto::TRAY_ARG);
             STARTED_IN_TRAY.store(from_task, std::sync::atomic::Ordering::SeqCst);
-            if from_task && !auto::config().enabled {
+            if from_task && !auto::config().enabled && !auto::config_damaged() {
                 // Quedó la tarea pero el modo automático está apagado: se borra y no se abre nada.
                 let _ = auto::set_autostart(false);
                 app.handle().exit(0);
@@ -751,7 +764,9 @@ fn main() {
                             std::thread::spawn(move || {
                                 use tauri::Emitter;
                                 let r = game::start(None);
-                                auto::set_auto_session(false);
+                                if r["started"] == true {
+                                    auto::set_auto_session(false);
+                                }
                                 refresh_tray(&app2);
                                 let _ = app2.emit("game-mode-auto", serde_json::json!({ "steps": r["steps"], "active": r["active"], "exe": "bandeja" }));
                                 notify(&app2, tr!("Modo Partida activado", "Match Mode active"), tr!("Activado desde la bandeja del sistema.", "Turned on from the system tray."));

@@ -13,6 +13,20 @@ pub struct Pending(pub Mutex<Option<Update>>);
 
 /// La copia portable no tiene desinstalador al lado: el instalador la convertiría en instalada,
 /// así que a esas copias solo les avisamos.
+/// Nivel de las tareas que abren Optimaizer al iniciar sesión. Solo con permisos de administrador si el .exe
+/// está instalado en Archivos de programa: una copia portátil en Descargas la podría cambiar cualquier programa
+/// tuyo, y se ejecutaría como administrador sin preguntar.
+pub fn logon_task_run_level() -> &'static str {
+    let installed = std::env::current_exe().ok().is_some_and(|exe| {
+        let exe = exe.to_string_lossy().to_ascii_lowercase();
+        ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| std::env::var(v).ok()).any(|dir| {
+            let dir = dir.trim_end_matches('\\').to_ascii_lowercase();
+            !dir.is_empty() && exe.starts_with(&format!("{dir}\\"))
+        })
+    });
+    if installed && !is_portable() { "Highest" } else { "Limited" }
+}
+
 fn is_portable() -> bool {
     std::env::current_exe()
         .ok()
@@ -52,13 +66,14 @@ pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result
 /// que vuelve a abrirla al terminar.
 #[tauri::command]
 pub async fn install_update(app: AppHandle, pending: State<'_, Pending>, on_event: Channel<Value>) -> Result<(), String> {
+    // Primero se comprueba y después se saca la actualización: si se aplaza, sigue pendiente para la próxima vez.
+    ensure_idle(&app, true)?;
     let update = pending
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take()
         .ok_or(tr!("No hay ninguna actualización pendiente", "There's no pending update"))?;
-    ensure_idle(&app)?;
     let mut done: u64 = 0;
     let mut last_emit = std::time::Instant::now() - std::time::Duration::from_millis(100);
     let bytes = update
@@ -76,14 +91,22 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>, on_even
         )
         .await
         .map_err(|e| e.to_string())?;
-    ensure_idle(&app)?;
+    // Tras descargar ya no hace falta que la ventana tenga el foco (puedes cambiar de ventana mientras baja);
+    // solo que no haya empezado nada que no se pueda cortar. Si lo hay, se guarda para después.
+    if let Err(e) = ensure_idle(&app, false) {
+        *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(update);
+        return Err(e);
+    }
     update.install(bytes).map_err(|e| e.to_string())
 }
 
-fn ensure_idle(app: &AppHandle) -> Result<(), String> {
+/// Mensaje que la interfaz reconoce para reintentar más tarde en vez de mostrar un error.
+pub const POSTPONED: &str = "UPDATE_POSTPONED";
+
+fn ensure_idle(app: &AppHandle, need_focus: bool) -> Result<(), String> {
     let focused = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
-    if !focused || crate::game::is_active() || crate::bench::is_busy() || crate::tools::is_busy() || crate::presentmon::is_busy() {
-        return Err(tr!("Actualizacion aplazada. Hay otra actividad en curso.", "Update postponed. Another activity is in progress.").into());
+    if (need_focus && !focused) || crate::game::is_active() || crate::bench::is_busy() || crate::tools::is_busy() || crate::presentmon::is_busy() {
+        return Err(POSTPONED.into());
     }
     Ok(())
 }

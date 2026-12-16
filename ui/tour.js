@@ -67,11 +67,15 @@ function tourOffer() {
 }
 
 let activeTourCleanup = null;
+let activeTourForced = false;
 
 /** Recorrido sobre la interfaz real: oscurece el resto, ilumina una parte y la explica. `only`: un solo paso (botón «?»).
  *  `forced`: la primera vez que se abre Optimaizer el recorrido es obligatorio (sin «Saltar» ni Esc); `onEnd` se llama al terminar. */
 function tourStart(only, { forced = false, onEnd } = {}) {
+  // El recorrido obligatorio de la primera vez no lo sustituye un «?» ni nada pulsado con el teclado.
+  if (activeTourForced) return;
   activeTourCleanup?.();
+  activeTourForced = forced;
   const steps = only ? [{ view: only, ...HELP[only] }]
     : [...Object.entries(HELP).filter(([, h]) => h.tour).map(([view, h]) => ({ view, ...h })), { view: null, ...TOUR_END }];
   let i = 0;
@@ -127,11 +131,15 @@ function tourStart(only, { forced = false, onEnd } = {}) {
     [350, 1000].forEach((ms) => setTimeout(() => { if (root.isConnected && step === i) place(); }, ms));
   };
 
+  // Lo de detrás no se puede usar con el teclado mientras dura el recorrido (con el ratón ya lo tapa el fondo).
+  const inerted = [...document.body.children].filter((el) => el !== root && !el.inert);
+  inerted.forEach((el) => (el.inert = true));
   const cleanup = () => {
     removeEventListener("resize", place);
     removeEventListener("keydown", key, true);
+    inerted.forEach((el) => (el.inert = false));
     root.remove();
-    if (activeTourCleanup === cleanup) activeTourCleanup = null;
+    if (activeTourCleanup === cleanup) { activeTourCleanup = null; activeTourForced = false; }
   };
   activeTourCleanup = cleanup;
   const close = (how) => {
@@ -149,6 +157,15 @@ function tourStart(only, { forced = false, onEnd } = {}) {
     show();
   };
   const key = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); e.stopPropagation(); return; }
+    if (e.key === "Tab") {
+      const items = [...card.querySelectorAll("button")].filter((b) => !b.hidden && b.getClientRects().length);
+      if (!items.length) return;
+      const at = items.indexOf(document.activeElement);
+      e.preventDefault();
+      items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+      return;
+    }
     if (e.key === "Escape") { e.preventDefault(); if (!forced) close(only ? "done" : "skipped"); }
     else if (e.key === "ArrowRight") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }

@@ -31,7 +31,7 @@ $("#import-file")?.addEventListener("change", async (e) => {
       const r = await invoke("apply_tweak", { id: t.id }).catch(() => ({ ok: false }));
       taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
       if (r.ok) { okN++; explorer ||= !!r.restart_explorer; reboot ||= !!r.reboot; }
-      else failures.push([t.name, r.message || T("No se pudo completar la operacion")]);
+      else failures.push([t.name, r.message || T("No se pudo completar la operación")]);
     }
     if (explorer) {
       const step = taskStepStart(taskId, T("Reiniciar el Explorador de Windows"));

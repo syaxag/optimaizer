@@ -33,18 +33,30 @@ fn file() -> std::path::PathBuf {
     crate::tweaks::data_dir().join("partida-automatica.json")
 }
 
+/// El archivo existe pero no se pudo leer (ni su copia): no se toma como «apagado» para borrar la tarea de inicio.
+static DAMAGED: AtomicBool = AtomicBool::new(false);
+
 pub fn config() -> Config {
-    let mut c = CONFIG.lock().unwrap();
-    c.get_or_insert_with(|| {
-        std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let mut c = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    c.get_or_insert_with(|| match crate::store::read_json(&file()) {
+        Ok(v) => v.unwrap_or_default(),
+        Err(_) => {
+            DAMAGED.store(true, Ordering::SeqCst);
+            Config::default()
+        }
     })
     .clone()
 }
 
+pub fn config_damaged() -> bool {
+    let _ = config();
+    DAMAGED.load(Ordering::SeqCst)
+}
+
 fn save(c: Config) -> Result<(), String> {
-    let s = serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?;
-    std::fs::write(file(), s).map_err(|e| trf!("No se pudo guardar la configuración: {e}", "Couldn't save the settings: {e}"))?;
-    *CONFIG.lock().unwrap() = Some(c);
+    crate::store::write_json(&file(), &c).map_err(|e| trf!("No se pudo guardar la configuración: {e}", "Couldn't save the settings: {e}"))?;
+    DAMAGED.store(false, Ordering::SeqCst);
+    *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
     mark_dirty();
     Ok(())
 }
@@ -71,9 +83,16 @@ pub fn set_game(exe: &str, on: bool) -> Result<(), String> {
 
 /// Tus juegos: los de prioridad alta permanente y los forzados a la GPU dedicada (nombre del .exe en minúsculas).
 pub fn known_games() -> Vec<String> {
+    let owned = game::owned_preferences().unwrap_or_default();
     let mut v: Vec<String> = game::list_persistent()
         .into_iter()
-        .chain(game::list_gpu_preferences().into_iter().map(|p| p.rsplit(['\\', '/']).next().unwrap_or(&p).to_string()))
+        .filter(|exe| game::priority_is_game(exe))
+        .chain(
+            game::list_gpu_preferences()
+                .into_iter()
+                .filter(|p| game::gpu_pref_is_game(p, &owned))
+                .map(|p| p.rsplit(['\\', '/']).next().unwrap_or(&p).to_string()),
+        )
         .map(|s| s.to_lowercase())
         .filter(|s| s.ends_with(".exe"))
         .collect();
@@ -132,8 +151,11 @@ pub fn tick(games: &mut Vec<String>, last_refresh: &mut std::time::Instant) -> O
         return None;
     }
     let (pid, exe) = find_new(win::foreground_process(), games, win::process_alive)?;
-    set_auto_session(true);
     let r = game::start(Some(pid));
+    if r["started"] != true {
+        return None;
+    }
+    set_auto_session(true);
     Some((pid, exe, r))
 }
 
@@ -159,10 +181,11 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
             "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; \
              $a=New-ScheduledTaskAction -Execute '{exe}' -Argument '{TRAY_ARG}'; \
              $t=New-ScheduledTaskTrigger -AtLogOn -User $u; $t.Delay='PT15S'; \
-             $p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest; \
+             $p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel {level}; \
              $s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew; \
              Register-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -Action $a -Trigger $t -Principal $p -Settings $s \
-               -Description '{desc}' -Force | Out-Null"
+               -Description '{desc}' -Force | Out-Null",
+            level = crate::updates::logon_task_run_level()
         )
     } else {
         format!("Unregister-ScheduledTask -TaskPath '{TASK_PATH}' -TaskName '{TASK_NAME}' -Confirm:$false -ErrorAction SilentlyContinue")
@@ -331,7 +354,7 @@ pub(crate) fn inicio_con_windows_ida_y_vuelta() -> Result<String, String> {
         let checks = [
             (ruta.eq_ignore_ascii_case(&exe), format!("abre {ruta}, no {exe}")),
             (arg == TRAY_ARG, format!("argumento {arg:?}")),
-            (nivel == "Highest", format!("nivel {nivel}, no administrador")),
+            (nivel == crate::updates::logon_task_run_level(), format!("nivel {nivel}, no {}", crate::updates::logon_task_run_level())),
             (logon == "MSFT_TaskLogonTrigger", format!("disparador {logon}, no al iniciar sesión")),
             (limite == "PT0S", format!("límite de tiempo {limite}: Windows la cerraría a los 3 días")),
             (bateria == "False", "no arrancaría con batería".to_string()),

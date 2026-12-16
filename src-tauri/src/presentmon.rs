@@ -162,8 +162,13 @@ struct Capture {
     phase: Phase,
     hotkey_thread: u32,
     hotkey_handle: Option<std::thread::JoinHandle<()>>,
+    /// Ctrl+Mayús+F10 quedó registrada (otro programa puede tenerla ya).
+    hotkey_ok: bool,
     seconds: u64,
 }
+
+/// Dos «Empezar» seguidos no se pisan: el segundo espera a que el primero quede listo y luego lo cancela bien.
+static START: Mutex<()> = Mutex::new(());
 
 static CAP: Mutex<Option<Capture>> = Mutex::new(None);
 /// Resultado o error de la última medición, para que la interfaz lo recoja.
@@ -174,8 +179,51 @@ pub fn is_busy() -> bool {
     CAP.lock().unwrap_or_else(|e| e.into_inner()).is_some() || FINALIZING.load(Ordering::SeqCst)
 }
 
+/// Carpeta de PresentMon. Como administrador se ejecuta desde %ProgramData%\Optimaizer\presentmon con permisos
+/// solo para administradores: Windows busca sus DLL primero en la carpeta del .exe, y en %LOCALAPPDATA%
+/// cualquier programa tuyo podría dejar una ahí y ejecutarse como administrador en la siguiente medición.
 fn dir() -> PathBuf {
+    if crate::win::is_admin() {
+        if let Ok(pd) = std::env::var("ProgramData") {
+            if !pd.is_empty() {
+                return PathBuf::from(pd).join("Optimaizer").join("presentmon");
+            }
+        }
+    }
     crate::tweaks::data_dir().join("presentmon")
+}
+
+/// Deja la carpeta solo para administradores y SYSTEM (lectura para el resto) y quita lo que no sea de Optimaizer.
+fn secure_dir(d: &std::path::Path) -> Result<(), String> {
+    if !crate::win::is_admin() {
+        return Ok(()); // sin administrador PresentMon no corre elevado: no hay nada que proteger
+    }
+    for p in [d.parent().unwrap_or(d), d] {
+        if std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+            return Err(tr!("La carpeta de PresentMon es un enlace: no se usa.", "The PresentMon folder is a link: it won't be used.").into());
+        }
+    }
+    let path = d.to_string_lossy().to_string();
+    let icacls = |args: &[&str]| crate::ps::exec("icacls.exe", args).map(|_| ());
+    icacls(&[&path, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"])?;
+    icacls(&[&path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/T", "/C", "/Q"])?;
+    if let Ok(rd) = std::fs::read_dir(d) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if name != PM_FILE.to_ascii_lowercase() && name != "presentmon.log" {
+                let p = e.path();
+                let _ = std::fs::remove_dir_all(&p).or_else(|_| std::fs::remove_file(&p));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Al abrir Optimaizer: si una medición quedó a medias (cierre forzado), se cierra su sesión de Windows.
+pub fn cleanup_leftovers() {
+    if crate::win::is_admin() && !is_busy() {
+        let _ = crate::ps::exec("logman.exe", &["stop", SESSION, "-ets"]);
+    }
 }
 
 fn results_file() -> PathBuf {
@@ -209,6 +257,7 @@ fn beep(times: u32) {
 fn extract() -> Result<(PathBuf, File), String> {
     let d = dir();
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    secure_dir(&d)?;
     let p = d.join(PM_FILE);
     if std::fs::read(&p).map(|b| b != PM_BYTES).unwrap_or(true) {
         std::fs::write(&p, PM_BYTES).map_err(|e| trf!("No se pudo preparar PresentMon: {e}", "Couldn't prepare PresentMon: {e}"))?;
@@ -250,6 +299,7 @@ pub fn start(exe: &str, context: &str, seconds: u64) -> Result<(), String> {
     }
     let exe = valid_exe(exe)?;
     let context: String = context.chars().filter(|c| !c.is_control()).take(120).collect();
+    let _start = START.lock().unwrap_or_else(|e| e.into_inner());
     cancel();
     *LAST.lock().unwrap() = None;
     let (pm, lock) = extract()?;
@@ -273,12 +323,14 @@ pub fn start(exe: &str, context: &str, seconds: u64) -> Result<(), String> {
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| trf!("No se pudo abrir PresentMon: {e}", "Couldn't open PresentMon: {e}"))?;
+    // Si Optimaizer se cierra de golpe (fallo, Administrador de tareas), Windows cierra también PresentMon.
+    crate::win::kill_with_app(&child);
     let feed = Arc::new(Feed::default());
     let out = child.stdout.take().ok_or(tr!("PresentMon no dio salida", "PresentMon gave no output"))?;
     let f2 = feed.clone();
     let reader = Some(std::thread::spawn(move || read_feed(out, f2)));
     let mut hotkey_handle: Option<std::thread::JoinHandle<()>> = None;
-    let hotkey_thread = spawn_hotkey(&mut hotkey_handle);
+    let (hotkey_thread, hotkey_ok) = spawn_hotkey(&mut hotkey_handle);
     *CAP.lock().unwrap_or_else(|e| e.into_inner()) = Some(Capture {
         exe,
         context,
@@ -291,14 +343,15 @@ pub fn start(exe: &str, context: &str, seconds: u64) -> Result<(), String> {
         phase: Phase::Waiting,
         hotkey_thread,
         hotkey_handle,
+        hotkey_ok,
         seconds,
     });
     std::thread::spawn(supervise);
     Ok(())
 }
 
-/// Hilo de la tecla Ctrl+Mayús+F10: devuelve su id para poder cerrarlo.
-fn spawn_hotkey(handle_out: &mut Option<std::thread::JoinHandle<()>>) -> u32 {
+/// Hilo de la tecla Ctrl+Mayús+F10: devuelve su id para poder cerrarlo y si la tecla quedó registrada.
+fn spawn_hotkey(handle_out: &mut Option<std::thread::JoinHandle<()>>) -> (u32, bool) {
     let (tx, rx) = std::sync::mpsc::channel();
     let h = std::thread::spawn(move || unsafe {
         const MOD_CONTROL: u32 = 0x2;
@@ -310,7 +363,7 @@ fn spawn_hotkey(handle_out: &mut Option<std::thread::JoinHandle<()>>) -> u32 {
         // Crea la cola de mensajes del hilo antes de publicar el ThreadId para que PostThreadMessageW no falle.
         PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 0);
         let ok = RegisterHotKey(std::ptr::null_mut(), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F10) != 0;
-        let _ = tx.send(GetCurrentThreadId());
+        let _ = tx.send((GetCurrentThreadId(), ok));
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
             if msg.message == WM_HOTKEY {
                 let _ = mark();
@@ -320,8 +373,14 @@ fn spawn_hotkey(handle_out: &mut Option<std::thread::JoinHandle<()>>) -> u32 {
             UnregisterHotKey(std::ptr::null_mut(), 1);
         }
     });
-    *handle_out = Some(h);
-    rx.recv_timeout(Duration::from_secs(2)).unwrap_or(0)
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(v) => {
+            *handle_out = Some(h);
+            v
+        }
+        // Sin su id no se le puede pedir que termine: no se espera por él al cerrar (se queda suelto, sin bloquear).
+        Err(_) => (0, false),
+    }
 }
 
 /// Empieza los 60 s de medición (la tecla, o el botón de la ventana).
@@ -593,6 +652,7 @@ pub fn cancel() {
 pub fn status() -> Value {
     let g = CAP.lock().unwrap();
     let last = LAST.lock().unwrap().clone();
+    let hotkey_ok = g.as_ref().is_none_or(|c| c.hotkey_ok);
     let (state, exe, context, seen, left) = match g.as_ref() {
         None if FINALIZING.load(Ordering::SeqCst) => ("processing", String::new(), String::new(), false, 0),
         None => ("idle", String::new(), String::new(), false, 0),
@@ -607,38 +667,55 @@ pub fn status() -> Value {
         }
     };
     serde_json::json!({
-        "state": state, "exe": exe, "context": context, "seen": seen, "seconds_left": left,
+        "state": state, "exe": exe, "context": context, "seen": seen, "seconds_left": left, "hotkey_ok": hotkey_ok,
         "last": match last { Some(Ok(r)) => serde_json::json!({ "ok": r }), Some(Err(e)) => serde_json::json!({ "error": e }), None => Value::Null },
         "history": history(),
     })
 }
 
-pub fn history() -> Vec<FpsResult> {
-    std::fs::read_to_string(results_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+/// Leer y escribir el historial no se pisan (la medición termina en otro hilo mientras puedes borrar un juego).
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
+
+/// Historial de mediciones. Una entrada dañada se descarta sola, no todo el archivo.
+fn read_history() -> Result<Vec<FpsResult>, String> {
+    let raw: Vec<serde_json::Value> = crate::store::read_json(&results_file())?.unwrap_or_default();
+    Ok(raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
-fn save(r: FpsResult) {
-    let mut h = history();
-    h.push(r);
-    // Las 10 últimas de cada juego.
-    let mut keep = vec![];
-    for r in h.iter().rev() {
-        if keep.iter().filter(|k: &&FpsResult| k.exe == r.exe).count() < 10 {
-            keep.push(r.clone());
+pub fn history() -> Vec<FpsResult> {
+    let _g = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_history().unwrap_or_default()
+}
+
+/// Lo que se conserva: las 10 últimas de cada juego en cada escena (así una referencia fija de una escena no
+/// desaparece por medir otras), con un máximo de 30 por juego.
+fn trim(h: Vec<FpsResult>) -> Vec<FpsResult> {
+    let mut keep: Vec<FpsResult> = vec![];
+    for r in h.into_iter().rev() {
+        let same_scene = keep.iter().filter(|k| k.exe.eq_ignore_ascii_case(&r.exe) && k.context == r.context).count();
+        let same_game = keep.iter().filter(|k| k.exe.eq_ignore_ascii_case(&r.exe)).count();
+        if same_scene < 10 && same_game < 30 {
+            keep.push(r);
         }
     }
     keep.reverse();
-    if let Ok(s) = serde_json::to_string_pretty(&keep) {
-        let _ = std::fs::write(results_file(), s);
-    }
+    keep
+}
+
+fn save(r: FpsResult) {
+    let _g = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Si el archivo no se puede leer, no se sobrescribe con una lista que solo tenga la medición nueva.
+    let Ok(mut h) = read_history() else { return };
+    h.push(r);
+    let _ = crate::store::write_json(&results_file(), &trim(h));
 }
 
 /// Borra las mediciones de un juego.
 pub fn forget(exe: &str) {
-    let h: Vec<FpsResult> = history().into_iter().filter(|r| !r.exe.eq_ignore_ascii_case(exe)).collect();
-    if let Ok(s) = serde_json::to_string_pretty(&h) {
-        let _ = std::fs::write(results_file(), s);
-    }
+    let _g = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(h) = read_history() else { return };
+    let h: Vec<FpsResult> = h.into_iter().filter(|r| !r.exe.eq_ignore_ascii_case(exe)).collect();
+    let _ = crate::store::write_json(&results_file(), &h);
 }
 
 /// Prueba con gráfica real (en tu PC, con tu permiso; la máquina de GitHub no tiene gráfica que PresentMon

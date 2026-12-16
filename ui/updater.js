@@ -10,7 +10,7 @@ async function checkForUpdate(manual = false) {
   if (!u) { if (manual) toast(T("Ya tienes la última versión de Optimaizer.")); return; }
   if (state.gameActive && !manual) return; // nunca interrumpir una partida
   // Nunca cerrar la app en mitad de una medición, un perfil, un driver o una herramienta: se reintenta en 2 minutos.
-  if (!manual && (state.busy || state.benchRunning || ["waiting", "recording", "processing"].includes(state.fpsg?.state) || document.querySelector(".modal-bg") || document.querySelector(".loader"))) {
+  if (!manual && (state.busy || state.benchRunning || ["waiting", "recording", "processing"].includes(state.fpsg?.state) || document.querySelector(".modal-bg") || document.querySelector(".tour") || document.querySelector(".loader"))) {
     if (!state.updRetry) state.updRetry = setTimeout(() => { state.updRetry = null; checkForUpdate(false); }, 120000);
     return;
   }
@@ -36,8 +36,11 @@ function showUpdate(u, manual) {
     </div></div>`;
   document.body.appendChild(bg);
   let timer = null;
-  const close = () => { clearInterval(timer); bg.remove(); };
-  const allowed = () => !state.gameActive && !state.hidden && !state.busy && !state.benchRunning && !["waiting", "recording", "processing"].includes(state.fpsg?.state) && document.hasFocus();
+  const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="later"]'));
+  const escKey = (e) => { if (e.key === "Escape" && !state.updating && isTopModal(bg)) { e.preventDefault(); close(); } };
+  document.addEventListener("keydown", escKey);
+  const close = () => { clearInterval(timer); document.removeEventListener("keydown", escKey); bg.remove(); releaseFocus(); };
+  const allowed = () => !state.gameActive && !state.hidden && !state.busy && !state.benchRunning && !["waiting", "recording", "processing"].includes(state.fpsg?.state) && !document.querySelector(".tour") && document.hasFocus();
   const start = async () => {
     if (!allowed()) { close(); state.updPending = true; return; }
     clearInterval(timer);
@@ -53,7 +56,17 @@ function showUpdate(u, manual) {
       txt.textContent = m.total ? T("Descargando… {done} de {total}", { done: fmtBytes(m.done), total: fmtBytes(m.total) }) : T("Descargando… {done}", { done: fmtBytes(m.done) });
     };
     try { await invoke("install_update", { onEvent: ch }); }
-    catch (e) { state.updating = false; close(); showResult(T("No se pudo actualizar"), { level: "bad", summary: String(e), rows: [], note: T("Puedes descargar la versión nueva a mano desde GitHub.") }); }
+    catch (e) {
+      state.updating = false;
+      close();
+      // Aplazada porque empezó algo que no se puede cortar: no es un error, se instala al terminar.
+      if (String(e).includes("UPDATE_POSTPONED")) {
+        toast(T("La actualización se instalará cuando termine lo que está en marcha."));
+        if (!state.updRetry) state.updRetry = setTimeout(() => { state.updRetry = null; checkForUpdate(false); }, 120000);
+        return;
+      }
+      showResult(T("No se pudo actualizar"), { level: "bad", summary: String(e), rows: [], note: T("Puedes descargar la versión nueva a mano desde GitHub.") });
+    }
   };
   bg.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;

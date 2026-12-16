@@ -35,13 +35,13 @@ fn file() -> std::path::PathBuf {
 
 fn config() -> Config {
     let mut c = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
-    c.get_or_insert_with(|| std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    c.get_or_insert_with(|| crate::store::read_json(&file()).ok().flatten().unwrap_or_default())
         .clone()
 }
 
 pub fn set_auto(on: bool) -> Result<(), String> {
     let c = Config { auto: on };
-    std::fs::write(file(), serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    crate::store::write_json(&file(), &c)?;
     *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
     Ok(())
 }
