@@ -3,7 +3,7 @@
 // canal privado del equipo en Discord. La URL del webhook vive en la variable de entorno
 // DISCORD_WEBHOOK_URL y la clave del almacén en BLOB_READ_WRITE_TOKEN: nunca están en la app.
 
-const { put } = require("@vercel/blob");
+const { put, list } = require("@vercel/blob");
 const { APP_KEY, METRICS, clean, isId, isTweakId, intIn, validResult, index, limited, readBody, blobPath, isTest } = require("../lib/comun");
 
 const MAX_BODY = 14_000;
@@ -52,6 +52,14 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: "tweaks" });
   const test = isTest(req);
 
+  // ¿Ya mandó hoy esta instalación un resultado de este tipo? Entonces se guarda, pero Discord no se repite.
+  // Así una instalación que repite la prueba (o un cliente que reintenta) no llena el canal.
+  let repeat = false;
+  try {
+    const seen = await list({ prefix: blobPath("envios", `${kind}-${id}`, test).replace(/\.json$/, "-"), limit: 1 }); // "-" antes del sufijo aleatorio: un id no casa con otro más largo
+    repeat = seen.blobs.length > 0;
+  } catch { /* si no se puede comprobar, se avisa como siempre */ }
+
   // 1) Guardar para el panel. Si el almacén falla, el aviso a Discord sale igual.
   let stored = false;
   try {
@@ -72,7 +80,8 @@ module.exports = async (req, res) => {
   } catch (e) {
     console.error("blob", e?.message);
   }
-  if (test) return res.status(200).json({ ok: true, stored, prueba: true });
+  if (test) return res.status(200).json({ ok: true, stored, prueba: true, repetido: repeat || undefined });
+  if (repeat && stored) return res.status(200).json({ ok: true, stored, repetido: true });
 
   // 2) Aviso en Discord.
   const ramGb = Number(hw.ram_gb) > 0 && Number(hw.ram_gb) < 4096 ? `${Math.round(hw.ram_gb)} GB` : "?";

@@ -5,9 +5,9 @@ const rawInvoke = TAURI ? TAURI.core.invoke : mockInvoke;
 async function invoke(cmd, args) {
   const result = await rawInvoke(cmd, args);
   if (cmd === "apply_tweak" && result?.message === "EXTERNAL_CHANGE") {
-    if (await ask(T("Cambio externo detectado"), T("El valor cambio fuera de Optimaizer. Aplicar de nuevo sobrescribira ese cambio. El original guardado se conserva para revertir."), T("Aplicar igualmente"), true))
+    if (await ask(T("Cambio externo detectado"), T("El valor cambió fuera de Optimaizer. Aplicar de nuevo sobrescribirá ese cambio. El original guardado se conserva para revertir."), T("Aplicar igualmente"), true))
       return rawInvoke(cmd, { ...args, confirmed: true });
-    return { ...result, unchanged: true, message: T("No se cambio nada") };
+    return { ...result, unchanged: true, message: T("No se cambió nada") };
   }
   return result;
 }
@@ -187,7 +187,7 @@ function renderTaskCenter() {
     const progress = task.status === "running" ? Math.min(99, Math.round((finished + current) / Math.max(1, task.total) * 100))
       : task.status === "interrupted" ? Math.round(finished / Math.max(1, task.total) * 100) : 100;
     const steps = task.steps.map((step) => `<li class="task-step ${esc(step.status)}"><span>${esc(step.label)}</span><b>${taskStepLabel(step.status)}</b></li>`).join("");
-    const date = new Date(task.startedAt).toLocaleString();
+    const date = new Date(task.startedAt).toLocaleString(LOCALE);
     return `<article class="task-card ${esc(task.status)}"><header class="task-card-head"><div><b>${esc(task.title)}</b><span>${esc(date)}</span></div><span class="task-status">${taskStatusLabel(task.status)}</span></header>
       <div class="task-progress" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></div>
       <div class="task-progress-label">${T("{done} de {total} pasos", { done: finished, total: task.total })}${task.status === "running" ? ` · ${T("En curso")}` : ""}</div>
@@ -236,6 +236,17 @@ function toast(msg, err = false) {
   t._h = setTimeout(() => t.classList.add("hidden"), 4500);
 }
 
+/** Una sola operación que cambia Windows a la vez. Mientras dura, la app no se actualiza ni cambia de idioma,
+ *  y los interruptores no se mueven (state.busy lo comprueban el actualizador, los interruptores y el idioma). */
+async function exclusive(fn) {
+  if (state.busy) { toast(T("Espera a que termine lo que está en marcha."), true); return; }
+  state.busy = true;
+  try { return await fn(); } finally { state.busy = false; }
+}
+
+/** ¿Es este fondo de diálogo el de arriba del todo? Esc solo cierra ese, no también el que hay debajo. */
+const isTopModal = (bg) => [...document.querySelectorAll(".modal-bg")].at(-1) === bg;
+
 /** Mantiene la navegación por teclado dentro de un diálogo y devuelve el foco a quien lo abrió. */
 function trapDialogFocus(bg, preferred) {
   const previous = document.activeElement;
@@ -279,7 +290,7 @@ function showResult(title, r) {
   document.body.appendChild(bg);
   const releaseFocus = trapDialogFocus(bg, bg.querySelector("[data-a]"));
   const close = () => { bg.remove(); document.removeEventListener("keydown", esc_); releaseFocus(); };
-  const esc_ = (e) => { if (e.key === "Escape") close(); };
+  const esc_ = (e) => { if (e.key === "Escape" && isTopModal(bg)) close(); };
   document.addEventListener("keydown", esc_);
   bg.addEventListener("click", (e) => { if (e.target === bg || e.target.closest("[data-a]")) close(); });
 }
@@ -296,7 +307,7 @@ function ask(title, body, okLabel = T("Continuar"), danger = false, cancelLabel 
     // y en «Medir primero / Optimizar sin medir» un doble clic aplicaba el perfil sin medir.
     const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="0"]'));
     const done = (v) => { bg.remove(); document.removeEventListener("keydown", key); releaseFocus(); resolve(v); };
-    const key = (e) => { if (e.key === "Escape") { e.preventDefault(); done(null); } };
+    const key = (e) => { if (e.key === "Escape" && isTopModal(bg)) { e.preventDefault(); done(null); } };
     document.addEventListener("keydown", key);
     bg.addEventListener("click", (e) => {
       const a = e.target.closest("[data-a]");
@@ -402,11 +413,11 @@ async function quickFix(b) {
 
 /** Ejecuta una herramienta rápida desde un botón (p. ej. abrir ajustes de pantalla o medir el ping). */
 async function quickTool(b) {
-  const id = b.dataset.run, label = b.innerHTML;
+  const id = b.dataset.run, label = b.innerHTML, name = b.textContent.trim() || id;
   b.disabled = true;
   b.innerHTML = '<span class="loader"></span>' + (id === "latency" ? T("Midiendo…") : T("Abriendo…"));
-  const taskId = taskBegin(T("Ejecutar herramienta: {name}", { name: b.textContent.trim() || id }), 1);
-  const step = taskStepStart(taskId, b.textContent.trim() || id);
+  const taskId = taskBegin(T("Ejecutar herramienta: {name}", { name }), 1);
+  const step = taskStepStart(taskId, name);
   try {
     const r = await invoke("run_tool", { id });
     const status = r?.level === "bad" ? "error" : r?.level === "warn" ? "warning" : "done";
@@ -738,7 +749,8 @@ $("#pp-apply").addEventListener("click", async () => {
       row?.classList.add("doing");
       if (row && motionOK()) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
       let r;
-      try { r = await invoke("apply_tweak", { id, operation, confirmed: risky.some((t) => t.id === id) }); }
+      // El aviso de riesgo ya se aceptó antes; «confirmed» solo significa «sobrescribir un cambio externo» y eso se pregunta aparte.
+      try { r = await invoke("apply_tweak", { id, operation }); }
       catch (e) { taskStepFinish(taskId, step, "error"); throw e; }
       row?.classList.replace("doing", r.ok ? "applied" : "failed");
       taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot), r.message);
@@ -766,16 +778,20 @@ $("#pp-apply").addEventListener("click", async () => {
     taskCompleted = true;
     log(fails ? T("<b>Listo.</b> {n} ajustes aplicados, {f} con errores.", { n: ids.length - fails, f: fails }) : T("<b>Listo.</b> {n} ajustes aplicados.", { n: ids.length }), "info");
     if (ids.length > fails) {
-      await invoke("bench_mark", { profile: PROFILES[state.selectedProfile - 1]?.name || "" }).catch(() => {});
+      // Nombre fijo (no traducido) para que las estadísticas no separen un mismo perfil por idioma.
+      await invoke("bench_mark", { profile: ["Estándar", "Moderado", "Extremo"][state.selectedProfile - 1] || "" }).catch(() => {});
       await loadBench();
     }
     const auto = await invoke("auto_game_status").then((x) => x.enabled).catch(() => false);
     showNext({ done, failed, freed, auto });
+  } catch (e) {
+    log("[FAIL] " + esc(String(e)), "err");
+    toast(T("No se pudo terminar de aplicar el perfil: {e}", { e: String(e) }), true);
   } finally {
     if (!taskCompleted) taskFinish(taskId, "error", reboot);
     state.busy = false;
     $("#pp-apply").disabled = false;
-    await refreshStatus();
+    await refreshStatus().catch(() => {});
     renderScore();
     if (state.selectedProfile) selectProfile(state.selectedProfile, true);
   }
@@ -912,6 +928,8 @@ function renderTwPending() {
   pendingBar($("#tw-pending"), v.filter(Boolean).length, v.filter((x) => !x).length, applyPendingTweaks, () => { pendingTw.clear(); renderTweaks(); }, tags.join(""));
 }
 async function toggleTweak(inp) {
+  // Mientras se aplica algo no se marca nada nuevo: se perdería o se aplicaría dos veces.
+  if (state.busy) { inp.checked = !inp.checked; return toast(T("Espera a que termine lo que está en marcha."), true); }
   const t = state.catalog.tweaks.find((x) => x.id === inp.dataset.tw);
   const f = fit(t);
   // Los avisos se preguntan al marcar; el cambio en Windows espera al botón «Aplicar cambios».
@@ -934,7 +952,8 @@ async function applyPendingTweaks() {
     for (const [id, on] of todo) {
       const t = state.catalog.tweaks.find((x) => x.id === id);
       const step = taskStepStart(taskId, t?.name || id);
-      bar.querySelector("b").textContent = T("Aplicando {i} de {n}: {name}", { i: okN + failed.length + 1, n: todo.length, name: t?.name || id });
+      const lbl = bar.querySelector("b");
+      if (lbl) lbl.textContent = T("Aplicando {i} de {n}: {name}", { i: okN + failed.length + 1, n: todo.length, name: t?.name || id });
       const r = await invoke(on ? "apply_tweak" : "revert_tweak", { id }).catch((e) => ({ ok: false, message: String(e) }));
       taskStepFinish(taskId, step, r.ok || r.unchanged ? "done" : "error", !!(r.ok && r.reboot));
       if (r.ok || r.unchanged) { okN++; pendingTw.delete(id); explorer ||= !!(r.ok && r.restart_explorer); reboot ||= !!(r.ok && r.reboot); }
@@ -960,6 +979,10 @@ async function applyPendingTweaks() {
 
 async function refreshStatus(wait = false) {
   state.status = await invoke("get_tweak_status");
+  // Lo marcado que ya está así en Windows (lo aplicó un perfil, «Revertir todo» o una importación) deja de estar pendiente.
+  let changed = false;
+  for (const [id, on] of pendingTw) if (twIsOn(id) === on) { pendingTw.delete(id); changed = true; }
+  if (changed) renderTwPending();
   syncMotion(state.status);
   // El diagnóstico del Panel (plan de energía, HAGS, VBS…) también cambia al aplicar o revertir.
   const p = invoke("get_system_info").then((s) => {
@@ -1261,6 +1284,8 @@ function scan() {
       state.scan = await invoke("scan_junk");
       renderClean();
       if (!$("#profile-preview").classList.contains("hidden") && state.selectedProfile) renderProfileSummary(state.selectedProfile);
+    } catch (e) {
+      $("#clean-list").innerHTML = `<div class="card muted">${T("No se pudo analizar el disco: {e}", { e: esc(String(e)) })}</div>`;
     } finally { $("#scan-btn").disabled = false; scanning = null; }
   })();
   return scanning;
@@ -1372,6 +1397,7 @@ function renderStartup() {
   $$("[data-st]").forEach((inp) => inp.addEventListener("change", async () => {
     const it = all.find((x) => x.id === inp.dataset.st);
     if (!it) return;
+    if (state.busy) { inp.checked = !inp.checked; return toast(T("Espera a que termine lo que está en marcha."), true); }
     const k = startupKind(it);
     if (!inp.checked && k?.bad && !(await ask(T("¿Desactivar {name} del inicio?", { name: it.name }), k.why, T("Desactivar igualmente"), true))) {
       inp.checked = true;
@@ -1387,7 +1413,11 @@ function renderStPending() {
   const v = [...pendingSt.values()];
   pendingBar($("#st-pending"), v.filter(Boolean).length, v.filter((x) => !x).length, applyPendingStartup, () => { pendingSt.clear(); renderStartup(); });
 }
-async function applyPendingStartup() {
+function applyPendingStartup() {
+  if (state.busy || !pendingSt.size) return;
+  return exclusive(applyPendingStartupNow);
+}
+async function applyPendingStartupNow() {
   const bar = $("#st-pending");
   bar.querySelectorAll("button").forEach((b) => (b.disabled = true));
   const todo = [...pendingSt.entries()];
@@ -1401,7 +1431,7 @@ async function applyPendingStartup() {
     catch (e) { failed.push([name, String(e)]); taskStepFinish(taskId, step, "error"); }
   }
   pendingSt.clear();
-  await loadStartup(true);
+  await loadStartup(true).catch(() => {});
   taskFinish(taskId, failed.length ? (okN ? "partial" : "error") : "done");
   if (failed.length) showResult(T("Aplicar cambios"), { level: "warn", summary: T("{ok} aplicados, {f} no se pudieron aplicar", { ok: okN, f: failed.length }), rows: failed, note: "" });
   else toast(T(okN === 1 ? "{n} cambio aplicado" : "{n} cambios aplicados", { n: okN }));
@@ -1505,7 +1535,7 @@ async function loadInstalledGames() {
     b.disabled = true;
     try {
       const result = await invoke("prepare_game", { path: b.dataset.instPath, exe: b.dataset.instExe, enabled: on });
-      showResult(T("Preparar juego"), { level: result.ok ? "ok" : "warn", summary: result.ok ? T("Preparado") : T("Configuracion parcial"), rows: result.rows, note: "" });
+      showResult(T("Preparar juego"), { level: result.ok ? "ok" : "warn", summary: result.ok ? T("Preparado") : T("Configuración parcial"), rows: result.rows, note: "" });
     } catch (e) { toast(String(e), true); }
     finally { b.disabled = false; loadInstalledGames(); loadPersistent(); loadGpuPrefs(); loadAutoGame(); }
   }));
@@ -1740,7 +1770,7 @@ $("#gm-toggle").addEventListener("click", async () => {
   try {
     const r = state.gameActive ? await invoke("game_mode_stop") : await invoke("game_mode_start", { pid: state.selectedPid });
     setGameUI(r.active, r.steps);
-  } catch (e) { toast(String(e), true); }
+  } catch (e) { setGameUI(state.gameActive); toast(String(e), true); }
   btn.disabled = false;
   updateRam();
 });
@@ -1766,7 +1796,7 @@ function setGameUI(active, steps = [], msg = "") {
 }
 $("#gm-hide").addEventListener("click", () => invoke("hide_to_tray").catch((e) => toast(String(e), true)));
 window.__TAURI__?.event?.listen("game-mode-ended", (e) => {
-  const why = e.payload?.reason === "game_closed" ? T("Se cerro el juego. Revisa los pasos de restauracion.") : T("Modo Partida desactivado desde la bandeja.");
+  const why = e.payload?.reason === "game_closed" ? T("Se cerró el juego. Revisa los pasos de restauración.") : T("Modo Partida desactivado desde la bandeja.");
   state.selectedPid = null;
   setGameUI(false, e.payload?.steps || [], (e.payload?.steps || []).join(" · ") || why);
   if (e.payload?.auto && e.payload?.reason === "game_closed") return; // vino solo: sin saltar de sección ni avisos en la ventana
@@ -1780,8 +1810,11 @@ let bloatApps = null, bloatPicked = new Set();
 async function loadBloat() {
   if (!bloatApps) $("#bloat-list").innerHTML = loading(T("Buscando apps instaladas…"));
   try {
+    const first = !bloatApps;
     bloatApps = await invoke("list_bloat");
-    bloatPicked = new Set(bloatApps.filter((a) => a.recommended).map((a) => a.pattern));
+    // Lo que marcaste se recuerda al volver; solo la primera vez se marcan las recomendadas.
+    const present = new Set(bloatApps.map((a) => a.pattern));
+    bloatPicked = first ? new Set(bloatApps.filter((a) => a.recommended).map((a) => a.pattern)) : new Set([...bloatPicked].filter((p) => present.has(p)));
     renderBloat();
   } catch (e) {
     $("#bloat-list").innerHTML = `<p class="muted">${esc(String(e))}</p>`;
@@ -1807,13 +1840,29 @@ function renderBloat() {
   upd();
 }
 $("#bloat-remove").addEventListener("click", async () => {
+  const btn = $("#bloat-remove");
+  if (btn.disabled || state.busy) return;
   const pats = [...bloatPicked];
   if (!(await ask(T("Quitar apps"), T("Se desinstalarán {n} apps para tu usuario. Puedes reinstalarlas desde Microsoft Store cuando quieras.", { n: pats.length }), T("Quitar")))) return;
-  $("#bloat-remove").disabled = true;
-  const res = await invoke("remove_bloat", { patterns: pats });
-  const fails = res.filter((r) => !r.ok).length;
-  toast(fails ? T("{n} quitadas, {f} con error", { n: res.length - fails, f: fails }) : T("{n} apps quitadas", { n: res.length }), !!fails);
-  loadBloat();
+  await exclusive(async () => {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="loader"></span>${T("Quitando {n} apps…", { n: pats.length })}`;
+    const taskId = taskBegin(T("Quitar {n} apps", { n: pats.length }), 1);
+    const step = taskStepStart(taskId, T("Quitar apps"));
+    try {
+      const res = await invoke("remove_bloat", { patterns: pats });
+      const fails = res.filter((r) => !r.ok).length;
+      taskStepFinish(taskId, step, fails ? (fails < res.length ? "warning" : "error") : "done");
+      taskFinish(taskId, fails ? (fails < res.length ? "partial" : "error") : "done");
+      res.filter((r) => r.ok).forEach((r) => bloatPicked.delete(r.pattern));
+      toast(fails ? T("{n} quitadas, {f} con error", { n: res.length - fails, f: fails }) : T("{n} apps quitadas", { n: res.length }), !!fails);
+    } catch (e) {
+      taskStepFinish(taskId, step, "error");
+      taskFinish(taskId, "error");
+      toast(String(e), true);
+    }
+  });
+  await loadBloat();
 });
 
 // ───────────────────────── herramientas ─────────────────────────
@@ -1893,7 +1942,13 @@ async function loadDrivers() {
   }).join("") : `<div class="card empty">${T("No se detectó ninguna gráfica.")}</div>`;
   stagger($("#drv-gpu"));
   if (state.drivers) return renderDriverList();
-  try { state.drivers = await invoke("list_drivers"); } catch { state.drivers = []; }
+  try { state.drivers = await invoke("list_drivers"); }
+  catch (e) {
+    // No se guarda el fallo: al volver a la sección se intenta otra vez.
+    state.drivers = null;
+    $("#drv-list") && ($("#drv-list").innerHTML = `<div class="card muted">${T("No se pudo leer la lista de drivers: {e}", { e: esc(String(e)) })}</div>`);
+    return;
+  }
   renderDriverList();
 }
 function renderDriverList() {
@@ -2261,17 +2316,20 @@ async function loadApplied() {
     <button class="btn sm" data-revert="${t.id}">${T("Revertir")}</button></div>`).join("")
     : `<div class="card muted">${T("Todavía no has aplicado ningún ajuste con Optimaizer.")}</div>`;
   $$("[data-revert]").forEach((b) => b.addEventListener("click", async () => {
-    if (b.disabled) return;
+    if (b.disabled || state.busy) return;
     b.disabled = true;
-    const tweak = state.catalog.tweaks.find((x) => x.id === b.dataset.revert);
-    const taskId = taskBegin(T("Restaurar ajuste: {name}", { name: tweak?.name || b.dataset.revert }), 1);
-    const step = taskStepStart(taskId, tweak?.name || b.dataset.revert);
-    const r = await invoke("revert_tweak", { id: b.dataset.revert }).catch((e) => ({ ok: false, message: String(e) }));
-    taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
-    taskFinish(taskId, r.ok ? "done" : "error", !!(r.ok && r.reboot));
-    if (r.ok && r.restart_explorer) await invoke("restart_explorer");
-    toast(r.message, !r.ok);
-    await refreshStatus();
+    await exclusive(async () => {
+      const tweak = state.catalog.tweaks.find((x) => x.id === b.dataset.revert);
+      const taskId = taskBegin(T("Restaurar ajuste: {name}", { name: tweak?.name || b.dataset.revert }), 1);
+      const step = taskStepStart(taskId, tweak?.name || b.dataset.revert);
+      const r = await invoke("revert_tweak", { id: b.dataset.revert }).catch((e) => ({ ok: false, message: String(e) }));
+      taskStepFinish(taskId, step, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+      taskFinish(taskId, r.ok ? "done" : "error", !!(r.ok && r.reboot));
+      if (r.ok && r.restart_explorer) await invoke("restart_explorer").catch(() => toast(T("Reinicia el Explorador o tu PC para ver el cambio."), true));
+      toast(r.message, !r.ok);
+    });
+    b.disabled = false;
+    await refreshStatus().catch(() => {});
     loadApplied();
     renderScore();
   }));
@@ -2290,7 +2348,7 @@ async function loadProfileOperations() {
     box.innerHTML = operations.map((op) => {
       const pending = op.steps.filter((step) => !step.restored);
       if (!pending.length) return "";
-      return `<article class="card"><h2>${esc(op.name)}</h2><p class="muted small">${esc(new Date(op.at * 1000).toLocaleString())}</p><ul>${op.steps.map((step) => `<li>${esc(state.catalog.tweaks.find((t) => t.id === step.id)?.name || step.id)} · ${step.restored ? T("Restaurado") : step.interrupted ? T("Requiere revisión individual") : T("Pendiente de restaurar")}</li>`).join("")}</ul><button class="btn" data-undo-operation="${esc(op.id)}">${T("Deshacer esta optimización")}</button></article>`;
+      return `<article class="card"><h2>${esc(op.name)}</h2><p class="muted small">${esc(new Date(op.at * 1000).toLocaleString(LOCALE))}</p><ul>${op.steps.map((step) => `<li>${esc(state.catalog.tweaks.find((t) => t.id === step.id)?.name || step.id)} · ${step.restored ? T("Restaurado") : step.interrupted ? T("Requiere revisión individual") : T("Pendiente de restaurar")}</li>`).join("")}</ul><button class="btn" data-undo-operation="${esc(op.id)}">${T("Deshacer esta optimización")}</button></article>`;
     }).join("");
     box.querySelectorAll("[data-undo-operation]").forEach((button) => button.addEventListener("click", async () => {
       if (state.busy || !(await ask(T("Deshacer esta optimización"), T("Se restaurarán los valores previos de esta operación. Se omitirán los conflictos y los pasos interrumpidos. Los archivos eliminados no se recuperan."), T("Restaurar"), true))) return;
@@ -2304,7 +2362,7 @@ async function loadProfileOperations() {
           taskStepFinish(task, step, r.ok ? "done" : "error", r.ok && r.reboot);
         });
         taskFinish(task, results.some((r) => !r.ok) ? "partial" : "done", results.some((r) => r.ok && r.reboot));
-        if (results.some((r) => r.ok && r.restart_explorer)) await invoke("restart_explorer");
+        if (results.some((r) => r.ok && r.restart_explorer)) await invoke("restart_explorer").catch(() => {});
         const failed = results.filter((r) => !r.ok);
         if (failed.length) await ask(T("Requiere revisión individual"), failed.map((r) => r.id + " · " + (r.message === "EXTERNAL_CHANGE" ? T("El valor cambió después de aplicar. Se omitió para conservar ese cambio.") : r.message)).join("\n"), T("Aceptar"));
         await refreshStatus();
@@ -2335,7 +2393,7 @@ async function loadTweakHistory(appliedIds = []) {
     if (isLatest && entry.operation === "apply" && applied.has(entry.id)) action = "restore";
     else if (isLatest && !entry.ok) action = "retry";
     const date = new Date(Number(entry.at) * 1000);
-    const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+    const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString(LOCALE);
     const operation = entry.operation === "apply" ? T("Aplicación") : T("Restauración");
     return `<article class="history-row">
       <div class="history-main"><b>${esc(name)}</b><div class="history-meta"><span>${operation}</span><span>${esc(when)}</span></div></div>
@@ -2353,7 +2411,9 @@ async function loadTweakHistory(appliedIds = []) {
       if (!(await ask(tweak.name, tweak.warning, T("Aplicar"), true))) return;
       confirmed = true;
     }
+    if (state.busy) return toast(T("Espera a que termine lo que está en marcha."), true);
     button.disabled = true;
+    state.busy = true;
     const taskId = taskBegin(T(action === "restore" ? "Restaurar ajuste: {name}" : "Reintentar ajuste: {name}", { name: tweak?.name || id }), 1);
     const step = taskStepStart(taskId, tweak?.name || id);
     try {
@@ -2361,7 +2421,8 @@ async function loadTweakHistory(appliedIds = []) {
       const result = await invoke(command, { id, ...(confirmed ? { confirmed: true } : {}) });
       taskStepFinish(taskId, step, result.ok ? "done" : "error", !!(result.ok && result.reboot));
       taskFinish(taskId, result.ok ? "done" : "error", !!(result.ok && result.reboot));
-      if (result.ok && result.restart_explorer) await invoke("restart_explorer");
+      if (result.ok && result.restart_explorer) await invoke("restart_explorer").catch(() => {});
+      state.busy = false;
       toast(result.message, !result.ok);
       await refreshStatus();
       await loadApplied();
@@ -2371,17 +2432,20 @@ async function loadTweakHistory(appliedIds = []) {
       taskFinish(taskId, "error");
       toast(String(e), true);
       button.disabled = false;
-    }
+    } finally { state.busy = false; }
   }));
 }
 $("#history-refresh")?.addEventListener("click", () => loadApplied());
 $("#revert-all").addEventListener("click", async () => {
   const btn = $("#revert-all");
   if (btn.disabled) return;
+  if (state.busy) return toast(T("Espera a que termine lo que está en marcha."), true);
   btn.disabled = true; // desde el primer clic: un doble clic ya no abre dos ventanas ni revierte dos veces
   const ids = await invoke("applied_tweaks").catch(() => []);
   if (!ids.length) { btn.disabled = false; return toast(T("No hay nada que revertir")); }
   if (!(await ask(T("Revertir todo"), T("Se restaurarán {n} ajustes a su valor original.", { n: ids.length }), T("Revertir todo"), true))) { btn.disabled = false; return; }
+  if (state.busy) { btn.disabled = false; return toast(T("Espera a que termine lo que está en marcha."), true); }
+  state.busy = true; // nada de actualizarse, cambiar de idioma ni marcar interruptores a mitad
   const taskId = taskBegin(T("Revertir {n} ajustes", { n: ids.length }), ids.length + 1);
   let fails = 0, explorer = false, reboot = false;
   try {
@@ -2402,6 +2466,7 @@ $("#revert-all").addEventListener("click", async () => {
   } finally {
     if (taskStore.items.find((x) => x.id === taskId)?.status === "running") taskFinish(taskId, "error", reboot);
     btn.disabled = false;
+    state.busy = false;
   }
   toast(fails ? T("{n} ajustes no se pudieron revertir", { n: fails }) : T("Todo restaurado. Reinicia para completar."), !!fails);
   await refreshStatus();
@@ -2644,20 +2709,33 @@ async function renderFpsGame() {
   const el = $("#fpsgame"), st = state.fpsg;
   renderGuides();
   if (st.state === "processing") {
+    el.dataset.sig = "processing";
     el.innerHTML = `<div class="bench-top" role="status">${T("Procesando los fotogramas y cerrando la captura…")}</div>`;
     return;
   }
   if (st.state === "waiting" || st.state === "recording") {
     const rec = st.state === "recording";
+    // Se consulta cada segundo: solo se redibuja si cambia algo más que la cuenta atrás (si no, un clic a medias
+    // en «Empezar ya» o «Cancelar» se perdería y el foco del teclado saltaría).
+    const sig = [st.state, st.seen, st.exe, st.context, st.hotkey_ok].join("|");
+    if (el.dataset.sig === sig) {
+      const left = el.querySelector(".fpsg-left");
+      if (left) left.textContent = st.seconds_left;
+      return;
+    }
+    el.dataset.sig = sig;
+    const noHotkey = !rec && st.hotkey_ok === false
+      ? `<br><span class="warn small">${T("Ctrl+Mayús+F10 la está usando otro programa. Cuando estés jugando, vuelve aquí y pulsa «Empezar ya».")}</span>` : "";
     el.innerHTML = `<div class="bench-top"><div class="txt">${rec
-      ? T("<b>Midiendo {exe}…</b> quedan {s} s. Sigue jugando normal; oirás dos pitidos al terminar.", { exe: esc(st.exe), s: st.seconds_left })
+      ? T("<b>Midiendo {exe}…</b> quedan {s} s. Sigue jugando normal; oirás dos pitidos al terminar.", { exe: esc(st.exe), s: `<span class="fpsg-left">${st.seconds_left}</span>` })
       : T("<b>Listo para medir {exe}.</b> Ábrelo y entra en partida. Cuando estés jugando, pulsa <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>F10</kbd>: se miden 60 s (un pitido al empezar, dos al acabar).", { exe: esc(st.exe) })
-        + `<br><span class="${st.seen ? "good" : "muted"}">${st.seen ? T("✔ Ya veo los fotogramas del juego.") : T("Esperando a que el juego dibuje algo…")}</span>`}${st.context ? `<br><span class="muted small">${T("Contexto")}: ${esc(st.context)}</span>` : ""}</div>
+        + `<br><span class="${st.seen ? "good" : "muted"}">${st.seen ? T("✔ Ya veo los fotogramas del juego.") : T("Esperando a que el juego dibuje algo…")}</span>` + noHotkey}${st.context ? `<br><span class="muted small">${T("Contexto")}: ${esc(st.context)}</span>` : ""}</div>
       <div class="acts">${rec ? "" : `<button class="btn" id="fpsg-mark"${st.seen ? "" : " disabled"}>${T("Empezar ya")}</button>`}<button class="btn link" id="fpsg-cancel">${T("Cancelar")}</button></div></div>`;
     $("#fpsg-mark")?.addEventListener("click", () => invoke("fps_game_mark").then(loadFpsGame).catch((e) => toast(String(e), true)));
-    $("#fpsg-cancel").addEventListener("click", () => invoke("fps_game_cancel").then(() => { state.fpsg.state = "idle"; loadFpsGame(); }));
+    $("#fpsg-cancel").addEventListener("click", () => invoke("fps_game_cancel").then(() => { state.fpsg.state = "idle"; loadFpsGame(); }).catch((e) => toast(String(e), true)));
     return;
   }
+  el.dataset.sig = "";
   const games = await fpsGameCandidates();
   const opts = games.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
   const byGame = {};
@@ -2725,7 +2803,8 @@ async function renderFpsGame() {
   });
   el.querySelectorAll("[data-fpsg-forget]").forEach((b) => b.addEventListener("click", async () => {
     if (!(await ask(T("Borrar mediciones"), T("Se borran las mediciones guardadas de {exe}.", { exe: b.dataset.fpsgForget }), T("Borrar"), true))) return;
-    await invoke("fps_game_forget", { exe: b.dataset.fpsgForget });
+    try { await invoke("fps_game_forget", { exe: b.dataset.fpsgForget }); }
+    catch (e) { return toast(String(e), true); }
     loadFpsGame();
   }));
 }
@@ -2744,7 +2823,9 @@ function renderFpsReferences(el, byGame, history) {
     const metrics = result && !result.pending ? result.metrics.map((m) =>
       `<li>${T(m.field === "avg_fps" ? "Media" : m.field === "low1_fps" ? "1% bajo" : "Frametime P95")}: ${fmtNum(m.before, 1)} → ${fmtNum(m.after, 1)} · ${fmtNum(m.delta * 100, 1)} % · ${m.inconclusive ? T("Resultado inconcluso") : m.improved ? T("Mejora") : T("Empeora")} · ${T("Variación entre pasadas")}: ${fmtNum(m.variation * 100, 1)} %</li>`
     ).join("") : "";
-    return `<article class="card"><h2>${esc(exe)} · ${T("Referencia fija")}</h2><p class="muted">${result ? esc(reference[0].context) : T("Guarda dos o tres pasadas del mismo juego y contexto como referencia.")}</p>${metrics ? `<ul>${metrics}</ul>` : `<p>${T("Repite al menos dos pasadas después de la referencia con el mismo contexto.")}</p>`}<button class="btn sm" data-fps-reference="${esc(exe)}">${T("Guardar referencia")}</button> ${reference ? `<button class="btn link sm" data-fps-reference-clear="${esc(exe)}">${T("Quitar referencia")}</button>` : ""}</article>`;
+    return `<article class="card"><h2>${esc(exe)} · ${T("Referencia fija")}</h2><p class="muted">${result ? esc(reference[0].context) : Array.isArray(reference) && reference.length
+      ? T("La referencia guardada ya no está en el historial (se borraron sus mediciones). Guarda una nueva.")
+      : T("Guarda dos o tres pasadas del mismo juego y contexto como referencia.")}</p>${metrics ? `<ul>${metrics}</ul>` : `<p>${T("Repite al menos dos pasadas después de la referencia con el mismo contexto.")}</p>`}<button class="btn sm" data-fps-reference="${esc(exe)}">${T("Guardar referencia")}</button> ${reference ? `<button class="btn link sm" data-fps-reference-clear="${esc(exe)}">${T("Quitar referencia")}</button>` : ""}</article>`;
   }).join("");
   el.append(box);
   box.querySelectorAll("[data-fps-reference]").forEach((button) => button.addEventListener("click", async () => {
@@ -3125,11 +3206,15 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+let cmdkOpening = false;
 async function openCmdK() {
   const existing = document.querySelector(".cmdk-bg");
   if (existing) { existing.closeCmdK?.(); return; }
-  if (document.querySelector(".modal-bg")) return;
-  if (!state.toolsList) { try { state.toolsList = await invoke("list_tools"); } catch { state.toolsList = []; } }
+  if (cmdkOpening || document.querySelector(".modal-bg") || document.querySelector(".tour")) return;
+  cmdkOpening = true;
+  // Si falla, se busca sin herramientas esta vez y se reintenta la próxima (no se guarda una lista vacía).
+  try { if (!state.toolsList) state.toolsList = await invoke("list_tools"); } catch {} finally { cmdkOpening = false; }
+  if (document.querySelector(".cmdk-bg") || document.querySelector(".modal-bg")) return;
   const bg = document.createElement("div");
   bg.className = "modal-bg cmdk-bg";
   bg.innerHTML = `<div class="card glow cmdk" role="dialog" aria-modal="true" aria-label="${T("Buscar en Optimaizer")}">
@@ -3218,13 +3303,21 @@ async function openCmdK() {
     if (b) { sel = +b.dataset.idx; runSel(); }
   });
   bg.addEventListener("click", (e) => { if (e.target === bg) close(); });
+  bg.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target !== inp) { e.preventDefault(); close(); } });
   render();
   releaseFocus = trapDialogFocus(bg, inp);
   inp.focus();
 }
 
 $("#lang-sel").value = LANG;
-$("#lang-sel").addEventListener("change", (e) => setLang(e.target.value));
+$("#lang-sel").addEventListener("change", (e) => {
+  // Cambiar de idioma recarga la app: nunca a mitad de un perfil, una restauración o una medición.
+  if (state.busy || state.benchRunning || ["waiting", "recording", "processing"].includes(state.fpsg?.state)) {
+    e.target.value = LANG;
+    return toast(T("Espera a que termine lo que está en marcha."), true);
+  }
+  setLang(e.target.value);
+});
 $("#reduce-motion").checked = document.documentElement.classList.contains("reduce");
 $("#reduce-motion").addEventListener("change", (e) => {
   document.documentElement.classList.toggle("reduce", e.target.checked);

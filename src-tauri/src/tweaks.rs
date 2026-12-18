@@ -399,11 +399,7 @@ fn history_file() -> PathBuf {
 }
 
 fn read_history(path: &std::path::Path) -> Result<Vec<OperationHistoryEntry>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("History JSON: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("History: {e}")),
-    }
+    crate::store::read_json(path).map(Option::unwrap_or_default).map_err(|e| format!("History: {e}"))
 }
 
 pub fn operation_history() -> Result<Vec<OperationHistoryEntry>, String> {
@@ -421,11 +417,7 @@ fn append_history(entry: OperationHistoryEntry) -> Result<(), String> {
     if entries.len() > HISTORY_LIMIT {
         entries.drain(..entries.len() - HISTORY_LIMIT);
     }
-    let text = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)
-        .and_then(|_| std::fs::rename(&tmp, path))
-        .map_err(|e| format!("History write: {e}"))
+    crate::store::write_json(&path, &entries).map_err(|e| format!("History write: {e}"))
 }
 
 fn record_operation(id: &str, operation: &str, result: &ApplyResult) {
@@ -435,11 +427,7 @@ fn record_operation(id: &str, operation: &str, result: &ApplyResult) {
 }
 
 fn read_backup(path: &std::path::Path) -> Result<BTreeMap<String, BackupEntry>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Backup JSON: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(e) => Err(format!("Backup: {e}")),
-    }
+    crate::store::read_json(path).map(Option::unwrap_or_default).map_err(|e| format!("Backup: {e}"))
 }
 
 fn load_backup_checked() -> Result<BTreeMap<String, BackupEntry>, String> {
@@ -455,11 +443,8 @@ fn failed(id: &str, message: String) -> ApplyResult {
 }
 
 fn save_backup(b: &BTreeMap<String, BackupEntry>) -> Result<(), String> {
-    let s = serde_json::to_string_pretty(b).map_err(|e| e.to_string())?;
-    // Escribe en un temporal y lo renombra: si se corta la luz a mitad, el archivo anterior sigue entero.
-    let tmp = data_dir().join("backup.json.tmp");
-    std::fs::write(&tmp, s)
-        .and_then(|_| std::fs::rename(&tmp, backup_file()))
+    // Temporal + volcado + renombrado, con la versión anterior en backup.json.bak: un apagón no deja el respaldo roto.
+    crate::store::write_json(&backup_file(), b)
         .map_err(|e| trf!("No se pudo guardar la copia de seguridad: {e}", "Couldn't save the backup: {e}"))
 }
 
@@ -534,7 +519,8 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
             if revert.is_empty() {
                 return Ok(());
             }
-            if prev_val.chars().any(|c| matches!(c, '\'' | '"' | '$' | '`' | '\r' | '\n'))
+            // Las comillas simples dobladas ('') son seguras dentro de '{prev}': así llegan los nombres de adaptador con apóstrofo.
+            if prev_val.replace("''", "").chars().any(|c| matches!(c, '\'' | '"' | '$' | '`' | '\r' | '\n'))
                 || (revert.replace("'{prev}'", "").contains("{prev}")
                     && !prev_val.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
             {
@@ -545,6 +531,51 @@ fn revert_action(a: &Action, prev: Option<&Prev>) -> Result<(), String> {
     }
 }
 
+/// ¿El valor leído tras restaurar equivale al original guardado? Las lecturas por PowerShell dependen del contexto:
+/// - «GUID|valor» (ajustes de un plan de energía): si ahora está activo otro plan, el restaurado no se puede leer;
+///   el revert ya apunta a su plan original, así que no se cuenta como fallo.
+/// - listas por adaptador («guid=dns;…», «nombre|propiedad|valor;…»): solo se comparan los adaptadores que siguen ahí.
+/// - estados pendientes de reinicio (EnablePending) y separadores de DNS (coma o espacio) equivalen a su forma final.
+fn ps_equivalent(prev: &str, actual: &str) -> bool {
+    let norm = |s: &str| -> String {
+        match s.trim() {
+            "EnablePending" => "Enabled".into(),
+            "DisablePending" | "DisabledWithPayloadRemoved" => "Disabled".into(),
+            v => v.split(';').map(|e| e.split([' ', ',']).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join(";"),
+        }
+    };
+    let (p, a) = (norm(prev), norm(actual));
+    if p == a {
+        return true;
+    }
+    let plan = |v: &str| {
+        v.split_once('|')
+            .filter(|(g, rest)| g.len() == 36 && g.matches('-').count() == 4 && !rest.contains('|'))
+            .map(|(g, _)| g.to_ascii_lowercase())
+    };
+    if let (Some(gp), Some(ga)) = (plan(&p), plan(&a)) {
+        return gp != ga;
+    }
+    let entries = |v: &str| -> Option<BTreeMap<String, String>> {
+        let mut m = BTreeMap::new();
+        for e in v.split(';').filter(|e| !e.is_empty()) {
+            let f: Vec<&str> = e.split('|').collect();
+            if f.len() == 3 {
+                m.insert(format!("{}|{}", f[0], f[1]), f[2].to_string());
+            } else if let Some((k, val)) = e.split_once('=') {
+                m.insert(k.to_string(), val.to_string());
+            } else {
+                return None;
+            }
+        }
+        Some(m)
+    };
+    match (entries(&p), entries(&a)) {
+        (Some(mp), Some(ma)) if !mp.is_empty() || !ma.is_empty() => mp.iter().all(|(k, v)| ma.get(k).is_none_or(|x| x == v)),
+        _ => false,
+    }
+}
+
 fn restore_verified(action: &Action, previous: Option<&Prev>) -> Result<(), String> {
     revert_action(action, previous)?;
     if let Some(prev) = previous {
@@ -552,6 +583,7 @@ fn restore_verified(action: &Action, previous: Option<&Prev>) -> Result<(), Stri
             let actual = snapshot(action)?;
             let equal = match (prev, &actual) {
                 (Prev::Reg { existed: a, vtype: at, hex: ah, .. }, Prev::Reg { existed: b, vtype: bt, hex: bh, .. }) => a == b && (!a || (at == bt && ah == bh)),
+                (Prev::Ps { value: a }, Prev::Ps { value: b }) => ps_equivalent(a, b),
                 _ => prev == &actual,
             };
             if !equal { return Err("Original value verification failed".into()); }
@@ -729,6 +761,10 @@ pub fn revert(id: &str) -> ApplyResult {
 
 fn revert_tweak(t: &Tweak) -> ApplyResult {
     let id = t.id.as_str();
+    // Con el Modo Partida activo está puesto su plan temporal: restaurar ahora mezclaría los dos planes.
+    if uses_active_plan(t) && crate::game::is_active() {
+        return failed(id, tr!("Desactiva el Modo Partida antes de restaurar ajustes de energía", "Turn off Match Mode before restoring power settings").into());
+    }
     let _g = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut backup = match load_backup_checked() { Ok(b) => b, Err(e) => return failed(id, e) };
     let entry = backup.get(id).cloned();
@@ -958,6 +994,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
         assert!(read_backup(file.parent().unwrap()).is_err());
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn restore_verification_understands_context_dependent_reads() {
+        let g1 = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        let g2 = "3f6c1a2e-7b1d-4c55-9a51-0e7a11a0f001";
+        assert!(ps_equivalent(&format!("{g1}|5"), &format!("{g1}|5")));
+        assert!(!ps_equivalent(&format!("{g1}|5"), &format!("{g1}|100")));
+        assert!(ps_equivalent(&format!("{g1}|5"), &format!("{g2}|100")));
+        assert!(ps_equivalent("{A}=1.1.1.1,8.8.8.8;{B}=", "{A}=1.1.1.1 8.8.8.8;{B}=;{C}=9.9.9.9"));
+        assert!(!ps_equivalent("{A}=1.1.1.1", "{A}=8.8.8.8"));
+        assert!(ps_equivalent("Wi-Fi|*EEE|1;Ethernet|*EEE|1", "Wi-Fi|*EEE|1"));
+        assert!(!ps_equivalent("Ethernet|*EEE|1", "Ethernet|*EEE|0"));
+        assert!(ps_equivalent("Enabled", "EnablePending"));
+        assert!(!ps_equivalent("Enabled", "Disabled"));
+        assert!(!ps_equivalent("1", "0"));
+        assert!(!ps_equivalent("original", "changed"));
     }
 
     #[test]

@@ -121,6 +121,7 @@ pub fn cpu_usage() -> f64 {
 #[link(name = "advapi32")]
 extern "system" {
     fn OpenProcessToken(process: HANDLE, access: u32, token: *mut HANDLE) -> BOOL;
+    fn GetTokenInformation(token: HANDLE, class: i32, info: *mut c_void, len: u32, ret_len: *mut u32) -> BOOL;
     fn LookupPrivilegeValueW(system: *const u16, name: *const u16, luid: *mut LUID) -> BOOL;
     fn AdjustTokenPrivileges(
         token: HANDLE,
@@ -372,7 +373,24 @@ pub fn empty_recycle_bin() {
 }
 
 /// `true` si el proceso corre como administrador (puede escribir en HKLM\SOFTWARE).
+/// ¿Corre Optimaizer elevado? Se pregunta al token del proceso (TokenElevation), que es lo que Windows usa.
+/// Antes se probaba a abrir HKLM\SOFTWARE para escribir, y en algunos equipos eso fallaba con la app elevada:
+/// la interfaz decía «Sin admin» aunque sí lo era. Solo si el token no se puede leer se usa esa prueba.
 pub fn is_admin() -> bool {
+    const TOKEN_QUERY: u32 = 0x8;
+    const TOKEN_ELEVATION: i32 = 20;
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) != 0 {
+            let mut elevated: u32 = 0;
+            let mut len: u32 = 0;
+            let ok = GetTokenInformation(token, TOKEN_ELEVATION, &mut elevated as *mut u32 as *mut c_void, 4, &mut len) != 0;
+            CloseHandle(token);
+            if ok {
+                return elevated != 0;
+            }
+        }
+    }
     use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_WRITE};
     winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags("SOFTWARE", KEY_WRITE).is_ok()
 }
@@ -732,5 +750,174 @@ extern "system" {
 pub fn allow_any_foreground() {
     unsafe {
         AllowSetForegroundWindow(u32::MAX);
+    }
+}
+
+// ───────────── Fin de sesión: cerrar sesión, apagar o reiniciar con Optimaizer abierto ─────────────
+
+#[repr(C)]
+struct WndClassW {
+    style: u32,
+    wnd_proc: extern "system" fn(isize, u32, usize, isize) -> isize,
+    cls_extra: i32,
+    wnd_extra: i32,
+    instance: isize,
+    icon: isize,
+    cursor: isize,
+    background: isize,
+    menu_name: *const u16,
+    class_name: *const u16,
+}
+
+#[repr(C)]
+struct Msg {
+    hwnd: isize,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    time: u32,
+    pt_x: i32,
+    pt_y: i32,
+    private: u32,
+}
+
+// Misma función que declara presentmon.rs con su propia copia de MSG (idéntica en memoria).
+#[allow(clashing_extern_declarations)]
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterClassW(wc: *const WndClassW) -> u16;
+    #[allow(clippy::too_many_arguments)]
+    fn CreateWindowExW(ex: u32, class: *const u16, name: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: isize, menu: isize, instance: isize, param: *mut c_void) -> isize;
+    fn GetMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> BOOL;
+    fn TranslateMessage(msg: *const Msg) -> BOOL;
+    fn DispatchMessageW(msg: *const Msg) -> isize;
+    fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> isize;
+}
+
+static ON_SESSION_END: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+extern "system" fn session_proc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize {
+    const WM_QUERYENDSESSION: u32 = 0x0011;
+    const WM_ENDSESSION: u32 = 0x0016;
+    match msg {
+        WM_QUERYENDSESSION => 1,
+        WM_ENDSESSION => {
+            if wparam != 0 {
+                if let Some(f) = ON_SESSION_END.get() {
+                    f();
+                }
+            }
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Llama a `f` cuando Windows cierra la sesión (apagar, reiniciar, cerrar sesión). Usa una ventana oculta propia:
+/// solo las ventanas de nivel superior reciben ese aviso.
+pub fn on_session_end(f: impl Fn() + Send + Sync + 'static) {
+    if ON_SESSION_END.set(Box::new(f)).is_err() {
+        return;
+    }
+    std::thread::spawn(|| unsafe {
+        let class: Vec<u16> = "OptimaizerSessionEnd\0".encode_utf16().collect();
+        let instance = GetModuleHandleW(std::ptr::null());
+        let wc = WndClassW {
+            style: 0,
+            wnd_proc: session_proc,
+            cls_extra: 0,
+            wnd_extra: 0,
+            instance,
+            icon: 0,
+            cursor: 0,
+            background: 0,
+            menu_name: std::ptr::null(),
+            class_name: class.as_ptr(),
+        };
+        if RegisterClassW(&wc) == 0 {
+            return;
+        }
+        let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, 0, 0, instance, null_mut());
+        if hwnd == 0 {
+            return;
+        }
+        let mut msg: Msg = std::mem::zeroed();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    });
+}
+
+// ───────────── Procesos hijos que no sobreviven a Optimaizer ─────────────
+
+#[repr(C)]
+#[derive(Default)]
+struct JobBasicLimits {
+    per_process_user_time: i64,
+    per_job_user_time: i64,
+    limit_flags: u32,
+    min_ws: usize,
+    max_ws: usize,
+    active_process_limit: u32,
+    affinity: usize,
+    priority_class: u32,
+    scheduling_class: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct JobExtendedLimits {
+    basic: JobBasicLimits,
+    io: [u64; 6],
+    process_memory_limit: usize,
+    job_memory_limit: usize,
+    peak_process_memory: usize,
+    peak_job_memory: usize,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> HANDLE;
+    fn SetInformationJobObject(job: HANDLE, class: i32, info: *mut c_void, len: u32) -> BOOL;
+    fn AssignProcessToJobObject(job: HANDLE, process: HANDLE) -> BOOL;
+}
+
+/// Mete el proceso en un «trabajo» de Windows que se cierra con Optimaizer: si la app termina de golpe,
+/// Windows cierra también el hijo (p. ej. PresentMon, que corre como administrador).
+pub fn kill_with_app(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(null_mut(), std::ptr::null());
+        if job.is_null() {
+            return 0;
+        }
+        const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+        const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+        let mut info = JobExtendedLimits::default();
+        info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if SetInformationJobObject(
+            job,
+            JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+            &mut info as *mut JobExtendedLimits as *mut c_void,
+            std::mem::size_of::<JobExtendedLimits>() as u32,
+        ) == 0
+        {
+            CloseHandle(job);
+            return 0;
+        }
+        // El handle se queda abierto toda la vida de la app a propósito: al cerrarse el proceso, se cierra el trabajo.
+        job as usize
+    });
+    if job != 0 {
+        unsafe {
+            AssignProcessToJobObject(job as HANDLE, child.as_raw_handle() as HANDLE);
+        }
     }
 }

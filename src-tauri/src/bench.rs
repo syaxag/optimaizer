@@ -81,25 +81,27 @@ fn file() -> PathBuf {
     tweaks::data_dir().join("bench.json")
 }
 
-pub fn load() -> Store {
-    let text = std::fs::read_to_string(file());
-    let exists = file().exists();
-    let mut s: Store = text.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    // Si el archivo existe pero no se pudo leer (antivirus, otra lectura a la vez) no se pisa con uno vacío.
-    if s.install_id.is_empty() && !exists {
+/// Lee las mediciones para cambiarlas. Si el archivo existe pero no se puede leer (ni su copia), da error en vez
+/// de devolver uno vacío: así nadie guarda encima y se pierden el antes, el después y el identificador.
+fn load_for_update() -> Result<Store, String> {
+    let mut s: Store = crate::store::read_json(&file())
+        .map_err(|e| trf!("No se pudieron leer las mediciones: {e}", "Couldn't read the measurements: {e}"))?
+        .unwrap_or_default();
+    if s.install_id.is_empty() {
         s.install_id = random_id();
-        let _ = save(&s);
+        save(&s)?;
     }
-    s
+    Ok(s)
+}
+
+/// Para mostrar: si no se puede leer, se ve vacío (pero no se guarda nada encima).
+pub fn load() -> Store {
+    load_for_update().unwrap_or_default()
 }
 
 fn save(s: &Store) -> Result<(), String> {
-    let t = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    // Se escribe aparte y se cambia de nombre: quien lo lea a la vez nunca ve un archivo a medias.
-    let tmp = file().with_extension("tmp");
-    std::fs::write(&tmp, t)
-        .and_then(|_| std::fs::rename(&tmp, file()))
-        .map_err(|e| trf!("No se pudo guardar el resultado: {e}", "Couldn't save the result: {e}"))
+    // Temporal + volcado + renombrado, y la versión anterior en bench.json.bak.
+    crate::store::write_json(&file(), s).map_err(|e| trf!("No se pudo guardar el resultado: {e}", "Couldn't save the result: {e}"))
 }
 
 fn now() -> u64 {
@@ -314,7 +316,7 @@ pub fn status() -> Value {
 
 /// Permiso con el texto actual: cubre a la vez las mediciones y lo ampliado.
 pub fn set_consent(allow: bool) -> Result<(), String> {
-    let mut s = load();
+    let mut s = load_for_update()?;
     s.consent = Some(allow);
     s.extended = Some(allow);
     save(&s)
@@ -322,7 +324,7 @@ pub fn set_consent(allow: bool) -> Result<(), String> {
 
 /// Respuesta de quien ya compartía con el texto viejo a la pregunta por el permiso ampliado.
 pub fn set_extended(allow: bool) -> Result<(), String> {
-    let mut s = load();
+    let mut s = load_for_update()?;
     s.extended = Some(allow);
     save(&s)
 }
@@ -437,7 +439,7 @@ pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>, Option<u32
     let _g = BUSY.try_lock().map_err(|_| tr!("Ya se está midiendo.", "A measurement is already running.").to_string())?;
     let _lock = RunLock::take()?;
     let r = measure(version, fps);
-    let mut s = load();
+    let mut s = load_for_update()?;
     match kind {
         "before" => {
             s.before = Some(r);
@@ -463,7 +465,7 @@ pub fn run(kind: &str, version: &str, fps: (Option<f64>, Option<f64>, Option<u32
 /// Tras aplicar cualquier ajuste: el "después" se mide en el siguiente arranque de Windows
 /// (así cuentan también los cambios que solo surten efecto al reiniciar). `profile` vacío = ajuste suelto.
 pub fn mark_applied(profile: &str) -> Result<(), String> {
-    let mut s = load();
+    let mut s = load_for_update()?;
     if s.before.is_none() {
         return Ok(());
     }
@@ -479,9 +481,10 @@ pub fn mark_applied(profile: &str) -> Result<(), String> {
         // En segundo plano: registrar la tarea tarda un segundo y no debe frenar el ajuste.
         std::thread::spawn(|| {
             if schedule_after().is_err() {
-                let mut s = load();
-                s.task = false;
-                let _ = save(&s);
+                if let Ok(mut s) = load_for_update() {
+                    s.task = false;
+                    let _ = save(&s);
+                }
             }
         });
     }
@@ -499,19 +502,20 @@ pub fn schedule_after() -> Result<(), String> {
         "$u = [Security.Principal.WindowsIdentity]::GetCurrent().Name; if (-not $u) {{ $u = \"$env:USERDOMAIN\\$env:USERNAME\" }}\n\
          $a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--medir-despues'\n\
          $t = New-ScheduledTaskTrigger -AtLogOn -User $u; $t.Delay = 'PT1M'\n\
-         $p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest\n\
+         $p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel {level}\n\
          $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)\n\
-         Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null\n'ok'"
+         Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null\n'ok'",
+        level = crate::updates::logon_task_run_level()
     );
     ps::run(&script).map_err(|e| trf!("No se pudo programar la medición tras reiniciar: {e}", "Couldn't schedule the measurement after restart: {e}"))?;
-    let mut s = load();
+    let mut s = load_for_update()?;
     s.task = true;
     save(&s)
 }
 
 pub fn unschedule_after() {
     let _ = ps::exec("schtasks.exe", &["/delete", "/tn", TASK, "/f"]);
-    let mut s = load();
+    let Ok(mut s) = load_for_update() else { return };
     if s.task {
         s.task = false;
         let _ = save(&s);
@@ -521,7 +525,7 @@ pub fn unschedule_after() {
 /// Descarta la medición automática pendiente tras reiniciar y borra la tarea programada.
 pub fn dismiss_after() {
     let _ = ps::exec("schtasks.exe", &["/delete", "/tn", TASK, "/f"]);
-    let mut s = load();
+    let Ok(mut s) = load_for_update() else { return };
     s.pending_after = false;
     s.pending_since = None;
     s.task = false;

@@ -76,7 +76,8 @@ function renderSavedGameProfiles(host, game) {
       const actions = [
         { name: T("GPU dedicada"), run: () => invoke("set_gpu_preference", { path: game.path, high: !!profile.gpu }) },
         { name: T("Prioridad alta permanente"), run: () => invoke("set_persistent_priority", { exe: game.exe, enabled: !!profile.priority }) },
-        ...tweaks.map((t) => ({ name: t.name, run: () => invoke("apply_tweak", { id: t.id, confirmed: true, operation }) })),
+        // Sin «confirmed»: si un valor cambió fuera de Optimaizer, se pregunta antes de sobrescribirlo.
+        ...tweaks.map((t) => ({ name: t.name, run: () => invoke("apply_tweak", { id: t.id, operation }) })),
       ];
       let failures = 0, reboot = false, explorer = false;
       for (const action of actions) {

@@ -33,6 +33,34 @@ const NON_GAME_PROCS: &[&str] = &[
     "spotify", "systemsettings",
 ];
 
+/// Ejecutables que comparten muchos programas: una prioridad fija por nombre los afectaría a todos.
+const GENERIC_EXES: &[&str] = &["java", "javaw", "python", "pythonw", "node", "electron", "game", "launcher", "start", "app", "main", "run"];
+
+/// Carpetas típicas de bibliotecas de juegos (en minúsculas).
+const GAME_LIBRARY_DIRS: &[&str] = &[
+    "\\steamapps\\common\\", "\\epic games\\", "\\xboxgames\\", "\\riot games\\", "\\gog games\\",
+    "\\gog galaxy\\games\\", "\\ea games\\", "\\ubisoft game launcher\\games\\",
+    "\\blizzard\\", "\\rockstar games\\", "\\games\\",
+];
+
+/// ¿Es un juego para el Modo Partida automático? Una preferencia de GPU que puso Optimaizer, o una que apunta a
+/// una biblioteca de juegos. Así no se activa con Chrome u OBS si les pusiste la gráfica dedicada en Windows.
+pub fn gpu_pref_is_game(path: &str, owned: &[String]) -> bool {
+    let low = path.to_ascii_lowercase();
+    let stem = low.rsplit(['\\', '/']).next().unwrap_or(&low).trim_end_matches(".exe").to_string();
+    if NON_GAME_PROCS.contains(&stem.as_str()) || GENERIC_EXES.contains(&stem.as_str()) {
+        return false;
+    }
+    owned.iter().any(|o| o == &format!("gpu|{low}")) || GAME_LIBRARY_DIRS.iter().any(|d| low.contains(d))
+}
+
+/// ¿Puede la prioridad fija de este .exe contar como juego para el modo automático?
+pub fn priority_is_game(exe: &str) -> bool {
+    let low = exe.to_ascii_lowercase();
+    let stem = low.trim_end_matches(".exe");
+    !NON_GAME_PROCS.contains(&stem) && !GENERIC_EXES.contains(&stem)
+}
+
 pub fn list_processes() -> Value {
     let script = r#"Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } |
       Sort-Object WorkingSet64 -Descending |
@@ -74,17 +102,18 @@ fn game_value(root: &RegKey, path: &str, name: &str) -> Result<Option<(u32, Vec<
     }
 }
 
-fn set_game_value(root: &RegKey, path: &str, name: &str, value: (u32, Vec<u8>), enabled: bool, tag: &str) -> Result<(), String> {
+/// Clave con la que versiones anteriores guardaban la prioridad de TODOS los juegos (un solo hueco compartido).
+const LEGACY_PRIORITY_ID: &str = "priority|cpupriorityclass";
+
+/// `owner` identifica a qué juego pertenece el valor: la ruta del .exe (GPU) o su nombre (prioridad, IFEO).
+fn set_game_value(root: &RegKey, path: &str, name: &str, value: (u32, Vec<u8>), enabled: bool, tag: &str, owner: &str) -> Result<(), String> {
     let _guard = PREF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = crate::tweaks::data_dir().join("game-originals.json");
-    let mut originals: std::collections::BTreeMap<String, GameOriginal> = match std::fs::read(&file) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
-        Err(e) => return Err(e.to_string()),
-    };
-    let id = format!("{tag}|{}", name.to_ascii_lowercase());
+    let mut originals: std::collections::BTreeMap<String, GameOriginal> = crate::store::read_json(&file)?.unwrap_or_default();
+    let id = format!("{tag}|{}", owner.to_ascii_lowercase());
     let current = game_value(root, path, name)?;
     if enabled {
+        let mut inserted = false;
         if let Some(original) = originals.get(&id) {
             if current.as_ref() != Some(&original.applied) {
                 return Err(tr!("La preferencia ha cambiado fuera de Optimaizer. Revisa el valor antes de continuar.", "The preference changed outside Optimaizer. Review it before continuing.").into());
@@ -92,11 +121,33 @@ fn set_game_value(root: &RegKey, path: &str, name: &str, value: (u32, Vec<u8>), 
         } else {
             originals.insert(id.clone(), GameOriginal { previous: current, applied: value.clone() });
             save_game_originals(&file, &originals)?;
+            inserted = true;
         }
-        let (key, _) = root.create_subkey(path).map_err(|e| e.to_string())?;
-        key.set_raw_value(name, &raw_game_value(value)?).map_err(|e| e.to_string())?;
+        let written = root
+            .create_subkey(path)
+            .map_err(|e| e.to_string())
+            .and_then(|(key, _)| key.set_raw_value(name, &raw_game_value(value)?).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            // Windows no dejó escribir (sin permisos, antivirus): el original apuntado no debe bloquear el siguiente intento.
+            if inserted {
+                originals.remove(&id);
+                let _ = save_game_originals(&file, &originals);
+            }
+            return Err(e);
+        }
     } else {
-        let original = originals.get(&id).ok_or_else(|| tr!("Configuracion previa sin original guardado. Se conserva.", "Existing configuration has no saved original. It was preserved.").to_string())?;
+        // Versiones anteriores guardaban la prioridad en un hueco compartido. Solo se usa ese original si no hay duda
+        // de a qué juego pertenece: es el único con prioridad fija y tiene justo el valor que puso Optimaizer.
+        let id = if !originals.contains_key(&id)
+            && tag == "priority"
+            && originals.get(LEGACY_PRIORITY_ID).is_some_and(|o| current.as_ref() == Some(&o.applied))
+            && list_persistent().len() == 1
+        {
+            LEGACY_PRIORITY_ID.to_string()
+        } else {
+            id
+        };
+        let original = originals.get(&id).ok_or_else(|| tr!("Configuración previa sin original guardado. Se conserva.", "Existing configuration has no saved original. It was preserved.").to_string())?;
         if current.as_ref() != Some(&original.applied) && current != original.previous {
             return Err(tr!("La preferencia ha cambiado fuera de Optimaizer. Se conserva.", "The preference changed outside Optimaizer. It was preserved.").into());
         }
@@ -118,14 +169,8 @@ fn set_game_value(root: &RegKey, path: &str, name: &str, value: (u32, Vec<u8>), 
 pub fn owned_preferences() -> Result<Vec<String>, String> {
     let _guard = PREF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = crate::tweaks::data_dir().join("game-originals.json");
-    match std::fs::read(file) {
-        Ok(bytes) => {
-            let originals: std::collections::BTreeMap<String, GameOriginal> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-            Ok(originals.into_keys().collect())
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-        Err(e) => Err(e.to_string()),
-    }
+    let originals: std::collections::BTreeMap<String, GameOriginal> = crate::store::read_json(&file)?.unwrap_or_default();
+    Ok(originals.into_keys().collect())
 }
 
 fn raw_game_value(value: (u32, Vec<u8>)) -> Result<winreg::RegValue, String> {
@@ -137,9 +182,7 @@ fn raw_game_value(value: (u32, Vec<u8>)) -> Result<winreg::RegValue, String> {
 }
 
 fn save_game_originals(file: &std::path::Path, originals: &std::collections::BTreeMap<String, GameOriginal>) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(originals).map_err(|e| e.to_string())?;
-    let tmp = file.with_extension("tmp");
-    std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, file)).map_err(|e| e.to_string())
+    crate::store::write_json(file, originals)
 }
 
 /// Prioridad persistente: Windows aplicará "Por encima de lo normal" (6) cada vez que se abra ese .exe (IFEO\PerfOptions).
@@ -151,12 +194,13 @@ pub fn set_persistent_priority(exe: &str, enabled: bool) -> Result<(), String> {
     if stem.is_empty() || exe.contains("..") {
         return Err(tr!("Nombre de ejecutable inválido", "Invalid executable name").into());
     }
-    if enabled && NON_GAME_PROCS.contains(&stem) {
+    // Nombres genéricos: la prioridad fija se aplicaría a cualquier programa que se llame igual (Java, Python…).
+    if enabled && (NON_GAME_PROCS.contains(&stem) || GENERIC_EXES.contains(&stem)) {
         return Err(tr!("Ese programa no es un juego: no conviene subirle la prioridad fija", "That app isn't a game: setting a permanent high priority isn't recommended").into());
     }
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let path = format!("{IFEO}\\{exe}\\PerfOptions");
-    set_game_value(&hklm, &path, "CpuPriorityClass", (REG_DWORD as u32, 6u32.to_le_bytes().to_vec()), enabled, "priority")
+    set_game_value(&hklm, &path, "CpuPriorityClass", (REG_DWORD as u32, 6u32.to_le_bytes().to_vec()), enabled, "priority", &exe)
 
 }
 
@@ -249,7 +293,7 @@ pub fn start(pid: Option<u32>) -> Value {
             steps.push(tr!("Ya estabas en un plan de alto rendimiento", "You were already on a high performance power plan").into());
         } else {
             // Primero en disco: si el PC se apaga o la app se cierra en plena partida, se restaura al volver a abrirla.
-            if let Err(e) = std::fs::write(plan_file(), format!("{prev}\n{target}")) {
+            if let Err(e) = crate::store::write_bytes(&plan_file(), format!("{prev}\n{target}").as_bytes()) {
                 steps.push(format!("Recovery file: {e}"));
                 ACTIVE.store(false, Ordering::SeqCst);
                 return serde_json::json!({ "active": false, "steps": steps });
@@ -282,7 +326,8 @@ pub fn start(pid: Option<u32>) -> Value {
     } else {
         steps.push(tr!("Sin juego elegido: no se cambió ninguna prioridad", "No game chosen: no priority was changed").into());
     }
-    serde_json::json!({ "active": true, "steps": steps })
+    // `started`: esta llamada activó el Modo Partida (no lo estaba ya ni se rechazó).
+    serde_json::json!({ "active": true, "started": true, "steps": steps })
 }
 
 fn plan_file() -> std::path::PathBuf {
@@ -304,7 +349,12 @@ pub fn restore_leftover_plan() {
         let mut lines = text.lines().map(str::trim);
         let prev = lines.next().unwrap_or("");
         let temp = lines.next().unwrap_or("");
-        if !is_guid(prev) { return; }
+        // Archivo dañado (apagón a mitad de escritura) o plan original borrado desde entonces: no hay a qué volver.
+        // Se descarta para que el Modo Partida no quede bloqueado para siempre.
+        if !is_guid(prev) || (active_plan().is_some() && !plan_exists(&prev.to_ascii_lowercase())) {
+            let _ = std::fs::remove_file(plan_file());
+            return;
+        }
         let still_temp = match active_plan() {
             Some(now) if is_guid(temp) => now.eq_ignore_ascii_case(temp),
             // Archivo de una versión anterior (sin el plan temporal apuntado): solo si sigue en uno de los nuestros.
@@ -375,7 +425,7 @@ pub fn set_gpu_preference(exe_path: &str, high: bool) -> Result<(), String> {
     let mut parts: Vec<&str> = text.trim_end_matches('\0').split(';').filter(|p| !p.is_empty() && !p.starts_with("GpuPreference=")).collect();
     parts.insert(0, "GpuPreference=2");
     let bytes = format!("{};", parts.join(";")).encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
-    set_game_value(&root, path, exe_path, (REG_SZ as u32, bytes), high, "gpu")
+    set_game_value(&root, path, exe_path, (REG_SZ as u32, bytes), high, "gpu", exe_path)
 
 }
 
@@ -409,26 +459,29 @@ pub struct InstalledGame {
     pub gpu: bool,
 }
 
+/// Partes de nombre que solo llevan las herramientas (se buscan en cualquier posición).
 const HELPER_EXES: &[&str] = &[
-    "unins", "crash", "unitycrashhandler", "easyanticheat", "beservice", "beclient", "dxsetup",
-    "vcredist", "vc_redist", "dotnet", "ue4prereq", "ueprereq", "cefprocess", "steamerror",
-    "epicwebhelper", "riotclient", "gamelaunchhelper", "crs-handler", "bugreport", "updater",
-    "anticheat",
-    "eaanticheat",
-    "installer",
-    "setup",
-    "unittest",
-    "crystaldiskinfo",
-    "resourcecompiler",
-    "diagnostics",
-    "steamredownloadfixer",
-    "apputil",
-    "webview2",
+    "unitycrashhandler", "crashhandler", "crashreport", "crashpad", "crashsender", "crashuploader",
+    "easyanticheat", "beservice", "beclient", "dxsetup", "vcredist", "vc_redist", "dotnetfx", "ue4prereq",
+    "ueprereq", "cefprocess", "steamerror", "epicwebhelper", "riotclient", "gamelaunchhelper", "crs-handler",
+    "bugreport", "anticheat", "unittest", "crystaldiskinfo", "resourcecompiler", "steamredownloadfixer",
+    "apputil", "webview2",
 ];
+/// Palabras que también aparecen en nombres de juegos (Crash Bandicoot, Crashlands): solo cuentan como palabra
+/// suelta, al principio seguida de algo que no es letra (unins000, setup_x64) o al final (gamesetup, gameupdater).
+const HELPER_WORDS: &[&str] = &["unins", "crash", "setup", "updater", "installer", "diagnostics", "dotnet"];
 
 fn is_helper_exe(file_lower: &str) -> bool {
-    HELPER_EXES.iter().any(|h| file_lower.contains(h))
-        || NON_GAME_PROCS.iter().any(|p| file_lower == format!("{p}.exe"))
+    let stem = file_lower.strip_suffix(".exe").unwrap_or(file_lower);
+    let word = |w: &str| {
+        stem == w
+            || stem.ends_with(w)
+            || stem.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+            || stem.split(|c: char| !c.is_ascii_alphanumeric()).any(|t| t == w)
+    };
+    HELPER_EXES.iter().any(|h| stem.contains(h))
+        || HELPER_WORDS.iter().any(|w| word(w))
+        || NON_GAME_PROCS.contains(&stem)
 }
 
 fn collect_exes(dir: &std::path::Path, depth: u8, out: &mut Vec<(std::path::PathBuf, u64)>) {
@@ -742,18 +795,29 @@ mod preference_tests {
         key.set_value("Previous", &42u32).unwrap();
         key.set_value("Unrelated", &"keep").unwrap();
         let desired = (REG_DWORD as u32, 6u32.to_le_bytes().to_vec());
-        set_game_value(&root, path, "Previous", desired.clone(), true, "test").unwrap();
-        set_game_value(&root, path, "Previous", desired.clone(), false, "test").unwrap();
+        set_game_value(&root, path, "Previous", desired.clone(), true, "test", "Previous").unwrap();
+        set_game_value(&root, path, "Previous", desired.clone(), false, "test", "Previous").unwrap();
         assert_eq!(key.get_value::<u32,_>("Previous").unwrap(), 42);
         assert_eq!(key.get_value::<String,_>("Unrelated").unwrap(), "keep");
-        assert!(set_game_value(&root, path, "Unrelated", desired.clone(), false, "test").is_err());
-        set_game_value(&root, path, "Absent", desired.clone(), true, "test").unwrap();
+        assert!(set_game_value(&root, path, "Unrelated", desired.clone(), false, "test", "Unrelated").is_err());
+        set_game_value(&root, path, "Absent", desired.clone(), true, "test", "Absent").unwrap();
         key.set_value("Absent", &77u32).unwrap();
-        assert!(set_game_value(&root, path, "Absent", desired.clone(), false, "test").is_err());
+        assert!(set_game_value(&root, path, "Absent", desired.clone(), false, "test", "Absent").is_err());
         assert_eq!(key.get_value::<u32,_>("Absent").unwrap(), 77);
         key.set_value("Absent", &6u32).unwrap();
-        set_game_value(&root, path, "Absent", desired, false, "test").unwrap();
+        set_game_value(&root, path, "Absent", desired.clone(), false, "test", "Absent").unwrap();
         assert!(key.get_raw_value("Absent").is_err());
+
+        // Dos juegos con el mismo nombre de valor (como CpuPriorityClass en IFEO): cada uno guarda su original.
+        let a = format!(r"{path}\a.exe");
+        let b = format!(r"{path}\b.exe");
+        root.create_subkey(&b).unwrap().0.set_value("Prio", &3u32).unwrap();
+        set_game_value(&root, &a, "Prio", desired.clone(), true, "test", "a.exe").unwrap();
+        set_game_value(&root, &b, "Prio", desired.clone(), true, "test", "b.exe").unwrap();
+        set_game_value(&root, &a, "Prio", desired.clone(), false, "test", "a.exe").unwrap();
+        set_game_value(&root, &b, "Prio", desired, false, "test", "b.exe").unwrap();
+        assert!(root.open_subkey(&a).unwrap().get_raw_value("Prio").is_err());
+        assert_eq!(root.open_subkey(&b).unwrap().get_value::<u32,_>("Prio").unwrap(), 3);
         root.delete_subkey_all(path).unwrap();
     }
 }
@@ -809,6 +873,17 @@ mod installed_game_detection_tests {
         fake_exe(&epic, "Binaries/Win64/Engine-Win64-Shipping.exe", 10 * 1024 * 1024);
         fake_exe(&epic, "Game.exe", 2 * 1024 * 1024);
         assert_eq!(best_game_exe(&epic, Some("Game.exe")).unwrap().file_name().unwrap(), "Game.exe");
+    }
+
+    #[test]
+    fn game_names_with_tool_words_are_kept() {
+        for game in ["crashbandicootnsanetrilogy.exe", "crashlands.exe", "crashteamrumble.exe"] {
+            assert!(!is_helper_exe(game), "{game}");
+        }
+        for tool in ["unins000.exe", "crashreportclient.exe", "unitycrashhandler64.exe", "setup.exe", "setup_x64.exe",
+            "geminisetup.exe", "gameupdater.exe", "epicinstaller.exe", "dotnet.exe", "crash.exe", "ue4-crash-reporter.exe"] {
+            assert!(is_helper_exe(tool), "{tool}");
+        }
     }
 }
 

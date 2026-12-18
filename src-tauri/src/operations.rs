@@ -22,24 +22,17 @@ struct OperationStep {
 
 fn file() -> PathBuf { data_dir().join("profile-operations.json") }
 fn read() -> Result<Vec<ProfileOperation>, String> {
-    match std::fs::read(file()) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-        Err(e) => Err(e.to_string()),
-    }
+    crate::store::read_json(&file()).map(Option::unwrap_or_default)
 }
 fn save(operations: &[ProfileOperation]) -> Result<(), String> {
-    let path = file();
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(operations).map_err(|e| e.to_string())?)
-        .and_then(|_| std::fs::rename(temp, path)).map_err(|e| e.to_string())
+    crate::store::write_json(&file(), operations)
 }
 
 pub fn begin(name: String) -> Result<String, String> {
     let _guard = BACKUP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut operations = read()?;
-    // Retain all recoverable operations, even beyond the display history limit.
-    operations.retain(|op| op.steps.is_empty() || op.steps.iter().any(|step| !step.restored));
+    // Se conservan las operaciones que aún se pueden deshacer; las vacías (perfil cancelado o sin ajustes) se descartan.
+    operations.retain(|op| op.steps.iter().any(|step| !step.restored));
     let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?.as_nanos().to_string();
     operations.push(ProfileOperation { id: id.clone(), name: name.chars().take(120).collect(), at: now(), steps: vec![] });
@@ -68,8 +61,21 @@ pub fn apply(operation: &str, id: &str, confirmed: bool) -> ApplyResult {
         op.steps.push(OperationStep { id: id.into(), definition: serde_json::to_value(&t.actions).map_err(|e| e.to_string())?, before, backup, after: None, restored: false });
         save(&operations)?; // Persist before changing Windows.
         let result = apply_tweak_locked(&t, confirmed);
-        let after = t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>()?;
-        operations.iter_mut().find(|op| op.id == operation).unwrap().steps.last_mut().unwrap().after = Some(after);
+        let op = operations.iter_mut().find(|op| op.id == operation).ok_or("Unknown operation")?;
+        if result.message == "EXTERNAL_CHANGE" {
+            // No se cambió nada: el paso sale de la operación para que «Aplicar igualmente» pueda volver a intentarlo.
+            op.steps.pop();
+            save(&operations)?;
+            return Ok(result);
+        }
+        // Una lectura que falla justo ahora no convierte en error un cambio que sí se aplicó: el paso queda
+        // para revisión individual en Respaldo (sin «después» verificado no se deshace a ciegas).
+        let snap = || t.actions.iter().map(snapshot).collect::<Result<Vec<_>, _>>();
+        if let Ok(after) = snap().or_else(|_| snap()) {
+            if let Some(step) = op.steps.last_mut() {
+                step.after = Some(after);
+            }
+        }
         save(&operations)?;
         Ok(result)
     };

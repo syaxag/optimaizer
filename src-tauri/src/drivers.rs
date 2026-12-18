@@ -44,10 +44,10 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         .spawn()
         .map_err(|e| trf!("No se pudo iniciar PowerShell: {e}", "Couldn't start PowerShell: {e}"))?;
     // Se leen las salidas mientras corre: si se llenara el búfer, PowerShell se quedaría bloqueado hasta el límite de tiempo.
-    let mut so = child.stdout.take().ok_or(tr!("Sin salida de PowerShell", "No output from PowerShell"))?;
-    let mut se = child.stderr.take().ok_or(tr!("Sin salida de PowerShell", "No output from PowerShell"))?;
-    let t_out = std::thread::spawn(move || { let mut b = vec![]; let _ = std::io::Read::read_to_end(&mut so, &mut b); b });
-    let t_err = std::thread::spawn(move || { let mut b = vec![]; let _ = std::io::Read::read_to_end(&mut se, &mut b); b });
+    let so = child.stdout.take().ok_or(tr!("Sin salida de PowerShell", "No output from PowerShell"))?;
+    let se = child.stderr.take().ok_or(tr!("Sin salida de PowerShell", "No output from PowerShell"))?;
+    let t_out = crate::tools::read_pipe(so);
+    let t_err = crate::tools::read_pipe(se);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(mins * 60);
     let status = loop {
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
@@ -56,8 +56,6 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = t_out.join();
-            let _ = t_err.join();
             return Err(trf!(
                 "Windows Update no respondió en {mins} minutos. Inténtalo más tarde.",
                 "Windows Update didn't respond within {mins} minutes. Try again later."
@@ -65,9 +63,9 @@ fn ps_timed(script: &str, mins: u64) -> Result<String, String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(400));
     };
-    let text = win::decode_console(&t_out.join().unwrap_or_default());
+    let text = win::decode_console(&crate::tools::collect(&t_out));
     if !status.success() {
-        let err = win::decode_console(&t_err.join().unwrap_or_default());
+        let err = win::decode_console(&crate::tools::collect(&t_err));
         let raw = if err.trim().is_empty() { &text } else { &err };
         return Err(ps::clean_ps_error(raw));
     }
