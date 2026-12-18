@@ -1,6 +1,8 @@
 # Historial de cambios
 
-## Sin publicar · revisión 1.1.3
+## 1.1.3 · 18 de diciembre de 2026
+
+- Optimaizer reconoce bien cuándo se ejecuta como administrador; antes podía mostrar «Sin admin» con permisos.
 
 - Los archivos de datos (respaldo, historial, operaciones, configuración, mediciones) se escriben de forma atómica con copia previa; si uno se daña, se recupera la versión anterior en lugar de empezar de cero.
 - Restaurar reconoce lecturas que Windows devuelve con otro formato (estados «Pending», DNS, plan de energía, listas por adaptador) y ya no las marca como fallo.
