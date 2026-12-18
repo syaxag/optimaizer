@@ -70,23 +70,12 @@ async fn apply_tweak(id: String, confirmed: Option<bool>, operation: Option<Stri
     if r.ok {
         let _ = bench::mark_applied(""); // el "después" se medirá tras el próximo reinicio
     }
-    failure_report(&r, "apply");
     Ok(r)
 }
 
 #[tauri::command]
 async fn revert_tweak(id: String) -> Result<tweaks::ApplyResult, String> {
-    let r = bg(move || tweaks::revert(&id)).await?;
-    failure_report(&r, "revert");
-    Ok(r)
-}
-
-/// Si un ajuste falló, lo informa en segundo plano (solo con el permiso ampliado; ver bench::report_failure).
-fn failure_report(r: &tweaks::ApplyResult, op: &'static str) {
-    if !r.ok && !r.unchanged {
-        let (id, msg) = (r.id.clone(), r.message.clone());
-        std::thread::spawn(move || bench::report_failure(&id, op, &msg));
-    }
+    bg(move || tweaks::revert(&id)).await
 }
 
 #[tauri::command]
@@ -546,13 +535,8 @@ fn bench_status() -> Value {
 }
 
 #[tauri::command]
-fn bench_consent(allow: bool) -> Result<(), String> {
-    bench::set_consent(allow)
-}
-
-#[tauri::command]
-fn bench_extended(allow: bool) -> Result<(), String> {
-    bench::set_extended(allow)
+fn bench_welcomed() -> Result<(), String> {
+    bench::set_welcomed()
 }
 
 #[tauri::command]
@@ -583,11 +567,6 @@ async fn bench_reboot_and_measure() -> Result<(), String> {
     bg(bench::schedule_after).await??;
     let msg = tr!("Optimaizer: reiniciando para medir el después", "Optimaizer: restarting to take the after measurement");
     ps::exec("shutdown.exe", &["/r", "/t", "10", "/c", msg]).map(|_| ())
-}
-
-#[tauri::command]
-async fn bench_send(kind: String, sys: Value) -> Result<(), String> {
-    bg(move || bench::send(&kind, &sys)).await?
 }
 
 #[tauri::command]
@@ -687,13 +666,11 @@ fn main() {
             bios_info,
             reboot_to_firmware,
             bench_status,
-            bench_consent,
-            bench_extended,
+            bench_welcomed,
             bench_run,
             bench_mark,
             bench_dismiss_after,
             bench_reboot_and_measure,
-            bench_send,
             updates::app_version,
             updates::check_update,
             updates::install_update,

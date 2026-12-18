@@ -201,7 +201,7 @@ $("#tour-again")?.addEventListener("click", () => tourStart());
 
 /** Primera vez en este PC (nunca vio el recorrido ni respondió a la bienvenida): el recorrido sale solo y entero. */
 function tourFirstRun() {
-  return !tourSeen() && state.bench?.consent == null;
+  return !tourSeen() && !state.bench?.welcomed;
 }
 
 // ───────────────────────── términos explicados al pasar el ratón ─────────────────────────

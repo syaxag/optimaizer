@@ -137,7 +137,7 @@ Temporales del usuario y de Windows (respetando recursivamente archivos reciente
 - En portátiles y PCs de marca cargados de fábrica: **10–15 %**, destacando sobre todo la subida en los **1 % lows** (menos tirones).
 - **No incluimos** ajustes placebo o dañinos: quitar archivo de paginación, `bcdedit useplatformclock`, desactivar Nagle a ciegas, borrar Prefetch o apagar mitigaciones de seguridad de CPU. Documentado en [docs/INVESTIGACION.md](docs/INVESTIGACION.md).
 - **No toca archivos de juegos ni inyecta nada:** cero riesgo de baneo en antitrampas.
-- **Sin datos personales:** solo si activas voluntariamente *"Compartir mis resultados"*, se envían métricas anónimas de hardware y ajustes para mejorar el catálogo.
+- **No envía tus datos a ningún sitio:** las mediciones, el respaldo y la configuración se guardan solo en tu PC. Se conecta a GitHub para buscar actualizaciones, y a Microsoft solo cuando tú usas una herramienta que lo necesita (winget, librerías VC++/DirectX).
 
 ### Verificación de integridad (SHA-256 y VirusTotal)
 En cada versión de [Releases](https://github.com/syaxag/optimaizer/releases/latest) encontrarás `SHA256SUMS.txt`; si se publicó un análisis, también habrá un enlace directo a **VirusTotal**. Puedes comprobar el archivo descargado en PowerShell con:

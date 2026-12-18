@@ -911,10 +911,6 @@ select.input option { background: var(--s1); }
 .bench-run .steps li.now::before { content: "▸ "; color: var(--acc); }
 .bench-run .steps li.done { color: var(--muted); }
 .bench-run .steps li.done::before { content: "✓ "; color: var(--good); }
-.consent { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 18px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--s0); cursor: pointer; }
-.consent input { margin-top: 2px; flex-shrink: 0; }
-.consent b { display: block; color: var(--text); font-size: 13px; }
-.consent span { color: var(--muted); font-size: 12px; }
 .share-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 14px; margin: 4px 0 12px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--s0); }
 .share-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .share-row .muted { font-size: 12px; }

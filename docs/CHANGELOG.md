@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## Próxima versión (sin publicar)
+
+- Optimaizer ya no envía nada: se quitan el permiso «Compartir mis resultados», el envío de mediciones y fallos, y el servidor que los recibía. Las mediciones antes/después siguen funcionando igual, solo en tu PC.
+
 ## 1.1.3 · 18 de diciembre de 2026
 
 - Optimaizer reconoce bien cuándo se ejecuta como administrador; antes podía mostrar «Sin admin» con permisos.

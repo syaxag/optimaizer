@@ -688,7 +688,8 @@ pub fn style_titlebar(hwnd: isize) {
     set(34, 0x002C_2520); // DWMWA_BORDER_COLOR   = #20252c
 }
 
-/// Número de compilación de Windows (p. ej. 26100), o 0 si no se puede leer.
+/// Número de compilación de Windows (p. ej. 26100), o 0 si no se puede leer. Solo lo usan las pruebas.
+#[cfg(test)]
 pub fn os_build() -> u32 {
     winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
         .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")

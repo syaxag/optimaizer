@@ -3,20 +3,21 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { index } = require("../server/lib/comun");
 const read = (f) => fs.readFileSync(require("node:path").join(__dirname, "..", "ui", f), "utf8");
 const T = (s,v={}) => s.replace(/\{(\w+)\}/g,(m,k)=>v[k] ?? m);
 
-test("UI and server use identical index including noise, zeros and missing values", () => {
+// Valores fijados con el cálculo que usaba el antiguo servidor: el índice de Mediciones no debe cambiar sin querer.
+test("bench index keeps its values including noise, zeros and missing values", () => {
  const ctx=vm.createContext({T,LOCALE:"es"});
  vm.runInContext(read("bench-metrics.js"),ctx);
  const base={fps_avg:100,fps_low:60,boot_s:12,stall_p99:400,stalls_s:1.5,idle_cpu:2,processes:100,services:100,startup:5,ram_used:10,cpu_single:1800,cpu_multi:12000,mem_bw:45.2,mem_lat:68.4};
- for(const delta of [0,0.01,0.02,0.04,0.08,0.5,1,-0.5]) {
-   const after=Object.fromEntries(Object.entries(base).map(([k,v])=>[k,v*(1+delta)]));
-   assert.equal(ctx.benchIndex(base,after),index(base,after));
+ const want={0:100,0.01:100,0.02:100.45802946975837,0.04:98.91252342697628,0.08:98.45552625293003,0.5:92.00954704436408,1:86.5819649777655,"-0.5":114.36777757607916};
+ for(const [delta,expected] of Object.entries(want)) {
+   const after=Object.fromEntries(Object.entries(base).map(([k,v])=>[k,v*(1+Number(delta))]));
+   assert.ok(Math.abs(ctx.benchIndex(base,after)-expected)<1e-9, `delta ${delta}`);
  }
  assert.equal(ctx.benchIndex({},{}),null);
- assert.equal(ctx.benchIndex({startup:0},{startup:1}),index({startup:0},{startup:1}));
+ assert.equal(ctx.benchIndex({startup:0},{startup:1}),null);
 });
 
 test("library shares one scan for 0, 50 and 200 games and refreshes preferences",async()=>{
