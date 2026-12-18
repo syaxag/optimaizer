@@ -1,6 +1,6 @@
 # Historial de cambios
 
-## Próxima versión (sin publicar)
+## 1.1.4 · 18 de diciembre de 2026
 
 - Optimaizer ya no envía nada: se quitan el permiso «Compartir mis resultados», el envío de mediciones y fallos, y el servidor que los recibía. Las mediciones antes/después siguen funcionando igual, solo en tu PC.
 
