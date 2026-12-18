@@ -51,12 +51,6 @@ jobs:
           path: ${{ runner.temp }}\optimaizer-ui\*.png
           if-no-files-found: ignore
 
-      - name: Pruebas del servidor
-        working-directory: server
-        run: |
-          npm ci --ignore-scripts
-          npm test
-
       - name: Rust clippy y tests
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

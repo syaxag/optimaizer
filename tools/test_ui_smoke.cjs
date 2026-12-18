@@ -29,7 +29,7 @@ const server=http.createServer((req,res)=>{
    },lang);
    await page.goto("http://127.0.0.1:"+server.address().port+"/ui/");
    await page.waitForFunction(()=>typeof state!=="undefined"&&state.sys);
-   await page.evaluate(async()=>{MOCK_BENCH.consent=false;await loadBench();document.querySelectorAll(".modal-bg").forEach(x=>x.remove());});
+   await page.evaluate(async()=>{MOCK_BENCH.welcomed=true;await loadBench();document.querySelectorAll(".modal-bg").forEach(x=>x.remove());});
    const views=await page.locator("section[id^=view-]").evaluateAll(nodes=>nodes.map(x=>x.id.slice(5)));
    for(const view of views){await page.evaluate(v=>go(v),view);await page.waitForTimeout(150);}
    console.log(lang,views.length,"views opened");

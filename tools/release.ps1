@@ -44,11 +44,6 @@ npm run test:ui; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas de inter
 python tools/gen_catalog.py --check; if ($LASTEXITCODE -ne 0) { throw "El catálogo no coincide con tools/gen_catalog.py" }
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings; if ($LASTEXITCODE -ne 0) { throw "Falló cargo clippy" }
 cargo test --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas de Rust" }
-Push-Location server
-try {
-  npm ci --ignore-scripts; if ($LASTEXITCODE -ne 0) { throw "Falló npm ci del servidor" }
-  npm test; if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas del servidor" }
-} finally { Pop-Location }
 
 function Set-FileText($path, $pattern, $replacement) {
   $t = [IO.File]::ReadAllText((Join-Path $root $path))

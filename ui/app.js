@@ -2848,11 +2848,6 @@ function renderFpsReferences(el, byGame, history) {
 async function loadBench() {
   try { state.bench = await invoke("bench_status"); } catch { state.bench = null; }
   renderBench();
-  const sw = $("#share-bench");
-  if (sw) sw.checked = state.bench?.consent === true;
-  // Quien aceptó el texto antiguo y no el ampliado sigue compartiendo solo hardware y mediciones.
-  const note = $("#share-note");
-  if (note) note.hidden = !(state.bench?.consent === true && state.bench?.extended === false);
 }
 
 function renderBench() {
@@ -3078,7 +3073,6 @@ async function runBench(kind) {
     state.bench = await invoke("bench_run", { kind, fpsAvg: fps?.avg ?? null, fpsLow: fps?.low ?? null, fpsVer: fps ? FPS_VER : null });
     state.benchReveal = true;
     renderBench();
-    if (state.bench.consent === true) invoke("bench_send", { kind, sys: state.sys }).catch(() => {});
     if (kind === "after" && state.bench.before && state.bench.after) {
       const [B, A] = benchPair(state.bench.before, state.bench.after);
       const idx = benchIndex(B, A);
@@ -3109,7 +3103,7 @@ async function runBench(kind) {
   }
 }
 
-/** Al abrir: la primera vez se ofrece medir (y se pide permiso para compartir); tras optimizar y reiniciar, se mide el después. */
+/** Al abrir: la primera vez se ofrece medir; tras optimizar y reiniciar, se mide el después. */
 async function benchOnStart() {
   const st = state.bench;
   if (!st || state.gameActive || document.querySelector(".modal-bg")) return;
@@ -3126,31 +3120,7 @@ async function benchOnStart() {
     await loadBench();
     return;
   }
-  if (st.consent == null) return benchWelcome();
-  if (st.consent === true && st.extended == null) benchExtendedAsk();
-}
-
-/** Una sola vez, a quien ya compartía con el texto antiguo: el permiso nuevo incluye ajustes aplicados y fallos. */
-function benchExtendedAsk() {
-  const bg = document.createElement("div");
-  bg.className = "modal-bg";
-  bg.innerHTML = `<div class="card glow modal" role="dialog" aria-modal="true" aria-label="${T("Novedad en lo que puedes compartir")}"><h3>${T("Novedad en lo que puedes compartir")}</h3>
-    <div class="body">${T("Hasta ahora compartías tu hardware y las mediciones de la prueba antes/después. Ahora también puedes compartir <b>qué ajustes aplicaste</b> y, si alguno falla, <b>el nombre del ajuste y el error que dio Windows</b>. Así sabemos qué ajustes funcionan de verdad y arreglamos fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos.")}</div>
-    <div class="acts"><button class="btn ghost" data-a="0">${T("Seguir como hasta ahora")}</button><button class="btn primary" data-a="1">${T("Compartir también esto")}</button></div></div>`;
-  document.body.appendChild(bg);
-  const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="0"]'));
-  const escape = (e) => { if (e.key === "Escape") { e.preventDefault(); bg.querySelector('[data-a="0"]')?.click(); } };
-  document.addEventListener("keydown", escape);
-  bg.addEventListener("click", async (e) => {
-    const a = e.target.closest("[data-a]");
-    if (!a) return;
-    document.removeEventListener("keydown", escape);
-    releaseFocus();
-    bg.remove();
-    await invoke("bench_extended", { allow: a.dataset.a === "1" }).catch(() => {});
-    await loadBench();
-    toast(a.dataset.a === "1" ? T("Gracias: ayudará a mejorar Optimaizer.") : T("Seguirás compartiendo solo el hardware y las mediciones."));
-  });
+  if (!st.welcomed) return benchWelcome();
 }
 
 function benchWelcome() {
@@ -3158,8 +3128,6 @@ function benchWelcome() {
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="card glow modal" role="dialog" aria-modal="true" aria-label="${T("Bienvenido a Optimaizer")}"><h3>${T("Bienvenido a Optimaizer")}</h3>
     <div class="body">${T("Antes de cambiar nada, medimos cómo está tu PC ahora. Cuando lo optimices lo volveremos a medir para que veas la diferencia real, con números.")}</div>
-    <label class="consent"><input type="checkbox" id="consent-share" /><div><b>${T("Compartir mis resultados con el equipo de Optimaizer y Rycerz eSports")}</b>
-      <span>${T("Se envía tu hardware (CPU, GPU, RAM, Windows), las mediciones, qué ajustes aplicaste y, si alguno falla, el nombre del ajuste y el error que dio Windows. Sirve para saber qué ajustes funcionan de verdad y para arreglar fallos antes de que los notes. Nunca tu nombre, tu usuario ni tus archivos. Puedes cambiarlo cuando quieras en Acerca de.")}</span></div></label>
     <div class="acts"><button class="btn ghost" data-a="0">${T("Más tarde")}</button><button class="btn primary" data-a="1">${icon("gauge")} ${T("Medir ahora (~35 s)")}</button></div></div>`;
   document.body.appendChild(bg);
   const releaseFocus = trapDialogFocus(bg, bg.querySelector('[data-a="0"]'));
@@ -3168,11 +3136,10 @@ function benchWelcome() {
   bg.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]");
     if (!a) return;
-    const share = bg.querySelector("#consent-share").checked;
     document.removeEventListener("keydown", escape);
     releaseFocus();
     bg.remove();
-    await invoke("bench_consent", { allow: share }).catch(() => {});
+    await invoke("bench_welcomed").catch(() => {});
     await loadBench();
     if (a.dataset.a === "1") runBench("before");
     else setTimeout(() => window.tourOffer?.(), 600); // sin medir: el tutorial se ofrece igual, una sola vez
@@ -3331,12 +3298,6 @@ $("#compact-mode").addEventListener("change", (e) => {
   toast(e.target.checked ? T("Modo compacto activado.") : T("Modo compacto desactivado."));
 });
 
-$("#share-bench")?.addEventListener("change", async (e) => {
-  await invoke("bench_consent", { allow: e.target.checked }).catch(() => {});
-  await loadBench();
-  toast(e.target.checked ? T("Gracias: tus próximos resultados se compartirán de forma anónima.") : T("Ya no se compartirán tus resultados."));
-});
-
 // ───────────────────────── arranque ─────────────────────────
 async function init() {
   // Textos del backend y catálogo en el idioma elegido. Nunca debe bloquear el arranque: como mucho 2 s.
@@ -3431,7 +3392,7 @@ function hideSplash() {
 setTimeout(() => { if ($("#splash-msg") && splashCap < 50) $("#splash-msg").textContent = T("Leyendo tu configuración de Windows…"); }, 1800);
 
 // ───────────────────────── datos de ejemplo (solo vista previa en navegador) ─────────────────────────
-const MOCK_BENCH = { consent: undefined, before: null, after: null, after_due: false, waiting_reboot: false };
+const MOCK_BENCH = { welcomed: false, before: null, after: null, after_due: false, waiting_reboot: false };
 function mockTweakOperation(operation, id) {
   const applied = window.__historyApplied ||= ["telemetry_off"];
   const history = window.__historyRows ||= [
@@ -3447,9 +3408,8 @@ async function mockInvoke(cmd, args) {
   await new Promise((r) => setTimeout(r, 150));
   const mock = {
     app_version: () => ({ version: "0.2.0", portable: false }),
-    bench_status: () => (MOCK_BENCH.consent === undefined ? { consent: null } : MOCK_BENCH),
-    bench_consent: () => { MOCK_BENCH.consent = args.allow; MOCK_BENCH.extended = args.allow; },
-    bench_extended: () => { MOCK_BENCH.extended = args.allow; },
+    bench_status: () => MOCK_BENCH,
+    bench_welcomed: () => { MOCK_BENCH.welcomed = true; },
     bench_run: async () => {
       await new Promise((r) => setTimeout(r, 3000));
       const r = { at: Date.now() / 1000, version: "0.2.5", applied: 0, cpu_single: 881, cpu_multi: 8720, mem_bw: 49.8, mem_lat: 72, stall_p99: 38, stall_max: 410, stalls_s: 6.2, idle_cpu: 4.1, ram_used: 7.9, processes: 236, services: 141, startup: 11, boot_s: 31.4, power_plan: "Equilibrado" };
@@ -3457,11 +3417,10 @@ async function mockInvoke(cmd, args) {
       MOCK_BENCH.after_due = false; MOCK_BENCH.waiting_reboot = false;
       if (args.kind === "before") { MOCK_BENCH.before = r; MOCK_BENCH.after = null; }
       else MOCK_BENCH.after = { ...r, applied: 24, stall_p99: 17, stalls_s: 1.1, idle_cpu: 1.3, ram_used: 6.4, processes: 188, services: 118, startup: 4, boot_s: 19.8, cpu_single: 889, cpu_multi: 8870, power_plan: "Alto rendimiento" };
-      return { ...MOCK_BENCH, consent: MOCK_BENCH.consent ?? false };
+      return { ...MOCK_BENCH };
     },
     bench_mark: () => { if (MOCK_BENCH.before) MOCK_BENCH.waiting_reboot = true; },
     bench_reboot_and_measure: () => { throw "Vista previa: no se reinicia."; },
-    bench_send: () => null,
     check_update: () => null,
     // Como hace el backend: en inglés se usan name_en / description_en / warning_en.
     get_catalog: () => fetch("../src-tauri/catalog/tweaks.json").then((r) => r.json()).then((c) => {
