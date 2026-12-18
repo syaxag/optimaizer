@@ -121,6 +121,7 @@ pub fn cpu_usage() -> f64 {
 #[link(name = "advapi32")]
 extern "system" {
     fn OpenProcessToken(process: HANDLE, access: u32, token: *mut HANDLE) -> BOOL;
+    fn GetTokenInformation(token: HANDLE, class: i32, info: *mut c_void, len: u32, ret_len: *mut u32) -> BOOL;
     fn LookupPrivilegeValueW(system: *const u16, name: *const u16, luid: *mut LUID) -> BOOL;
     fn AdjustTokenPrivileges(
         token: HANDLE,
@@ -372,7 +373,24 @@ pub fn empty_recycle_bin() {
 }
 
 /// `true` si el proceso corre como administrador (puede escribir en HKLM\SOFTWARE).
+/// ¿Corre Optimaizer elevado? Se pregunta al token del proceso (TokenElevation), que es lo que Windows usa.
+/// Antes se probaba a abrir HKLM\SOFTWARE para escribir, y en algunos equipos eso fallaba con la app elevada:
+/// la interfaz decía «Sin admin» aunque sí lo era. Solo si el token no se puede leer se usa esa prueba.
 pub fn is_admin() -> bool {
+    const TOKEN_QUERY: u32 = 0x8;
+    const TOKEN_ELEVATION: i32 = 20;
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) != 0 {
+            let mut elevated: u32 = 0;
+            let mut len: u32 = 0;
+            let ok = GetTokenInformation(token, TOKEN_ELEVATION, &mut elevated as *mut u32 as *mut c_void, 4, &mut len) != 0;
+            CloseHandle(token);
+            if ok {
+                return elevated != 0;
+            }
+        }
+    }
     use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_WRITE};
     winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags("SOFTWARE", KEY_WRITE).is_ok()
 }
